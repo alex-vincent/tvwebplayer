@@ -49,7 +49,7 @@ const EPGGrid = () => {
     // Fetch XMLTV data
     const fetchXMLTV = useCallback(async (force = false) => {
         if (!xtreamCredentials) return;
-        
+
         // Don't fetch if we have recent data and not forcing
         if (!force && xmltvData && xmltvLastRefresh) {
             const eightHours = 8 * 60 * 60 * 1000;
@@ -69,12 +69,12 @@ const EPGGrid = () => {
                 xtreamCredentials.user,
                 xtreamCredentials.pass
             );
-            
+
             console.log('Parsing XMLTV data...');
             const parsedData = parseXMLTV(xmlString);
             const channelCount = Object.keys(parsedData).length;
             console.log(`XMLTV parsed successfully: ${channelCount} channels with EPG data`);
-            
+
             setXmltvData(parsedData, Date.now());
             setError(null); // Clear any previous errors
         } catch (err) {
@@ -130,31 +130,31 @@ const EPGGrid = () => {
     // Get EPG data for a channel
     const getChannelEPG = (channel) => {
         if (!xmltvData) return null;
-        
+
         // Try multiple matching strategies:
         // 1. By epgId (from Xtream API)
         // 2. By channel ID (stream_id)
         // 3. By channel name (normalized)
         // 4. By channel name with different variations
         let programmes = null;
-        
+
         if (channel.epgId) {
             programmes = xmltvData[channel.epgId];
         }
-        
+
         if (!programmes && channel.id) {
-            programmes = xmltvData[channel.id] || 
-                        xmltvData[String(channel.id)];
+            programmes = xmltvData[channel.id] ||
+                xmltvData[String(channel.id)];
         }
-        
+
         if (!programmes && channel.name) {
             programmes = xmltvData[channel.name] ||
-                        xmltvData[channel.name.toLowerCase()] ||
-                        xmltvData[channel.name.toUpperCase()];
+                xmltvData[channel.name.toLowerCase()] ||
+                xmltvData[channel.name.toUpperCase()];
         }
-        
+
         if (!programmes || programmes.length === 0) return null;
-        
+
         return getCurrentAndNextProgram(programmes);
     };
 
@@ -168,7 +168,7 @@ const EPGGrid = () => {
             const day = xmltvTime.substring(6, 8);
             const hour = xmltvTime.substring(8, 10);
             const minute = xmltvTime.substring(10, 12);
-            
+
             return `${hour}:${minute}`;
         } catch (e) {
             return '';
@@ -248,7 +248,11 @@ const EPGGrid = () => {
                             const nextProgram = epg?.next;
 
                             return (
-                                <div key={`${channel.id || channel.name}-${idx}`} className="h-20 flex border-b border-gray-800/30 min-w-max">
+                                <div
+                                    key={`${channel.id || channel.name}-${idx}`}
+                                    className="h-20 flex border-b border-gray-800/30 min-w-max cursor-pointer hover:bg-white/5 transition-colors group/epg-row"
+                                    onClick={() => setSelectedChannel(channel)}
+                                >
                                     {currentProgram ? (
                                         <>
                                             <div className="min-w-[350px] bg-tv-accent/5 border-r border-tv-accent/10 p-4 flex flex-col justify-center">
