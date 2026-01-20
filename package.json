@@ -13,12 +13,13 @@
     "electron:build": "npm run build && electron-builder"
   },
   "dependencies": {
+    "electron-squirrel-startup": "^1.0.1",
     "hls.js": "^1.4.0",
     "lucide-react": "^0.263.1",
+    "node-fetch": "^3.3.2",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "zustand": "^4.3.8",
-    "electron-squirrel-startup": "^1.0.1"
+    "zustand": "^4.3.8"
   },
   "devDependencies": {
     "@types/react": "^18.2.15",

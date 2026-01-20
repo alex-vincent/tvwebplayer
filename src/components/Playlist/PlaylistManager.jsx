@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, fetchXtreamXMLTV, fetchXMLTVFromUrl } from '../../utils/xtreamClient';
+import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { parseXMLTV } from '../../utils/xmltvParser';
-import { Plus, Database, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock } from 'lucide-react';
+import { Plus, Database, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor } from 'lucide-react';
 
 const PlaylistManager = () => {
     const {
@@ -18,17 +19,20 @@ const PlaylistManager = () => {
         xmltvLastRefresh,
         setXmltvData,
         customEpgUrl,
-        setCustomEpgUrl
+        setCustomEpgUrl,
+        setStalkerCredentials,
+        stalkerCredentials
     } = useStore();
-    const [mode, setMode] = useState('m3u'); // 'm3u' or 'xtream'
+    const [mode, setMode] = useState('m3u'); // 'm3u', 'xtream', or 'stalker'
     const [url, setUrl] = useState('');
     const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
+    const [stalker, setStalker] = useState({ url: 'http://', mac: '00:1A:79:00:00:00' });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [refreshingEpg, setRefreshingEpg] = useState(false);
     const [epgError, setEpgError] = useState(null);
 
-    // Load stored Xtream credentials into form
+    // Load stored credentials
     useEffect(() => {
         if (xtreamCredentials) {
             setXtream({
@@ -37,7 +41,13 @@ const PlaylistManager = () => {
                 pass: xtreamCredentials.pass || ''
             });
         }
-    }, [xtreamCredentials]);
+        if (stalkerCredentials) {
+            setStalker({
+                url: stalkerCredentials.url || 'http://',
+                mac: stalkerCredentials.mac || ''
+            });
+        }
+    }, [xtreamCredentials, stalkerCredentials]);
 
     const handleClearCache = () => {
         if (confirm('Are you sure you want to clear the local playlist cache? This will reload data from the server.')) {
@@ -73,6 +83,24 @@ const PlaylistManager = () => {
             setForceShowPlaylistManager(false);
         } catch (err) {
             setError('Xtream login failed. Check credentials and server URL.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleFetchStalker = async () => {
+        if (!stalker.url || !stalker.mac) return;
+        setLoading(true);
+        setError(null);
+        try {
+            setStalkerCredentials(stalker);
+            const { token } = await loginStalker(stalker.url, stalker.mac);
+            const fetched = await fetchStalkerChannels(stalker.url, stalker.mac, token);
+            setChannels(fetched);
+            setForceShowPlaylistManager(false);
+        } catch (err) {
+            console.error(err);
+            setError(`Stalker login failed: ${err.message}. Ensure CORS is enabled if running in browser.`);
         } finally {
             setLoading(false);
         }
@@ -183,10 +211,17 @@ const PlaylistManager = () => {
                         <Server size={18} />
                         Xtream Codes
                     </button>
+                    <button
+                        onClick={() => setMode('stalker')}
+                        className={`flex-1 py-3 px-4 rounded-md transition font-medium flex items-center justify-center gap-2 ${mode === 'stalker' ? 'bg-tv-accent text-white' : 'text-gray-500 hover:text-white'}`}
+                    >
+                        <Monitor size={18} />
+                        Stalker Portal
+                    </button>
                 </div>
 
                 <div className="min-h-[300px]">
-                    {mode === 'm3u' ? (
+                    {mode === 'm3u' && (
                         <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-6 animate-in fade-in duration-300">
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-gray-400">M3U Playlist URL</label>
@@ -209,7 +244,9 @@ const PlaylistManager = () => {
                                 {loading ? 'Loading...' : 'Load M3U Playlist'}
                             </button>
                         </form>
-                    ) : (
+                    )}
+
+                    {mode === 'xtream' && (
                         <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-6 animate-in fade-in duration-300">
                             <div className="space-y-4">
                                 <div className="space-y-2">
@@ -260,6 +297,47 @@ const PlaylistManager = () => {
                             <button type="submit" disabled={loading} className="w-full bg-tv-accent hover:bg-blue-600 disabled:bg-gray-700 text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
                                 {loading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
                                 {loading ? 'Logging in...' : 'Sign in to Xtream'}
+                            </button>
+                        </form>
+                    )}
+
+                    {mode === 'stalker' && (
+                        <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-6 animate-in fade-in duration-300">
+                            <div className="space-y-4">
+                                <div className="space-y-2">
+                                    <label className="text-sm font-medium text-gray-400">Portal URL</label>
+                                    <div className="relative">
+                                        <Globe className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
+                                        <input
+                                            type="text"
+                                            value={stalker.url}
+                                            onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
+                                            placeholder="http://portal.example.com/c/"
+                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
+                                        />
+                                    </div>
+                                    <p className="text-xs text-gray-500">Usually ends with /c/</p>
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-sm font-medium text-gray-400">MAC Address</label>
+                                    <div className="relative">
+                                        <Monitor className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
+                                        <input
+                                            type="text"
+                                            value={stalker.mac}
+                                            onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
+                                            placeholder="00:1A:79:00:00:00"
+                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none font-mono"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {error && <div className="p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-sm">{error}</div>}
+
+                            <button type="submit" disabled={loading} className="w-full bg-tv-accent hover:bg-blue-600 disabled:bg-gray-700 text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
+                                {loading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
+                                {loading ? 'Connect...' : 'Connect to Stalker'}
                             </button>
                         </form>
                     )}
@@ -327,7 +405,7 @@ const PlaylistManager = () => {
                     </div>
                 )}
             </div>
-        </div>
+        </div >
     );
 };
 

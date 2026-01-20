@@ -14,6 +14,7 @@ export const useStore = create(
             isSyncing: false,
             forceShowPlaylistManager: false,
             xtreamCredentials: null,
+            stalkerCredentials: null,
             xmltvData: null, // Parsed XMLTV EPG data: { channelId: [programs] }
             xmltvData: null, // Parsed XMLTV EPG data: { channelId: [programs] }
             xmltvLastRefresh: null, // Timestamp of last XMLTV refresh
@@ -23,6 +24,7 @@ export const useStore = create(
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
             setXtreamCredentials: (creds) => set({ xtreamCredentials: creds }),
             setXtreamCredentials: (creds) => set({ xtreamCredentials: creds }),
+            setStalkerCredentials: (creds) => set({ stalkerCredentials: creds }),
             setXmltvData: (data, timestamp) => set({ xmltvData: data, xmltvLastRefresh: timestamp }),
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
 
@@ -78,6 +80,7 @@ export const useStore = create(
                 isSidebarOpen: state.isSidebarOpen,
                 isSidebarOpen: state.isSidebarOpen,
                 xtreamCredentials: state.xtreamCredentials,
+                stalkerCredentials: state.stalkerCredentials,
                 customEpgUrl: state.customEpgUrl,
                 // Note: xmltvData and xmltvLastRefresh are NOT persisted to localStorage
                 // because XMLTV files can be very large and exceed localStorage quota
