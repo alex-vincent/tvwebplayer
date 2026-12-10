@@ -1,3 +1,5 @@
+import { requireHttps } from './urlPolicy';
+
 /**
  * Simple yet robust M3U Parser
  * @param {string} m3uString - Raw M3U file content
@@ -39,6 +41,7 @@ export const parseM3U = (m3uString) => {
  * Note: Subject to CORS. Suggest using a proxy if needed.
  */
 export const fetchPlaylist = async (url) => {
+    requireHttps(url, 'The playlist URL');
     try {
         const response = await fetch(url);
         const m3uData = await response.text();

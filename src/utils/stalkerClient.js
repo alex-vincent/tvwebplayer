@@ -1,3 +1,5 @@
+import { requireHttps } from './urlPolicy';
+
 /**
  * Stalker Middleware API Client
  * Mimics the behavior of a MAG STB
@@ -13,6 +15,7 @@ const DEFAULT_MAC = '00:1A:79:00:00:00';
  * @returns {Promise<string>} - The token (though often handled via cookies)
  */
 export const loginStalker = async (baseUrl, mac) => {
+    requireHttps(baseUrl, 'The Stalker portal URL');
     // Ensure URL ends with /
     if (!baseUrl.endsWith('/')) baseUrl += '/';
 
@@ -125,6 +128,7 @@ export const loginStalker = async (baseUrl, mac) => {
  * @param {string} token 
  */
 export const fetchStalkerChannels = async (baseUrl, mac, token) => {
+    requireHttps(baseUrl, 'The Stalker portal URL');
     if (!baseUrl.endsWith('/')) baseUrl += '/';
 
     // 1. Get Genres

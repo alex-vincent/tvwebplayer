@@ -1,8 +1,10 @@
 /**
  * Xtream Codes API Client
  */
+import { requireHttps } from './urlPolicy';
 
 export const loginXtream = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}`;
         const response = await fetch(url);
@@ -20,6 +22,7 @@ export const loginXtream = async (baseUrl, username, password) => {
 };
 
 export const fetchXtreamChannels = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         // 1. Fetch categories first to map IDs to Names
         const catUrl = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_categories`;
@@ -88,6 +91,7 @@ export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
  * @returns {Promise<string>} - XMLTV XML content as string
  */
 export const fetchXMLTVFromUrl = async (url) => {
+    requireHttps(url, 'The EPG URL');
     const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
 
     try {
