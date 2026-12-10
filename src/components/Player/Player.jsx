@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
+import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import {
     Play, Pause, Volume2, VolumeX, Maximize,
     ArrowLeft, Monitor, PictureInPicture
@@ -14,8 +15,10 @@ const Player = ({ streamUrl, title }) => {
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const controlsTimeout = useRef(null);
+    const blocked = httpsOnly && isInsecureUrl(streamUrl);
 
     useEffect(() => {
+        if (blocked) return;
         let hls;
 
         if (Hls.isSupported()) {
@@ -40,7 +43,7 @@ const Player = ({ streamUrl, title }) => {
                 hls.destroy();
             }
         };
-    }, [streamUrl]);
+    }, [streamUrl, blocked]);
 
     const togglePlay = () => {
         if (videoRef.current.paused) {
@@ -82,6 +85,14 @@ const Player = ({ streamUrl, title }) => {
                 className="w-full h-full object-contain"
                 poster="https://images.unsplash.com/photo-1593784991095-a205039475fe?auto=format&fit=crop&q=80&w=1920"
             />
+
+            {blocked && (
+                <div className="absolute inset-0 flex items-center justify-center p-8 z-10 pointer-events-none">
+                    <div className="max-w-md p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm text-center backdrop-blur">
+                        {insecureUrlMessage('This channel')}
+                    </div>
+                </div>
+            )}
 
             {/* Overlays */}
             <div className={`absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40 transition-opacity duration-500 ${showControls ? 'opacity-100' : 'opacity-0'}`}>

@@ -4,6 +4,7 @@ import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, fetchXtreamXMLTV, fetchXMLTVFromUrl } from '../../utils/xtreamClient';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { parseXMLTV } from '../../utils/xmltvParser';
+import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { Plus, Database, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor } from 'lucide-react';
 
 const PlaylistManager = () => {
@@ -26,7 +27,7 @@ const PlaylistManager = () => {
     const [mode, setMode] = useState('m3u'); // 'm3u', 'xtream', or 'stalker'
     const [url, setUrl] = useState('');
     const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
-    const [stalker, setStalker] = useState({ url: 'http://', mac: '00:1A:79:00:00:00' });
+    const [stalker, setStalker] = useState({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [refreshingEpg, setRefreshingEpg] = useState(false);
@@ -43,7 +44,7 @@ const PlaylistManager = () => {
         }
         if (stalkerCredentials) {
             setStalker({
-                url: stalkerCredentials.url || 'http://',
+                url: stalkerCredentials.url || defaultScheme,
                 mac: stalkerCredentials.mac || ''
             });
         }
@@ -58,6 +59,10 @@ const PlaylistManager = () => {
 
     const handleFetchM3U = async (targetUrl = url) => {
         if (!targetUrl) return;
+        if (httpsOnly && isInsecureUrl(targetUrl)) {
+            setError(insecureUrlMessage('The playlist URL'));
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
@@ -73,6 +78,10 @@ const PlaylistManager = () => {
 
     const handleFetchXtream = async (credentials = xtream) => {
         if (!credentials.url || !credentials.user || !credentials.pass) return;
+        if (httpsOnly && isInsecureUrl(credentials.url)) {
+            setError(insecureUrlMessage('The Xtream server URL'));
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
@@ -90,6 +99,10 @@ const PlaylistManager = () => {
 
     const handleFetchStalker = async () => {
         if (!stalker.url || !stalker.mac) return;
+        if (httpsOnly && isInsecureUrl(stalker.url)) {
+            setError(insecureUrlMessage('The Stalker portal URL'));
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
@@ -257,7 +270,7 @@ const PlaylistManager = () => {
                                             type="text"
                                             value={xtream.url}
                                             onChange={(e) => setXtream({ ...xtream, url: e.target.value })}
-                                            placeholder="http://your-provider.com:8080"
+                                            placeholder={`${defaultScheme}your-provider.com:8080`}
                                             className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
                                         />
                                     </div>
@@ -312,7 +325,7 @@ const PlaylistManager = () => {
                                             type="text"
                                             value={stalker.url}
                                             onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
-                                            placeholder="http://portal.example.com/c/"
+                                            placeholder={`${defaultScheme}portal.example.com/c/`}
                                             className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
                                         />
                                     </div>

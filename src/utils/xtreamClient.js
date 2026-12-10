@@ -1,8 +1,10 @@
 /**
  * Xtream Codes API Client
  */
+import { requireHttps } from './urlPolicy';
 
 export const loginXtream = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}`;
         const response = await fetch(url);
@@ -20,6 +22,7 @@ export const loginXtream = async (baseUrl, username, password) => {
 };
 
 export const fetchXtreamChannels = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         // 1. Fetch categories first to map IDs to Names
         const catUrl = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_categories`;
@@ -62,11 +65,10 @@ export const fetchXtreamCategories = async (baseUrl, username, password) => {
 
 export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
     const url = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_short_epg&stream_id=${streamId}`;
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
 
     try {
-        // Try direct fetch first
-        let response = await fetch(url).catch(() => fetch(proxyUrl));
+        requireHttps(baseUrl, 'The Xtream server URL');
+        const response = await fetch(url);
         const data = await response.json();
         return data.epg_listings || [];
     } catch (error) {
@@ -88,12 +90,12 @@ export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
  * @returns {Promise<string>} - XMLTV XML content as string
  */
 export const fetchXMLTVFromUrl = async (url) => {
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+    requireHttps(url, 'The EPG URL');
 
     try {
-        // Try direct fetch first with timeout
+        // Direct fetch with timeout (large XMLTV files can take a while)
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout
+        const timeoutId = setTimeout(() => controller.abort(), 120000); // 2 minute timeout
 
         let response;
         try {
@@ -103,26 +105,11 @@ export const fetchXMLTVFromUrl = async (url) => {
                     'Accept': 'application/xml, text/xml, */*'
                 }
             });
+        } catch (fetchError) {
+            if (fetchError.name === 'AbortError') throw fetchError;
+            throw new Error(`Failed to fetch XMLTV: ${fetchError.message || 'Network error'}. The EPG server may not allow requests from this site (CORS).`);
+        } finally {
             clearTimeout(timeoutId);
-        } catch (directError) {
-            clearTimeout(timeoutId);
-            // If direct fetch fails (CORS, network error), try proxy
-            console.log('Direct fetch failed, trying proxy...', directError);
-            const proxyController = new AbortController();
-            const proxyTimeoutId = setTimeout(() => proxyController.abort(), 120000); // 2 min timeout for proxy
-
-            try {
-                response = await fetch(proxyUrl, {
-                    signal: proxyController.signal,
-                    headers: {
-                        'Accept': 'application/xml, text/xml, */*'
-                    }
-                });
-                clearTimeout(proxyTimeoutId);
-            } catch (proxyError) {
-                clearTimeout(proxyTimeoutId);
-                throw new Error(`Failed to fetch XMLTV: ${proxyError.message || 'Network error'}`);
-            }
         }
 
         if (!response.ok) {
