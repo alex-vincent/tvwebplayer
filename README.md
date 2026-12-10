@@ -1,8 +1,8 @@
-# IPTV Player Pro 📺
+# Plexify 📺
 
 A premium, web-based IPTV player with a "10-foot UI" experience, designed for both desktop and TV browsing. Built with modern web technologies with local storage for playlists and favorites.
 
-![IPTV Player Pro](https://img.shields.io/badge/Status-Beta-blueviolet?style=for-the-badge)
+![Plexify](https://img.shields.io/badge/Status-Beta-blueviolet?style=for-the-badge)
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
 

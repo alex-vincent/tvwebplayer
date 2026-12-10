@@ -40,7 +40,7 @@
   },
   "build": {
     "appId": "com.iptvpro.app",
-    "productName": "IPTV Pro",
+    "productName": "Plexify",
     "directories": {
       "output": "release"
     },
