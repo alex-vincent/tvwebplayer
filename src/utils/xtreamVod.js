@@ -1,0 +1,224 @@
+/**
+ * Xtream Codes movies (VOD) and series.
+ *
+ * Catalogs can be huge (100k+ movies, 40+ MB of JSON), so nothing is loaded up front:
+ * categories load when opened, the full list only when searching, and everything is kept
+ * in memory for the session only (never written to IndexedDB, which has a quota).
+ */
+import { requireHttps } from './urlPolicy';
+
+const enc = encodeURIComponent;
+
+const apiUrl = (creds, params) => {
+    requireHttps(creds.url, 'The Xtream server URL');
+    const query = Object.entries(params).map(([k, v]) => `${k}=${enc(v)}`).join('&');
+    return `${creds.url}/player_api.php?username=${enc(creds.user)}&password=${enc(creds.pass)}&${query}`;
+};
+
+const getJson = async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Server returned ${response.status}`);
+    return response.json();
+};
+
+/* ---------- Normalizing ---------- */
+
+const yearFrom = (...values) => {
+    for (const v of values) {
+        const m = String(v || '').match(/\b(19\d{2}|20\d{2})\b/);
+        if (m) return Number(m[1]);
+    }
+    return null;
+};
+
+const ratingFrom = (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
+};
+
+const firstImage = (v) => (Array.isArray(v) ? v[0] : v) || '';
+
+const normalizeMovie = (m) => ({
+    type: 'movie',
+    id: m.stream_id,
+    name: m.name || 'Untitled',
+    poster: m.stream_icon || '',
+    rating: ratingFrom(m.rating),
+    year: yearFrom(m.year, m.releaseDate, m.name),
+    categoryId: String(m.category_id ?? ''),
+    ext: m.container_extension || 'mp4',
+    added: Number(m.added) || 0,
+    num: Number(m.num) || 0,
+});
+
+const normalizeSeries = (s) => ({
+    type: 'series',
+    id: s.series_id,
+    name: s.name || 'Untitled',
+    poster: s.cover || '',
+    rating: ratingFrom(s.rating),
+    year: yearFrom(s.year, s.releaseDate, s.name),
+    categoryId: String(s.category_id ?? ''),
+    added: Number(s.last_modified) || 0,
+    num: Number(s.num) || 0,
+});
+
+const normalize = (type, list) => (Array.isArray(list) ? list : []).map(type === 'movie' ? normalizeMovie : normalizeSeries);
+
+/* ---------- Session cache ---------- */
+
+const cache = new Map(); // key -> Promise
+let cacheOwner = '';
+
+const cached = (creds, key, load) => {
+    const owner = `${creds.url}|${creds.user}`;
+    if (owner !== cacheOwner) {
+        cache.clear();
+        cacheOwner = owner;
+    }
+    if (!cache.has(key)) {
+        const promise = load().catch((err) => {
+            cache.delete(key); // allow a retry
+            throw err;
+        });
+        cache.set(key, promise);
+    }
+    return cache.get(key);
+};
+
+/** Drops everything loaded so far (e.g. after signing in again). */
+export const clearVodCache = () => cache.clear();
+
+/* ---------- API ---------- */
+
+const ACTIONS = {
+    movie: { categories: 'get_vod_categories', list: 'get_vod_streams' },
+    series: { categories: 'get_series_categories', list: 'get_series' },
+};
+
+/** [{ id, name }] in the provider's order. */
+export const fetchCategories = (creds, type) => cached(creds, `${type}:categories`, async () => {
+    const data = await getJson(apiUrl(creds, { action: ACTIONS[type].categories }));
+    return (Array.isArray(data) ? data : []).map((c) => ({ id: String(c.category_id), name: c.category_name || 'Uncategorized' }));
+});
+
+/** Titles in one category. */
+export const fetchCategoryItems = (creds, type, categoryId) => cached(creds, `${type}:cat:${categoryId}`, async () =>
+    normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list, category_id: categoryId }))));
+
+/** Every title (large: only used for searching). */
+export const fetchAllItems = (creds, type) => cached(creds, `${type}:all`, async () =>
+    normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list }))));
+
+/** Movie details: plot, cast, backdrop, duration… */
+export const fetchMovieInfo = (creds, id) => cached(creds, `movie:info:${id}`, async () => {
+    const data = await getJson(apiUrl(creds, { action: 'get_vod_info', vod_id: id }));
+    const info = data.info || {};
+    const movie = data.movie_data || {};
+    return {
+        name: info.name || movie.name,
+        poster: info.movie_image || info.cover_big || '',
+        backdrop: firstImage(info.backdrop_path) || info.backdrop || '',
+        plot: info.plot || info.description || '',
+        genre: info.genre || '',
+        cast: info.cast || info.actors || '',
+        director: info.director || '',
+        rating: ratingFrom(info.rating),
+        year: yearFrom(info.releasedate, info.releaseDate, info.name, movie.name),
+        durationSecs: Number(info.duration_secs) || null,
+        trailer: info.youtube_trailer || '',
+        ext: movie.container_extension || null,
+    };
+});
+
+/** Series details with seasons and episodes. */
+export const fetchSeriesInfo = (creds, id) => cached(creds, `series:info:${id}`, async () => {
+    const data = await getJson(apiUrl(creds, { action: 'get_series_info', series_id: id }));
+    const info = data.info || {};
+    const seasonMeta = new Map((data.seasons || []).map((s) => [String(s.season_number), s]));
+    const episodesBySeason = data.episodes && typeof data.episodes === 'object' ? data.episodes : {};
+
+    const seasons = Object.keys(episodesBySeason)
+        .sort((a, b) => Number(a) - Number(b))
+        .map((number) => {
+            const meta = seasonMeta.get(String(number)) || {};
+            const episodes = (episodesBySeason[number] || [])
+                .map((e) => ({
+                    id: e.id,
+                    season: Number(e.season ?? number),
+                    episode: Number(e.episode_num) || 0,
+                    title: e.title || `Episode ${e.episode_num}`,
+                    plot: e.info?.plot || '',
+                    image: e.info?.movie_image || '',
+                    durationSecs: Number(e.info?.duration_secs) || null,
+                    ext: e.container_extension || 'mp4',
+                }))
+                .sort((a, b) => a.episode - b.episode);
+            return {
+                number: Number(number),
+                name: meta.name || `Season ${number}`,
+                poster: meta.cover || '',
+                episodes,
+            };
+        });
+
+    return {
+        name: info.name || '',
+        poster: info.cover || '',
+        backdrop: firstImage(info.backdrop_path),
+        plot: info.plot || '',
+        genre: info.genre || '',
+        cast: info.cast || '',
+        director: info.director || '',
+        rating: ratingFrom(info.rating),
+        year: yearFrom(info.releaseDate, info.name),
+        trailer: info.youtube_trailer || '',
+        seasons,
+    };
+});
+
+/* ---------- Stream URLs ---------- */
+
+export const movieUrl = (creds, id, ext) => `${creds.url}/movie/${enc(creds.user)}/${enc(creds.pass)}/${id}.${ext || 'mp4'}`;
+export const episodeUrl = (creds, id, ext) => `${creds.url}/series/${enc(creds.user)}/${enc(creds.pass)}/${id}.${ext || 'mp4'}`;
+
+/* ---------- Helpers for the UI ---------- */
+
+export const SORTS = [
+    { id: 'default', label: 'Provider order' },
+    { id: 'added', label: 'Recently added' },
+    { id: 'name', label: 'A–Z' },
+    { id: 'rating', label: 'Top rated' },
+    { id: 'year', label: 'Newest' },
+];
+
+export const sortItems = (items, sort) => {
+    if (sort === 'default') return items;
+    const list = [...items];
+    if (sort === 'added') list.sort((a, b) => b.added - a.added);
+    else if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sort === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    else if (sort === 'year') list.sort((a, b) => (b.year || 0) - (a.year || 0));
+    return list;
+};
+
+/** "1h 34m" */
+export const formatDuration = (secs) => {
+    if (!secs) return '';
+    const h = Math.floor(secs / 3600);
+    const m = Math.round((secs % 3600) / 60);
+    return h ? `${h}h ${m}m` : `${m}m`;
+};
+
+/** "1:02:05" / "4:05" */
+export const formatClock = (secs) => {
+    if (!Number.isFinite(secs) || secs < 0) return '0:00';
+    const s = Math.floor(secs % 60);
+    const m = Math.floor((secs / 60) % 60);
+    const h = Math.floor(secs / 3600);
+    const pad = (n) => String(n).padStart(2, '0');
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+};
+
+/** Key for watch progress and My list entries. */
+export const vodKey = (type, id) => `${type}:${id}`;

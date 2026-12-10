@@ -1,0 +1,215 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Player from '../Player/Player';
+import EPGGrid from '../Dashboard/EPGGrid';
+import ChannelInfo from './ChannelInfo';
+import { useStore } from '../../store/useStore';
+
+const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
+const MIN_DOCK_H = 120;
+
+/** Largest docked height that still leaves room for the channel info (30% of the width) and the guide. */
+const maxDockHeight = (width, height) => Math.max(MIN_DOCK_H, Math.min(height * 0.75, (width * 0.7 * 9) / 16));
+
+/** Docked video size (16:9). `share` is the user's chosen height as a share of the page; null = default. */
+const dockedVideoSize = (width, height, share) => {
+    const preferred = share != null ? share * height : Math.min(Math.max(height * 0.42, 180), 440);
+    const h = Math.round(Math.min(Math.max(preferred, MIN_DOCK_H), maxDockHeight(width, height)));
+    return { w: Math.round((h * 16) / 9), h };
+};
+
+const readDockShare = () => {
+    const v = parseFloat(localStorage.getItem(DOCK_KEY));
+    return Number.isFinite(v) && v > 0 && v < 1 ? v : null;
+};
+
+/**
+ * YouTube-style watch page. The video fills the screen; scrolling down (or pressing G)
+ * shrinks it into a panel at the top left, with channel info beside it and the TV guide below.
+ * The video element is never remounted, so playback carries on while it moves.
+ * Fullscreen applies to this whole page, so the guide stays reachable in fullscreen too.
+ */
+const WatchPage = ({ channel }) => {
+    const pageRef = useRef(null);
+    const dockRef = useRef(null);
+    const videoBoxRef = useRef(null);
+    const infoRef = useRef(null);
+    const frame = useRef(0);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    const [docked, setDocked] = useState(false);
+    const [dockShare, setDockShare] = useState(readDockShare);
+    const [resizing, setResizing] = useState(false);
+    const dragFrame = useRef(0);
+    const setSelectedChannel = useStore((s) => s.setSelectedChannel);
+
+    const mini = dockedVideoSize(size.width, size.height, dockShare);
+    const maxScroll = Math.max(1, size.height - mini.h);
+
+    // Size the dock from the scroll position. Written straight to the DOM so scrolling
+    // doesn't re-render the player on every frame.
+    const applyDock = useCallback(() => {
+        const page = pageRef.current;
+        if (!page || !size.height) return;
+        const p = Math.min(1, Math.max(0, page.scrollTop / maxScroll));
+        dockRef.current.style.height = `${size.height - p * (size.height - mini.h)}px`;
+        videoBoxRef.current.style.width = `${size.width - p * (size.width - mini.w)}px`;
+        infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
+        infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
+        setDocked((was) => (was ? p > 0.4 : p > 0.6));
+    }, [size, mini.w, mini.h, maxScroll]);
+
+    useLayoutEffect(() => {
+        // While resizing, stay pinned to the guide as the page's scroll range changes
+        if (resizing && pageRef.current) pageRef.current.scrollTop = maxScroll;
+        applyDock();
+    }, [applyDock, resizing, maxScroll]);
+
+    /* ---------- Resizing the docked video ---------- */
+
+    const setShare = useCallback((share, save) => {
+        const clamped = share == null ? null : Math.min(maxDockHeight(size.width, size.height), Math.max(MIN_DOCK_H, share * size.height)) / size.height;
+        setDockShare(clamped);
+        if (!save) return;
+        try {
+            if (clamped == null) localStorage.removeItem(DOCK_KEY);
+            else localStorage.setItem(DOCK_KEY, clamped.toFixed(4));
+        } catch { /* storage unavailable: size lasts for this visit */ }
+    }, [size.width, size.height]);
+
+    const dragging = useRef(false);
+    const grabOffset = useRef(0); // where on the handle it was grabbed, so the edge doesn't jump
+    const shareAt = (clientY) => (clientY - grabOffset.current - pageRef.current.getBoundingClientRect().top) / size.height;
+
+    const onResizeStart = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        grabOffset.current = e.clientY - pageRef.current.getBoundingClientRect().top - mini.h;
+        dragging.current = true;
+        setResizing(true);
+    };
+    const onResizeMove = (e) => {
+        if (!dragging.current) return;
+        const share = shareAt(e.clientY);
+        cancelAnimationFrame(dragFrame.current);
+        dragFrame.current = requestAnimationFrame(() => setShare(share, false));
+    };
+    const onResizeEnd = (e) => {
+        if (!dragging.current) return;
+        dragging.current = false;
+        cancelAnimationFrame(dragFrame.current);
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+        setShare(shareAt(e.clientY), true);
+        requestAnimationFrame(() => setResizing(false));
+    };
+    const onResizeKey = (e) => {
+        const step = e.shiftKey ? 0.1 : 0.03;
+        const current = mini.h / size.height;
+        const next = { ArrowUp: current - step, ArrowDown: current + step, Home: 0, End: 1 }[e.key];
+        if (next == null) return;
+        e.preventDefault();
+        e.stopPropagation(); // don't also change the volume
+        setResizing(true);
+        setShare(next, true);
+        requestAnimationFrame(() => setResizing(false));
+    };
+
+    useEffect(() => {
+        const page = pageRef.current;
+        const observer = new ResizeObserver(() => setSize({ width: page.clientWidth, height: page.clientHeight }));
+        observer.observe(page);
+        return () => observer.disconnect();
+    }, []);
+
+    const onScroll = () => {
+        cancelAnimationFrame(frame.current);
+        frame.current = requestAnimationFrame(applyDock);
+    };
+
+    const scrollToVideo = useCallback(() => {
+        pageRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }, []);
+
+    const scrollToGuide = useCallback(() => {
+        pageRef.current?.scrollTo({ top: maxScroll, behavior: 'smooth' });
+    }, [maxScroll]);
+
+    const toggleGuide = useCallback(() => {
+        const page = pageRef.current;
+        if (page && page.scrollTop > maxScroll / 2) scrollToVideo();
+        else scrollToGuide();
+    }, [maxScroll, scrollToVideo, scrollToGuide]);
+
+    // Picking a channel in the guide plays it and keeps you in the guide
+    const playChannel = useCallback((next) => {
+        setSelectedChannel(next);
+    }, [setSelectedChannel]);
+
+    // G toggles between the full video and the guide
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+            if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+            e.preventDefault();
+            toggleGuide();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [toggleGuide]);
+
+    return (
+        <div
+            ref={pageRef}
+            onScroll={onScroll}
+            className={`h-full w-full overflow-y-auto overflow-x-hidden ${resizing ? '' : 'snap-y snap-mandatory'} bg-tv-bg no-scrollbar ${resizing ? 'cursor-row-resize select-none' : ''}`}
+        >
+            {/* The dock takes no space in the page; it stays pinned to the top while the page scrolls under it */}
+            <div className="sticky top-0 h-0 z-50">
+                <div ref={dockRef} className="relative flex bg-tv-bg border-b border-tv-border">
+                    <div ref={videoBoxRef} className="relative h-full flex-shrink-0 bg-black">
+                        <Player
+                            channel={channel}
+                            fullscreenTargetRef={pageRef}
+                            docked={docked}
+                            onShowGuide={scrollToGuide}
+                            onExpand={scrollToVideo}
+                        />
+                    </div>
+                    <div ref={infoRef} className="flex-1 min-w-0 h-full" style={{ opacity: 0 }}>
+                        <ChannelInfo channel={channel} onExpand={scrollToVideo} width={size.width - mini.w} />
+                    </div>
+
+                    {/* Drag bar: resizes the docked video (double-click to reset) */}
+                    {docked && (
+                        <div
+                            role="separator"
+                            aria-orientation="horizontal"
+                            aria-label="Resize video"
+                            aria-valuemin={Math.round((MIN_DOCK_H / (size.height || 1)) * 100)}
+                            aria-valuemax={Math.round((maxDockHeight(size.width, size.height) / (size.height || 1)) * 100)}
+                            aria-valuenow={Math.round((mini.h / (size.height || 1)) * 100)}
+                            tabIndex={0}
+                            title="Drag to resize the video. Double-click to reset."
+                            onPointerDown={onResizeStart}
+                            onPointerMove={onResizeMove}
+                            onPointerUp={onResizeEnd}
+                            onPointerCancel={onResizeEnd}
+                            onDoubleClick={() => setShare(null, true)}
+                            onKeyDown={onResizeKey}
+                            className="group absolute left-0 right-0 top-full h-3 z-20 flex items-start justify-center cursor-row-resize touch-none focus-visible:outline-none"
+                        >
+                            <span className={`absolute inset-x-0 -top-px h-px transition-colors ${resizing ? 'bg-tv-accent' : 'bg-transparent group-hover:bg-tv-accent/60 group-focus-visible:bg-tv-accent/60'}`} aria-hidden="true" />
+                            <span className={`relative mt-1 w-12 h-1 rounded-full transition-colors ${resizing ? 'bg-tv-accent' : 'bg-tv-subtle/60 group-hover:bg-tv-accent group-focus-visible:bg-tv-accent'}`} aria-hidden="true" />
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            <div className="h-full snap-start" aria-hidden="true" />
+            <section className="snap-end" style={{ height: size.height ? size.height - mini.h : '100%' }} aria-label="TV guide">
+                <EPGGrid activeChannel={channel} onSelect={playChannel} />
+            </section>
+        </div>
+    );
+};
+
+export default WatchPage;

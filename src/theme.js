@@ -9,19 +9,22 @@ import { useStore } from './store/useStore';
 
 export const THEMES = [
     { id: 'system', label: 'System', description: 'Follow your device' },
-    { id: 'dark', label: 'Dark', description: 'Slate blue' },
-    { id: 'light', label: 'Light', description: 'Bright and clean' },
+    { id: 'dark', label: 'Dark', description: 'Soft charcoal' },
+    { id: 'light', label: 'Light', description: 'Warm off-white' },
+    { id: 'slate', label: 'Slate', description: 'Blue-tinted dark' },
     { id: 'oled', label: 'OLED Black', description: 'True black' },
 ];
 
 // Preview colors for the theme picker (match index.css)
 export const THEME_PREVIEW = {
-    dark: { bg: '#0f172a', surface: '#1e293b', text: '#f1f5f9', muted: '#64748b' },
-    light: { bg: '#f1f5f9', surface: '#ffffff', text: '#0f172a', muted: '#94a3b8' },
+    dark: { bg: '#1f1f1e', surface: '#272725', text: '#ece9e4', muted: '#7a7770' },
+    light: { bg: '#f5f4ef', surface: '#fbfaf7', text: '#21201e', muted: '#a09c94' },
+    slate: { bg: '#0f172a', surface: '#1e293b', text: '#f1f5f9', muted: '#64748b' },
     oled: { bg: '#000000', surface: '#0c0c0c', text: '#f5f5f5', muted: '#525252' },
 };
 
 export const ACCENTS = [
+    { id: 'neutral', label: 'Neutral (off-white, or charcoal on Light)', swatch: 'linear-gradient(135deg, #e8e6e0 50%, #2d2c29 50%)' },
     { id: 'blue', label: 'Blue', swatch: '#2563eb' },
     { id: 'violet', label: 'Violet', swatch: '#7c3aed' },
     { id: 'emerald', label: 'Emerald', swatch: '#059669' },
@@ -31,18 +34,19 @@ export const ACCENTS = [
 ];
 
 export const UI_SCALES = [
+    { id: 'xcompact', label: 'Extra compact', size: 12 },
     { id: 'compact', label: 'Compact', size: 14 },
     { id: 'default', label: 'Default', size: 16 },
     { id: 'large', label: 'Large', size: 18 },
     { id: 'xl', label: 'Extra large', size: 20 },
 ];
 
-export const DEFAULT_APPEARANCE = { theme: 'system', accent: 'blue', uiScale: 'default' };
+export const DEFAULT_APPEARANCE = { theme: 'system', accent: 'neutral', uiScale: 'compact' };
 
 const STORAGE_KEY = 'iptv-appearance';
 
 export const uiScaleFactor = (uiScale) =>
-    (UI_SCALES.find((s) => s.id === uiScale)?.size || 16) / 16;
+    (UI_SCALES.find((s) => s.id === uiScale)?.size || 14) / 16;
 
 const resolveTheme = (theme) => {
     if (theme !== 'system') return theme;

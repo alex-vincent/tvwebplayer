@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" data-accent="blue">
+<html lang="en" data-theme="dark" data-accent="neutral">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#1f1f1e" />
     <meta name="description" content="A fast IPTV player for M3U, Xtream Codes and Stalker playlists with a TV guide." />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='20' height='14' x='2' y='3' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4'/%3E%3C/svg%3E" />
     <title>IPTV Pro</title>
@@ -16,11 +16,11 @@
           if (theme === 'system') {
             theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
           }
-          var sizes = { compact: 14, default: 16, large: 18, xl: 20 };
+          var sizes = { xcompact: 12, compact: 14, default: 16, large: 18, xl: 20 };
           var root = document.documentElement;
           root.dataset.theme = theme;
-          root.dataset.accent = a.accent || 'blue';
-          root.style.fontSize = (sizes[a.uiScale] || 16) + 'px';
+          root.dataset.accent = a.accent || 'neutral';
+          root.style.fontSize = (sizes[a.uiScale] || 14) + 'px';
         } catch (e) {}
       })();
     </script>

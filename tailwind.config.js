@@ -23,6 +23,7 @@ export default {
                 'tv-accent': token('accent'),    // Accent fills (buttons, selection)
                 'tv-accent-fg': token('accent-fg'), // Accent-colored text on the background
                 'tv-on-accent': token('on-accent'), // Text on accent fills
+                'tv-accent-media': token('accent-media'), // Accent over video and posters
                 'tv-danger': token('danger'),    // Error text
             },
         },

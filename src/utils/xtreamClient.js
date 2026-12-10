@@ -95,3 +95,33 @@ export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
  */
 export const xtreamXmltvUrl = (baseUrl, username, password) =>
     `${baseUrl}/xmltv.php?username=${username}&password=${password}`;
+
+/**
+ * Account details from the Xtream login endpoint: status, expiry, connections…
+ * Unlike loginXtream this doesn't reject expired or disabled accounts, so their status can be shown.
+ */
+export const fetchXtreamAccount = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
+    const enc = encodeURIComponent;
+    const response = await fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
+    if (!response.ok) throw new Error(`Server returned ${response.status}`);
+    const data = await response.json();
+    const u = data.user_info || {};
+    const s = data.server_info || {};
+    const toMs = (v) => (Number(v) > 0 ? Number(v) * 1000 : null);
+    return {
+        authenticated: Number(u.auth) === 1,
+        username: u.username || username,
+        status: u.status || (Number(u.auth) === 1 ? 'Active' : 'Not signed in'),
+        message: u.message || '',
+        expiresAt: toMs(u.exp_date),
+        createdAt: toMs(u.created_at),
+        isTrial: String(u.is_trial) === '1',
+        activeConnections: Number(u.active_cons) || 0,
+        maxConnections: Number(u.max_connections) || 0,
+        formats: Array.isArray(u.allowed_output_formats) ? u.allowed_output_formats : [],
+        timezone: s.timezone || '',
+        serverTime: s.time_now || '',
+        protocol: s.server_protocol || '',
+    };
+};

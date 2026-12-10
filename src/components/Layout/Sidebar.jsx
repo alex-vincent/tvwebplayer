@@ -1,7 +1,9 @@
 import React, { useMemo, useRef, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
-import { Monitor, List, Settings, Star, Search, X, LayoutGrid, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Monitor, List, Settings, Star, Search, X, LayoutGrid, PanelLeftClose, PanelLeftOpen, Tv, Film, Clapperboard, Home, Bookmark, Loader2 } from 'lucide-react';
+import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useVodCategories, MY_LIST } from '../Vod/VodBrowser';
 
 const CHANNEL_PREVIEW_LIMIT = 50;
 const isSmallScreen = () => window.innerWidth < 1024;
@@ -34,6 +36,85 @@ const RailButton = ({ label, shortcut, active, onClick, children, badge }) => (
         </span>
     </button>
 );
+
+const SECTIONS = [
+    { id: 'live', label: 'Live TV', icon: Tv },
+    { id: 'movie', label: 'Movies', icon: Film },
+    { id: 'series', label: 'Series', icon: Clapperboard },
+];
+
+/** Live TV / Movies / Series switch (only when Movies & Series are enabled). */
+const SectionTabs = ({ section, onChange }) => (
+    <div role="tablist" aria-label="Section" className="grid grid-cols-3 gap-1 p-1 mb-3 mx-1 bg-tv-field border border-tv-border rounded-lg">
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+                key={id}
+                role="tab"
+                aria-selected={section === id}
+                onClick={() => onChange(id)}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition ${section === id
+                    ? 'bg-tv-accent text-tv-on-accent shadow-sm'
+                    : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+            >
+                <Icon size={14} aria-hidden="true" />
+                {label}
+            </button>
+        ))}
+    </div>
+);
+
+const NavItem = ({ active, icon: Icon, label, onClick, count }) => (
+    <button
+        onClick={onClick}
+        aria-current={active ? 'true' : undefined}
+        className={`w-full text-left px-3 py-2.5 rounded-lg transition text-sm flex items-center justify-between gap-2 group ${active
+            ? 'bg-tv-accent text-tv-on-accent font-medium shadow-sm'
+            : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
+    >
+        <span className="flex items-center gap-2.5 min-w-0">
+            <Icon size={16} className="flex-shrink-0" aria-hidden="true" />
+            <span className="truncate">{label}</span>
+        </span>
+        {count != null && (
+            <span className={`text-[0.6875rem] tabular-nums px-1.5 py-0.5 rounded flex-shrink-0 ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
+                {count}
+            </span>
+        )}
+    </button>
+);
+
+/** Movie or series categories for the sidebar. */
+const VodCategoryNav = ({ type, onPick }) => {
+    const creds = useStore((s) => s.xtreamCredentials);
+    const { categoryId, myListCount, onBrowse } = useVodStore(useShallow((s) => ({
+        categoryId: s.category[type],
+        myListCount: s.myList.filter((x) => x.type === type).length,
+        onBrowse: !s.detail && !s.playing && !s.search,
+    })));
+    const forceShowPlaylistManager = useStore((s) => s.forceShowPlaylistManager);
+    const { categories, error } = useVodCategories(creds, type);
+    const browsing = onBrowse && !forceShowPlaylistManager;
+
+    return (
+        <section>
+            <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-2 px-3">Browse</h2>
+            <nav className="space-y-0.5">
+                <NavItem active={browsing && !categoryId} icon={Home} label="Home" onClick={() => onPick(null)} />
+                <NavItem active={browsing && categoryId === MY_LIST} icon={Bookmark} label="My list" count={myListCount} onClick={() => onPick(MY_LIST)} />
+            </nav>
+            <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mt-6 mb-2 px-3">Categories</h2>
+            {error && <p className="px-3 text-xs text-tv-danger">Couldn&apos;t load categories.</p>}
+            {!error && categories.length === 0 && (
+                <p className="px-3 flex items-center gap-2 text-xs text-tv-subtle"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading…</p>
+            )}
+            <nav className="space-y-0.5">
+                {categories.map((c) => (
+                    <NavItem key={c.id} active={browsing && categoryId === c.id} icon={List} label={c.name} onClick={() => onPick(c.id)} />
+                ))}
+            </nav>
+        </section>
+    );
+};
 
 const Sidebar = () => {
     const {
@@ -69,6 +150,17 @@ const Sidebar = () => {
     })));
     const searchRef = useRef(null);
     const [focusSearch, setFocusSearch] = useState(false);
+    const vodAvailable = useVodAvailable();
+    const { section, setSection, vodSearch, setVodSearch, setVodCategory, vodPlaying, vodCategoryOpen } = useVodStore(useShallow((s) => ({
+        section: s.section,
+        setSection: s.setSection,
+        vodSearch: s.search,
+        setVodSearch: s.setSearch,
+        setVodCategory: s.setCategory,
+        vodPlaying: !!s.playing,
+        vodCategoryOpen: s.section !== 'live' && !!s.category[s.section],
+    })));
+    const inVod = vodAvailable && section !== 'live';
 
     // Focus the search box after opening the panel from the rail's search button
     useEffect(() => {
@@ -88,7 +180,17 @@ const Sidebar = () => {
         if (isSidebarOpen) closeOnSmallScreen();
     };
 
+    const handleSelectSection = (next) => {
+        setSection(next);
+    };
+
+    const handlePickVodCategory = (id) => {
+        setVodCategory(section, id);
+        closeOnSmallScreen();
+    };
+
     const handleSelectGroup = (group) => {
+        if (vodAvailable && section !== 'live') setSection('live');
         setCurrentGroup(group);
         setSelectedChannel(null);
         setForceShowPlaylistManager(false);
@@ -138,8 +240,8 @@ const Sidebar = () => {
 
     // Desktop: collapsed = slim icon rail (hidden while watching, so video gets the full width).
     // Phones/tablets: the panel slides over the content and is fully hidden when closed.
-    const inPlayer = !!selectedChannel;
-    const onGuide = !forceShowPlaylistManager && !inPlayer;
+    const inPlayer = inVod ? vodPlaying : !!selectedChannel;
+    const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod;
     const sizeClasses = isSidebarOpen
         ? 'w-80 max-w-[85vw] translate-x-0 overflow-hidden'
         : inPlayer
@@ -171,21 +273,23 @@ const Sidebar = () => {
                             </h1>
                         </div>
 
+                        {vodAvailable && <SectionTabs section={section} onChange={handleSelectSection} />}
+
                         {/* Search */}
                         <div className="relative group px-1">
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg transition-colors pointer-events-none" size={18} aria-hidden="true" />
                             <input
                                 ref={searchRef}
                                 type="search"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search channels…"
-                                aria-label="Search channels"
+                                value={inVod ? vodSearch : searchQuery}
+                                onChange={(e) => (inVod ? setVodSearch : setSearchQuery)(e.target.value)}
+                                placeholder={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}…` : 'Search channels…'}
+                                aria-label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'}
                                 className="w-full bg-tv-field border border-tv-border rounded-lg py-2.5 pl-10 pr-9 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
                             />
-                            {searchQuery && (
+                            {(inVod ? vodSearch : searchQuery) && (
                                 <button
-                                    onClick={() => setSearchQuery('')}
+                                    onClick={() => (inVod ? setVodSearch : setSearchQuery)('')}
                                     aria-label="Clear search"
                                     className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded text-tv-subtle hover:text-tv-text"
                                 >
@@ -196,6 +300,9 @@ const Sidebar = () => {
                     </div>
 
                     <div className="flex-1 overflow-y-auto px-3 space-y-6 pb-6 custom-scrollbar">
+                        {inVod && <VodCategoryNav key={section} type={section} onPick={handlePickVodCategory} />}
+
+                        {!inVod && <>
                         {/* Categories */}
                         <section>
                             <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-2 px-3">Categories</h2>
@@ -277,6 +384,7 @@ const Sidebar = () => {
                                 </p>
                             )}
                         </section>
+                        </>}
                     </div>
 
                     <div className="p-4 border-t border-tv-border">
@@ -299,9 +407,26 @@ const Sidebar = () => {
                         <PanelLeftOpen size={20} />
                     </RailButton>
                     <div className="w-8 h-px bg-tv-border my-2" aria-hidden="true" />
-                    <RailButton label="Search channels" onClick={openAndSearch}>
+                    {vodAvailable && (
+                        <>
+                            {SECTIONS.map(({ id, label, icon: Icon }) => (
+                                <RailButton key={id} label={label} active={section === id && !forceShowPlaylistManager} onClick={() => handleSelectSection(id)}>
+                                    <Icon size={20} />
+                                </RailButton>
+                            ))}
+                            <div className="w-8 h-px bg-tv-border my-2" aria-hidden="true" />
+                        </>
+                    )}
+                    <RailButton label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'} onClick={openAndSearch}>
                         <Search size={20} />
                     </RailButton>
+                    {inVod ? (
+                        <>
+                            <RailButton label="Home" onClick={() => handlePickVodCategory(null)}><Home size={20} /></RailButton>
+                            <RailButton label="My list" onClick={() => handlePickVodCategory(MY_LIST)}><Bookmark size={20} /></RailButton>
+                            <RailButton label="Categories" active={vodCategoryOpen} onClick={toggleSidebar}><List size={20} /></RailButton>
+                        </>
+                    ) : <>
                     <RailButton label="All channels" active={onGuide && currentGroup === 'All'} onClick={() => handleSelectGroup('All')}>
                         <LayoutGrid size={20} />
                     </RailButton>
@@ -315,6 +440,7 @@ const Sidebar = () => {
                     >
                         <List size={20} />
                     </RailButton>
+                    </>}
                     <div className="flex-1" />
                     <RailButton label="Settings" active={forceShowPlaylistManager} onClick={handleOpenSettings}>
                         <Settings size={20} />

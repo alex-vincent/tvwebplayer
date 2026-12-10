@@ -2,7 +2,9 @@ import React, { useState, useEffect, useId } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
-import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl } from '../../utils/xtreamClient';
+import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } from '../../utils/xtreamClient';
+import { clearVodCache } from '../../utils/xtreamVod';
+import { useVodStore } from '../../store/useVodStore';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage } from '../../utils/idbStorage';
@@ -11,7 +13,7 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import SidebarToggle from '../Shared/SidebarToggle';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
-    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings
+    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -113,7 +115,7 @@ const AppearanceSettings = () => {
         <div className="space-y-6">
             <div>
                 <h3 id="theme-label" className="text-sm font-medium text-tv-muted mb-2">Theme</h3>
-                <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                     {THEMES.map((t) => {
                         const selected = theme === t.id;
                         return (
@@ -153,7 +155,7 @@ const AppearanceSettings = () => {
                                 className={`w-10 h-10 rounded-full flex items-center justify-center transition ring-offset-2 ring-offset-tv-surface ${selected ? 'ring-2 ring-tv-text' : 'hover:scale-110'}`}
                                 style={{ background: a.swatch }}
                             >
-                                {selected && <Check size={18} className="text-white" aria-hidden="true" />}
+                                {selected && <Check size={18} className={a.id === 'neutral' ? 'text-white mix-blend-difference' : 'text-white'} aria-hidden="true" />}
                             </button>
                         );
                     })}
@@ -162,7 +164,7 @@ const AppearanceSettings = () => {
 
             <div>
                 <h3 id="size-label" className="text-sm font-medium text-tv-muted mb-2">Interface size</h3>
-                <div role="radiogroup" aria-labelledby="size-label" className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-tv-field border border-tv-border p-1 rounded-lg">
+                <div role="radiogroup" aria-labelledby="size-label" className="grid grid-cols-2 sm:grid-cols-5 gap-1 bg-tv-field border border-tv-border p-1 rounded-lg">
                     {UI_SCALES.map((s) => {
                         const selected = uiScale === s.id;
                         return (
@@ -180,6 +182,163 @@ const AppearanceSettings = () => {
                 </div>
                 <p className="text-xs text-tv-subtle mt-1.5">Larger sizes are easier to read from a distance, e.g. on a TV.</p>
             </div>
+        </div>
+    );
+};
+
+/* ---------- Account ---------- */
+
+const STATUS_STYLES = {
+    active: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
+    expired: 'bg-red-500/15 text-tv-danger border-red-500/30',
+    other: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+};
+
+const formatDate = (ms) => new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+
+const relativeDays = (ms) => {
+    const days = Math.round((ms - Date.now()) / 86400000);
+    if (days === 0) return 'today';
+    if (days > 0) return days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`;
+    return days === -1 ? '1 day ago' : `${(-days).toLocaleString()} days ago`;
+};
+
+/** Compact account summary: status, expiry and connections on two lines, the rest under "More". */
+const AccountDetails = ({ credentials }) => {
+    const [state, setState] = useState({ account: null, loading: true, error: null, checkedAt: null });
+
+    const load = React.useCallback(async () => {
+        setState((s) => ({ ...s, loading: true, error: null }));
+        try {
+            const account = await fetchXtreamAccount(credentials.url, credentials.user, credentials.pass);
+            setState({ account, loading: false, error: null, checkedAt: Date.now() });
+        } catch (err) {
+            setState((s) => ({ ...s, loading: false, error: err.message || 'Network error' }));
+        }
+    }, [credentials.url, credentials.user, credentials.pass]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const { account, loading, error, checkedAt } = state;
+    let host = credentials.url;
+    try { host = new URL(credentials.url).host; } catch { /* keep as typed */ }
+
+    const statusKey = !account ? null : /^active$/i.test(account.status) ? 'active' : /expired/i.test(account.status) ? 'expired' : 'other';
+    const expired = account?.expiresAt && account.expiresAt < Date.now();
+    const expiringSoon = account?.expiresAt && !expired && account.expiresAt - Date.now() < 7 * 86400000;
+    const full = account?.maxConnections && account.activeConnections >= account.maxConnections;
+
+    return (
+        <section className="bg-tv-surface border border-tv-border rounded-2xl px-4 sm:px-5 py-3.5 shadow-sm text-sm">
+            <div className="flex items-center gap-2.5">
+                <UserCircle size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
+                <h2 className="font-semibold text-tv-text">Account</h2>
+                {account && (
+                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[0.6875rem] font-semibold ${STATUS_STYLES[statusKey]}`}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
+                        {account.status}{account.isTrial ? ' · Trial' : ''}
+                    </span>
+                )}
+                <button
+                    onClick={load}
+                    disabled={loading}
+                    aria-label="Refresh account details"
+                    title={checkedAt ? `Checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Click to check again.` : 'Refresh'}
+                    className="ml-auto p-1.5 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-60"
+                >
+                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                </button>
+            </div>
+
+            {!account ? (
+                <p className={`mt-1.5 text-xs ${error ? 'text-tv-danger' : 'text-tv-muted'}`}>
+                    {error ? `Couldn't load account details: ${error}` : 'Loading…'}
+                </p>
+            ) : (
+                <>
+                    <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-tv-muted">
+                        <span className="text-tv-text font-medium truncate max-w-[12rem]" title={host}>{account.username} @ {host}</span>
+                        <span className={expired ? 'text-tv-danger' : expiringSoon ? 'text-amber-500' : ''}>
+                            {account.expiresAt
+                                ? `${expired ? 'Expired' : 'Expires'} ${formatDate(account.expiresAt)} (${relativeDays(account.expiresAt)})`
+                                : 'Never expires'}
+                        </span>
+                        <span className={`tabular-nums ${full ? 'text-tv-danger' : ''}`} title="Each device or tab playing a stream uses one connection">
+                            {account.activeConnections}/{account.maxConnections || '?'} connections
+                        </span>
+                    </p>
+                    {account.message && <p className="mt-1.5 text-xs text-tv-accent-fg">Provider: {account.message}</p>}
+                    <details className="mt-1.5 group">
+                        <summary className="text-xs text-tv-subtle hover:text-tv-muted cursor-pointer select-none w-fit">More</summary>
+                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-tv-muted">
+                            {account.createdAt && <span>Member since {formatDate(account.createdAt)}</span>}
+                            {account.formats.length > 0 && <span>Formats: {account.formats.map((f) => f.toUpperCase()).join(', ')}</span>}
+                            {account.serverTime && <span>Server time {account.serverTime}{account.timezone ? ` ${account.timezone}` : ''}</span>}
+                        </p>
+                    </details>
+                </>
+            )}
+        </section>
+    );
+};
+
+/* ---------- Movies & series ---------- */
+
+const Switch = ({ checked, onChange, label, description, disabled }) => {
+    const id = useId();
+    return (
+        <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+                <label htmlFor={id} className={`text-sm font-medium ${disabled ? 'text-tv-subtle' : 'text-tv-text'}`}>{label}</label>
+                {description && <p className="text-xs text-tv-subtle mt-0.5">{description}</p>}
+            </div>
+            <button
+                id={id}
+                role="switch"
+                aria-checked={checked}
+                disabled={disabled}
+                onClick={() => onChange(!checked)}
+                className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-field border border-tv-border'}`}
+            >
+                <span className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full shadow transition-all ${checked ? 'left-6 bg-tv-on-accent' : 'left-1 bg-white'}`} />
+            </button>
+        </div>
+    );
+};
+
+const VodSettings = ({ hasXtream }) => {
+    const { vodEnabled, setVodEnabled, progress, clearProgress } = useVodStore(useShallow((s) => ({
+        vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, progress: s.progress, clearProgress: s.clearProgress,
+    })));
+    const historyCount = Object.keys(progress).length;
+
+    return (
+        <div className="space-y-5">
+            <Switch
+                label="Show Movies and Series"
+                description={hasXtream
+                    ? 'Adds Movies and Series from your Xtream provider next to Live TV. Turn off to use this app for live TV only.'
+                    : 'Needs an Xtream Codes login. M3U and Stalker playlists only include live TV.'}
+                checked={vodEnabled && hasXtream}
+                disabled={!hasXtream}
+                onChange={setVodEnabled}
+            />
+            {hasXtream && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-tv-border">
+                    <p className="text-sm text-tv-muted">
+                        Watch history: <span className="text-tv-text font-medium">{historyCount} {historyCount === 1 ? 'title' : 'titles'}</span>
+                        <span className="block text-xs text-tv-subtle">Used for Continue watching and resuming where you left off.</span>
+                    </p>
+                    <button
+                        onClick={() => { if (confirm('Clear your movie and series watch history?')) clearProgress(); }}
+                        disabled={historyCount === 0}
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95 disabled:opacity-50"
+                    >
+                        <History size={16} aria-hidden="true" />
+                        Clear watch history
+                    </button>
+                </div>
+            )}
         </div>
     );
 };
@@ -287,6 +446,7 @@ const PlaylistManager = () => {
         setError(null);
         try {
             setXtreamCredentials(credentials);
+            clearVodCache();
             await loginXtream(credentials.url, credentials.user, credentials.pass);
             const fetched = await fetchXtreamChannels(credentials.url, credentials.user, credentials.pass);
             setChannels(fetched);
@@ -525,6 +685,14 @@ const PlaylistManager = () => {
                         </div>
                     </Section>
                 )}
+
+                {/* Account */}
+                {xtreamCredentials?.url && <AccountDetails credentials={xtreamCredentials} />}
+
+                {/* Movies & series */}
+                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider.">
+                    <VodSettings hasXtream={!!xtreamCredentials} />
+                </Section>
 
                 {/* Appearance */}
                 <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">

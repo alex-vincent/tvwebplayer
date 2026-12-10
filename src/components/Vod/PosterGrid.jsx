@@ -1,0 +1,141 @@
+import React, { memo, useEffect, useRef, useState } from 'react';
+import { Film, Star } from 'lucide-react';
+import { useVodStore, progressFraction } from '../../store/useVodStore';
+import { vodKey } from '../../utils/xtreamVod';
+
+/** Smaller TMDB poster sizes for grids (the API hands out 600px+ images). */
+export const posterThumb = (url, size = 'w342') =>
+    typeof url === 'string' ? url.replace(/(image\.tmdb\.org\/t\/p\/)[^/]+\//, `$1${size}/`) : '';
+
+export const Poster = ({ src, alt = '', className = '', iconSize = 28 }) => {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => setFailed(false), [src]);
+    return (
+        <div className={`${/\babsolute\b/.test(className) ? '' : 'relative'} bg-tv-field overflow-hidden ${className}`}>
+            {src && !failed ? (
+                <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
+            ) : (
+                <div className="absolute inset-0 flex items-center justify-center text-tv-subtle">
+                    <Film size={iconSize} aria-hidden="true" />
+                </div>
+            )}
+        </div>
+    );
+};
+
+export const RatingBadge = ({ rating, className = '' }) => rating ? (
+    <span className={`inline-flex items-center gap-1 ${className}`}>
+        <Star size={12} className="text-amber-400" fill="currentColor" aria-hidden="true" />
+        {rating}
+    </span>
+) : null;
+
+/** A poster with title, year and rating. `progress` (0–1) draws a watched bar. */
+export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => (
+    <button
+        onClick={() => onOpen(item)}
+        className="group w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
+        title={item.name}
+    >
+        <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
+            <Poster src={posterThumb(item.poster)} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
+            {progress > 0 && (
+                <div className="absolute left-0 right-0 bottom-0 h-1 bg-black/50" aria-hidden="true">
+                    <div className="h-full bg-tv-accent-media" style={{ width: `${Math.round(progress * 100)}%` }} />
+                </div>
+            )}
+        </div>
+        <p className="mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg transition-colors">{item.name}</p>
+        <p className="mt-0.5 text-xs text-tv-subtle flex items-center gap-2">
+            {subtitle || (
+                <>
+                    {item.year && <span>{item.year}</span>}
+                    <RatingBadge rating={item.rating} />
+                </>
+            )}
+        </p>
+    </button>
+));
+
+const GAP = 16;
+const TEXT_HEIGHT = 64; // title (2 lines) + meta line under each poster
+const OVERSCAN_ROWS = 2;
+
+/**
+ * Virtualized poster grid: only the rows in view are rendered, so categories with
+ * thousands of titles (or search across the whole catalog) stay fast.
+ * Owns its scroll container; `header` scrolls with the grid.
+ */
+const PosterGrid = ({ items, onOpen, header = null, resetKey }) => {
+    const scrollRef = useRef(null);
+    const [width, setWidth] = useState(0);
+    const [height, setHeight] = useState(0);
+    const [scrollTop, setScrollTop] = useState(0);
+    const [headerHeight, setHeaderHeight] = useState(0);
+    const headerRef = useRef(null);
+    const frame = useRef(0);
+    const progress = useVodStore((s) => s.progress);
+
+    useEffect(() => {
+        const el = scrollRef.current;
+        const observer = new ResizeObserver(() => {
+            // Inner width (minus padding)
+            const style = getComputedStyle(el);
+            setWidth(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+            setHeight(el.clientHeight);
+            setHeaderHeight(headerRef.current?.offsetHeight || 0);
+        });
+        observer.observe(el);
+        if (headerRef.current) observer.observe(headerRef.current);
+        return () => observer.disconnect();
+    }, []);
+
+    useEffect(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        setScrollTop(0);
+    }, [resetKey]);
+
+    const onScroll = (e) => {
+        const top = e.currentTarget.scrollTop;
+        cancelAnimationFrame(frame.current);
+        frame.current = requestAnimationFrame(() => setScrollTop(top));
+    };
+
+    const minCard = width < 500 ? 120 : 160;
+    const columns = Math.max(2, Math.floor((width + GAP) / (minCard + GAP)));
+    const cardWidth = width ? (width - GAP * (columns - 1)) / columns : minCard;
+    const rowHeight = cardWidth * 1.5 + TEXT_HEIGHT + GAP;
+    const rowCount = Math.ceil(items.length / columns);
+    const gridTop = Math.max(0, scrollTop - headerHeight);
+    const firstRow = Math.max(0, Math.floor(gridTop / rowHeight) - OVERSCAN_ROWS);
+    const lastRow = Math.min(rowCount, Math.ceil((gridTop + height) / rowHeight) + OVERSCAN_ROWS);
+    const visible = items.slice(firstRow * columns, lastRow * columns);
+
+    return (
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto custom-scrollbar px-4 sm:px-8">
+            <div ref={headerRef}>{header}</div>
+            <div className="relative pb-8" style={{ height: rowCount * rowHeight + 32 }}>
+                <div
+                    className="grid absolute left-0 right-0"
+                    style={{
+                        top: firstRow * rowHeight,
+                        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                        columnGap: GAP,
+                        gridAutoRows: rowHeight,
+                    }}
+                >
+                    {visible.map((item) => {
+                        const entry = item.type === 'movie' ? progress[vodKey('movie', item.id)] : null;
+                        return (
+                            <div key={vodKey(item.type, item.id)} className="min-w-0">
+                                <PosterCard item={item} onOpen={onOpen} progress={progressFraction(entry)} />
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default PosterGrid;

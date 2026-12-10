@@ -1,0 +1,615 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useStore } from '../../store/useStore';
+import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
+import { movieUrl, episodeUrl, fetchSeriesInfo, formatClock } from '../../utils/xtreamVod';
+import { episodeItem } from './VodDetail';
+import { posterThumb } from './PosterGrid';
+import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
+import { subtitleLabel, PGS_SUBTITLES } from '../../utils/mkvSubtitles';
+import SubtitleOverlay from './SubtitleOverlay';
+import {
+    Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
+    AlertTriangle, RotateCcw, RotateCw, SkipForward, Copy, Check, X, Subtitles,
+} from 'lucide-react';
+
+const CONTROLS_HIDE_DELAY = 3000;
+const SAVE_EVERY_SECS = 10;
+const SKIP_SECS = 10;
+const NEXT_COUNTDOWN = 10;
+let sessionVolume = 1; // remembered between titles for this visit
+const SUBTITLE_KEY = 'iptv-subtitle-lang'; // language of the last subtitles chosen, or 'off'
+
+const savedSubtitleLanguage = () => {
+    try { return localStorage.getItem(SUBTITLE_KEY); } catch { return null; }
+};
+
+/** Subtitles to start with: the language you last picked, or forced subtitles in the film's language. */
+const pickSubtitle = (tracks, audioLanguage) => {
+    const saved = savedSubtitleLanguage();
+    if (saved && saved !== 'off') {
+        const match = tracks.filter((t) => (t.language || 'und') === saved);
+        const full = match.find((t) => !t.forced) || match[0];
+        if (full) return full.number;
+    }
+    const forced = tracks.find((t) => t.forced && (t.language || 'und') === (audioLanguage || 'und'));
+    return forced ? forced.number : null;
+};
+
+const IconButton = ({ label, onClick, children, className = '' }) => (
+    <button
+        onClick={(e) => { e.stopPropagation(); onClick(); }}
+        aria-label={label}
+        title={label}
+        className={`p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition ${className}`}
+    >
+        {children}
+    </button>
+);
+
+const CopyLinkButton = ({ url }) => {
+    const [copied, setCopied] = useState(false);
+    return (
+        <button
+            onClick={(e) => {
+                e.stopPropagation();
+                navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+            }}
+            title="The link includes your provider login. Paste it into VLC: Media › Open Network Stream."
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium"
+        >
+            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            {copied ? 'Copied' : 'Copy link for VLC'}
+        </button>
+    );
+};
+
+/** Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support. */
+const VodPlayer = ({ item }) => {
+    const creds = useStore((s) => s.xtreamCredentials);
+    const { stopVod, playVod, saveProgress } = useVodStore.getState();
+    const url = item.type === 'movie' ? movieUrl(creds, item.id, item.ext) : episodeUrl(creds, item.id, item.ext);
+
+    const videoRef = useRef(null);
+    const containerRef = useRef(null);
+    const controlsTimeout = useRef(null);
+    const lastSaved = useRef(0);
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [isBuffering, setIsBuffering] = useState(true);
+    const [time, setTime] = useState({ current: item.startAt || 0, duration: item.durationSecs || 0, buffered: 0 });
+    const [volume, setVolume] = useState(sessionVolume);
+    const [isMuted, setIsMuted] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
+    const [showControls, setShowControls] = useState(true);
+    const [error, setError] = useState(null);
+    const [notice, setNotice] = useState(null); // 'audio' | 'video'
+    const [next, setNext] = useState(null);
+    const [countdown, setCountdown] = useState(null);
+    const [reloadKey, setReloadKey] = useState(0);
+    const [converter, setConverter] = useState(null); // { name, state: 'loading'|'active' } when audio is converted in the browser
+    const [engine, setEngine] = useState(null); // MkvMsePlayer when this title plays through it
+    const [subTracks, setSubTracks] = useState([]); // [{ number, label, language, forced, image }]
+    const [subtitle, setSubtitle] = useState(null); // selected subtitle track number
+    const [subMenuOpen, setSubMenuOpen] = useState(false);
+
+    const title = item.series ? item.series.name : item.title;
+    const heading2 = item.series ? `${item.subtitle} · ${item.title}` : item.subtitle;
+
+    /* ---------- Progress ---------- */
+
+    const save = useCallback(() => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const { startAt, ...info } = item;
+        saveProgress(item.key, { ...info, pos: Math.floor(video.currentTime), dur: Math.floor(video.duration) });
+        lastSaved.current = video.currentTime;
+    }, [item, saveProgress]);
+
+    // Save when leaving the title or closing the tab
+    useEffect(() => {
+        window.addEventListener('pagehide', save);
+        return () => {
+            window.removeEventListener('pagehide', save);
+            save();
+        };
+    }, [save]);
+
+    /* ---------- Next episode ---------- */
+
+    useEffect(() => {
+        setNext(null);
+        if (item.type !== 'episode' || !item.series) return;
+        let cancelled = false;
+        fetchSeriesInfo(creds, item.series.id).then((info) => {
+            if (cancelled) return;
+            const episodes = info.seasons.flatMap((s) => s.episodes);
+            const index = episodes.findIndex((ep) => String(ep.id) === String(item.id));
+            const following = index >= 0 ? episodes[index + 1] : null;
+            if (following) {
+                setNext(episodeItem({ ...item.series, backdrop: info.backdrop, poster: item.series.poster || info.poster }, following, 0));
+            }
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, [creds, item]);
+
+    const playNext = useCallback(() => {
+        if (!next) return;
+        save();
+        setCountdown(null);
+        playVod(next);
+    }, [next, playVod, save]);
+
+    // Count down to the next episode once this one ends
+    useEffect(() => {
+        if (countdown == null) return;
+        if (countdown <= 0) { playNext(); return; }
+        const t = setTimeout(() => setCountdown((n) => n - 1), 1000);
+        return () => clearTimeout(t);
+    }, [countdown, playNext]);
+
+    /* ---------- Video element ---------- */
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        setError(null);
+        setNotice(null);
+        setCountdown(null);
+        setIsBuffering(true);
+        setConverter(null);
+        setEngine(null);
+        setSubTracks([]);
+        setSubtitle(null);
+        video.volume = sessionVolume;
+
+        // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
+        // Everything else plays directly.
+        let engine = null;
+        let cancelled = false;
+        const begin = async () => {
+            if (String(item.ext).toLowerCase() === 'mkv' && window.MediaSource) {
+                try {
+                    const header = await readMkvHeader(url);
+                    if (cancelled) return;
+                    const plan = planMkvPlayback(header);
+                    if (plan) {
+                        if (plan.audioName) setConverter({ name: plan.audioName, state: 'active' });
+                        const tracks = plan.subtitles.map((t) => ({
+                            number: t.number, label: subtitleLabel(t), language: t.language, forced: !!t.forced, image: t.codec === PGS_SUBTITLES,
+                        }));
+                        setSubTracks(tracks);
+                        setSubtitle(pickSubtitle(tracks, plan.audio.language));
+                        engine = new MkvMsePlayer(video, header, plan, (status, detail) => {
+                            if (cancelled) return;
+                            if (status === 'loading') setConverter((c) => c && { ...c, state: 'loading' });
+                            else if (status === 'ready') setConverter((c) => c && { ...c, state: 'active' });
+                            else if (status === 'error') {
+                                setIsBuffering(false);
+                                setError(`Playback stopped: ${detail || 'the audio could not be converted'}.`);
+                            }
+                        });
+                        setEngine(engine);
+                        await engine.start(item.startAt || 0);
+                        return;
+                    }
+                } catch (err) {
+                    console.warn('Could not prepare in-browser audio conversion, playing directly:', err);
+                    engine?.destroy();
+                    engine = null;
+                    setEngine(null);
+                    setSubTracks([]);
+                    setConverter(null);
+                }
+            }
+            if (!cancelled) video.src = url;
+        };
+        begin();
+
+        let checkedCodecs = false;
+        const onLoaded = () => {
+            const start = item.startAt || 0;
+            if (start > 0 && start < video.duration - 15) video.currentTime = start;
+            video.play().catch(() => { setIsPlaying(false); setIsBuffering(false); });
+        };
+        const onTime = () => {
+            setTime((t) => ({ ...t, current: video.currentTime, duration: video.duration || t.duration }));
+            if (Math.abs(video.currentTime - lastSaved.current) >= SAVE_EVERY_SECS) save();
+            // Chrome exposes decoded byte counts: if one stays at 0 the browser can't decode that track
+            if (!checkedCodecs && video.currentTime - (item.startAt || 0) > 4 && 'webkitAudioDecodedByteCount' in video) {
+                checkedCodecs = true;
+                if (video.webkitVideoDecodedByteCount === 0 || video.videoWidth === 0) setNotice('video');
+                else if (video.webkitAudioDecodedByteCount === 0) setNotice('audio');
+            }
+        };
+        const onProgress = () => {
+            const b = video.buffered;
+            let end = 0;
+            for (let i = 0; i < b.length; i++) if (b.start(i) <= video.currentTime + 1) end = Math.max(end, b.end(i));
+            setTime((t) => ({ ...t, buffered: end }));
+        };
+        const onPlay = () => setIsPlaying(true);
+        const onPause = () => { setIsPlaying(false); save(); };
+        const onWaiting = () => setIsBuffering(true);
+        const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); };
+        const onCanPlay = () => setIsBuffering(false);
+        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); sessionVolume = video.volume; };
+        const onEnded = () => {
+            setIsPlaying(false);
+            save();
+            setCountdown((c) => c ?? NEXT_COUNTDOWN);
+        };
+        const onError = () => {
+            setIsBuffering(false);
+            const code = video.error?.code;
+            setError(code === 4
+                ? `This ${item.type === 'movie' ? 'movie' : 'episode'} is in a format the browser can't play (${String(item.ext || '').toUpperCase() || 'unknown'}).`
+                : 'The video could not be loaded. The server may be busy or the title unavailable.');
+        };
+
+        const events = {
+            loadedmetadata: onLoaded, timeupdate: onTime, progress: onProgress, play: onPlay, pause: onPause,
+            waiting: onWaiting, playing: onPlaying, canplay: onCanPlay, volumechange: onVolume, ended: onEnded, error: onError,
+        };
+        Object.entries(events).forEach(([e, fn]) => video.addEventListener(e, fn));
+        return () => {
+            cancelled = true;
+            engine?.destroy();
+            Object.entries(events).forEach(([e, fn]) => video.removeEventListener(e, fn));
+            video.removeAttribute('src');
+            video.load();
+        };
+        // item.key covers a new title; reloadKey is "Try again"
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [url, item.key, reloadKey]);
+
+    // Only offer "Up next" when this episode finished, not when the next one is found mid-play
+    useEffect(() => {
+        if (countdown != null && !next) setCountdown(null);
+    }, [countdown, next]);
+
+    useEffect(() => {
+        const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+        document.addEventListener('fullscreenchange', onChange);
+        return () => document.removeEventListener('fullscreenchange', onChange);
+    }, []);
+
+    /* ---------- Controls ---------- */
+
+    const revealControls = useCallback(() => {
+        setShowControls(true);
+        clearTimeout(controlsTimeout.current);
+        controlsTimeout.current = setTimeout(() => setShowControls(false), CONTROLS_HIDE_DELAY);
+    }, []);
+    useEffect(() => {
+        revealControls();
+        return () => clearTimeout(controlsTimeout.current);
+    }, [revealControls]);
+
+    const togglePlay = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        if (video.paused) video.play().catch(() => {});
+        else video.pause();
+    }, []);
+
+    const seekBy = useCallback((secs) => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(video.duration)) return;
+        video.currentTime = Math.min(video.duration - 1, Math.max(0, video.currentTime + secs));
+    }, []);
+
+    const seekTo = useCallback((secs) => {
+        const video = videoRef.current;
+        if (video && Number.isFinite(secs)) video.currentTime = secs;
+        setTime((t) => ({ ...t, current: secs }));
+    }, []);
+
+    const toggleMute = useCallback(() => {
+        const video = videoRef.current;
+        if (video) video.muted = !video.muted;
+    }, []);
+
+    const changeVolume = useCallback((delta) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = Math.min(1, Math.max(0, video.volume + delta));
+        if (video.volume > 0) video.muted = false;
+    }, []);
+
+    const toggleFullscreen = useCallback(() => {
+        if (!document.fullscreenElement) containerRef.current?.requestFullscreen?.();
+        else document.exitFullscreen();
+    }, []);
+
+    const togglePip = useCallback(async () => {
+        try {
+            if (document.pictureInPictureElement) await document.exitPictureInPicture();
+            else await videoRef.current?.requestPictureInPicture();
+        } catch { /* not available */ }
+    }, []);
+
+    const chooseSubtitle = useCallback((number) => {
+        setSubtitle(number);
+        setSubMenuOpen(false);
+        const track = subTracks.find((t) => t.number === number);
+        try { localStorage.setItem(SUBTITLE_KEY, track ? (track.language || 'und') : 'off'); } catch { /* private mode */ }
+    }, [subTracks]);
+
+    // C: subtitles on/off (on = your usual language, else English, else the first track)
+    const toggleSubtitles = useCallback(() => {
+        if (!subTracks.length) return;
+        if (subtitle != null) { chooseSubtitle(null); return; }
+        const saved = savedSubtitleLanguage();
+        const pick = subTracks.find((t) => !t.forced && saved && saved !== 'off' && t.language === saved)
+            || subTracks.find((t) => !t.forced && /^(eng|en)$/.test(t.language || ''))
+            || subTracks.find((t) => !t.forced) || subTracks[0];
+        chooseSubtitle(pick.number);
+    }, [subTracks, subtitle, chooseSubtitle]);
+
+    const leave = useCallback(() => {
+        save();
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        stopVod();
+    }, [save, stopVod]);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.target.closest?.('input:not([type="range"]), textarea, select')) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const actions = {
+                ' ': togglePlay, k: togglePlay, K: togglePlay,
+                ArrowLeft: () => seekBy(-SKIP_SECS), j: () => seekBy(-SKIP_SECS), J: () => seekBy(-SKIP_SECS),
+                ArrowRight: () => seekBy(SKIP_SECS), l: () => seekBy(SKIP_SECS), L: () => seekBy(SKIP_SECS),
+                ArrowUp: () => changeVolume(0.1), ArrowDown: () => changeVolume(-0.1),
+                m: toggleMute, M: toggleMute, f: toggleFullscreen, F: toggleFullscreen,
+                n: playNext, N: playNext,
+                c: toggleSubtitles, C: toggleSubtitles,
+                Backspace: leave,
+                Escape: () => { if (!document.fullscreenElement) leave(); },
+            };
+            const action = actions[e.key];
+            if (!action) return;
+            e.preventDefault();
+            action();
+            revealControls();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [togglePlay, seekBy, changeVolume, toggleMute, toggleFullscreen, playNext, toggleSubtitles, leave, revealControls]);
+
+    const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
+    const controlsVisible = showControls || !isPlaying || !!error || countdown != null || subMenuOpen;
+    const duration = time.duration || 0;
+    const playedPct = duration ? (time.current / duration) * 100 : 0;
+    const bufferedPct = duration ? (time.buffered / duration) * 100 : 0;
+    const nearEnd = duration && time.current / duration >= WATCHED_AT;
+
+    return (
+        <div
+            ref={containerRef}
+            className={`relative w-full h-full bg-black select-none overflow-hidden ${controlsVisible ? '' : 'cursor-none'}`}
+            onMouseMove={revealControls}
+            onClick={revealControls}
+            onDoubleClick={toggleFullscreen}
+        >
+            <video
+                ref={videoRef}
+                className="w-full h-full object-contain"
+                playsInline
+                poster={posterThumb(item.backdrop, 'w1280') || undefined}
+                onClick={togglePlay}
+            />
+
+            <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />
+
+            {/* Buffering / error */}
+            {(error || isBuffering) && (
+                <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
+                    {error ? (
+                        <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/75 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
+                            <AlertTriangle className="mx-auto text-amber-400" size={28} aria-hidden="true" />
+                            <p>{error}</p>
+                            <p className="text-white/60 text-xs">Try a desktop player such as VLC, or Microsoft Edge on Windows.</p>
+                            <div className="flex flex-wrap justify-center gap-2">
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
+                                >
+                                    <RotateCcw size={16} aria-hidden="true" /> Try again
+                                </button>
+                                <CopyLinkButton url={url} />
+                            </div>
+                        </div>
+                    ) : (
+                        <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading video" />
+                    )}
+                </div>
+            )}
+
+            {/* First-time audio converter download */}
+            {converter?.state === 'loading' && !error && (
+                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                    Loading the {converter.name} audio converter (first time only)…
+                </div>
+            )}
+
+            {/* No sound / no picture */}
+            {notice && !error && (
+                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/80 border border-white/15 text-white text-sm backdrop-blur">
+                    {notice === 'audio'
+                        ? <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                        : <AlertTriangle size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />}
+                    <div className="flex-1 space-y-2">
+                        <p>
+                            <span className="font-semibold">{notice === 'audio' ? 'No sound in this browser.' : 'No picture in this browser.'}</span>{' '}
+                            {notice === 'audio'
+                                ? 'The audio is likely Dolby (AC-3/E-AC-3) or DTS, which Chrome can\'t play.'
+                                : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode.'}
+                            {' '}Microsoft Edge on Windows or VLC usually can.
+                        </p>
+                        <CopyLinkButton url={url} />
+                    </div>
+                    <button onClick={(e) => { e.stopPropagation(); setNotice(null); }} aria-label="Dismiss" className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10">
+                        <X size={16} />
+                    </button>
+                </div>
+            )}
+
+            {/* Up next */}
+            {countdown != null && next && (
+                <div className="absolute right-4 sm:right-8 bottom-28 sm:bottom-32 z-30 w-[min(22rem,calc(100%-2rem))] p-4 rounded-xl bg-black/85 border border-white/15 text-white backdrop-blur shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                    <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-white/60">Up next in {countdown}s</p>
+                    <p className="mt-1 font-semibold truncate">{next.subtitle} · {next.title}</p>
+                    <div className="flex gap-2 mt-3">
+                        <button onClick={playNext} className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white text-black text-sm font-semibold hover:bg-white/90">
+                            <Play size={16} fill="currentColor" aria-hidden="true" /> Play now
+                        </button>
+                        <button onClick={() => setCountdown(null)} className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-medium">Cancel</button>
+                    </div>
+                </div>
+            )}
+
+            {/* Controls */}
+            <div className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}>
+                <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 flex items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                    <button
+                        onClick={(e) => { e.stopPropagation(); leave(); }}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition flex-shrink-0"
+                    >
+                        <ArrowLeft size={20} aria-hidden="true" />
+                        <span className="font-medium hidden md:inline">Back</span>
+                    </button>
+                    <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-bold text-white truncate">{title}</h2>
+                        {(heading2 || converter) && (
+                            <p className="text-xs sm:text-sm text-white/60 truncate">
+                                {heading2}
+                                {converter && (
+                                    <span
+                                        className="ml-2 px-1.5 py-0.5 rounded border border-white/25 text-[0.625rem] font-semibold tracking-wide text-white/80 align-middle uppercase"
+                                        title={`This title's ${converter.name} audio is converted in the browser so it can play here`}
+                                    >
+                                        {converter.name} audio · converted
+                                    </span>
+                                )}
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                <div className={`absolute bottom-0 left-0 right-0 p-4 sm:px-8 sm:pb-6 space-y-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                    {/* Seek bar */}
+                    <div className="flex items-center gap-3 text-xs sm:text-sm text-white/80 tabular-nums">
+                        <span className="w-14 text-right">{formatClock(time.current)}</span>
+                        <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
+                            <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
+                                <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufferedPct}%` }} />
+                                <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${playedPct}%` }} />
+                            </div>
+                            <div className="absolute w-3.5 h-3.5 rounded-full bg-white shadow -translate-x-1/2 scale-0 group-hover/seek:scale-100 transition-transform" style={{ left: `${playedPct}%` }} aria-hidden="true" />
+                            <input
+                                type="range"
+                                min={0}
+                                max={duration || 0}
+                                step={1}
+                                value={Math.min(time.current, duration || 0)}
+                                onChange={(e) => seekTo(parseFloat(e.target.value))}
+                                aria-label="Seek"
+                                aria-valuetext={`${formatClock(time.current)} of ${formatClock(duration)}`}
+                                className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                            />
+                        </div>
+                        <span className="w-14">{formatClock(duration)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1 sm:gap-3">
+                            <button
+                                onClick={(e) => { e.stopPropagation(); togglePlay(); }}
+                                aria-label={isPlaying ? 'Pause' : 'Play'}
+                                title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                                className="p-3 bg-white text-black rounded-full hover:scale-105 transition"
+                            >
+                                {isPlaying ? <Pause fill="currentColor" size={22} /> : <Play fill="currentColor" size={22} />}
+                            </button>
+                            <IconButton label={`Back ${SKIP_SECS} seconds (←)`} onClick={() => seekBy(-SKIP_SECS)}><RotateCcw size={22} /></IconButton>
+                            <IconButton label={`Forward ${SKIP_SECS} seconds (→)`} onClick={() => seekBy(SKIP_SECS)}><RotateCw size={22} /></IconButton>
+                            <div className="flex items-center gap-2">
+                                <IconButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
+                                    {isMuted || volume === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
+                                </IconButton>
+                                <input
+                                    type="range" min="0" max="1" step="0.05"
+                                    value={isMuted ? 0 : volume}
+                                    aria-label="Volume"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => {
+                                        const video = videoRef.current;
+                                        if (!video) return;
+                                        video.volume = parseFloat(e.target.value);
+                                        video.muted = video.volume === 0;
+                                    }}
+                                    className="w-20 sm:w-28 h-1 cursor-pointer accent-white hidden sm:block"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 sm:gap-3">
+                            {next && (
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); playNext(); }}
+                                    title="Next episode (N)"
+                                    className={`flex items-center gap-2 px-3 py-2 rounded-full text-sm font-medium transition ${nearEnd ? 'bg-white text-black hover:bg-white/90' : 'text-white/80 hover:text-white hover:bg-white/10'}`}
+                                >
+                                    <SkipForward size={18} aria-hidden="true" />
+                                    <span className="hidden sm:inline">Next episode</span>
+                                </button>
+                            )}
+                            {subTracks.length > 0 && (
+                                <div className="relative">
+                                    <IconButton
+                                        label="Subtitles (C)"
+                                        onClick={() => setSubMenuOpen((open) => !open)}
+                                        className={subtitle != null ? 'text-white bg-white/15' : ''}
+                                    >
+                                        <Subtitles size={22} />
+                                    </IconButton>
+                                    {subMenuOpen && (
+                                        <ul
+                                            role="menu"
+                                            aria-label="Subtitles"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur custom-scrollbar"
+                                        >
+                                            {[{ number: null, label: 'Off' }, ...subTracks].map((t) => (
+                                                <li key={t.number ?? 'off'} role="none">
+                                                    <button
+                                                        role="menuitemradio"
+                                                        aria-checked={subtitle === t.number}
+                                                        onClick={() => chooseSubtitle(t.number)}
+                                                        className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-white/10"
+                                                    >
+                                                        <Check size={16} className={subtitle === t.number ? 'opacity-100' : 'opacity-0'} aria-hidden="true" />
+                                                        <span className="flex-1 truncate">{t.label}</span>
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            )}
+                            {pipSupported && (
+                                <IconButton label="Picture in picture" onClick={togglePip}><PictureInPicture size={22} /></IconButton>
+                            )}
+                            <IconButton label={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'} onClick={toggleFullscreen}>
+                                {isFullscreen ? <Minimize size={22} /> : <Maximize size={22} />}
+                            </IconButton>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default VodPlayer;
