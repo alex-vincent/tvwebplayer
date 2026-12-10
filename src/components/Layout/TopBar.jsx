@@ -2,6 +2,7 @@ import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { focusSearchInput } from './SearchScreen';
 import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe } from 'lucide-react';
 
 const SECTIONS = [
@@ -38,10 +39,9 @@ const useSource = () => useStore(useShallow((s) => {
  * the account in use, search and settings.
  */
 const TopBar = () => {
-    const { isSidebarOpen, toggleSidebar, requestSearchFocus, forceShowPlaylistManager } = useStore(useShallow((s) => ({
+    const { isSidebarOpen, toggleSidebar, forceShowPlaylistManager } = useStore(useShallow((s) => ({
         isSidebarOpen: s.isSidebarOpen,
         toggleSidebar: s.toggleSidebar,
-        requestSearchFocus: s.requestSearchFocus,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
     const { section, setSection } = useVodStore(useShallow((s) => ({ section: s.section, setSection: s.setSection })));
@@ -107,7 +107,14 @@ const TopBar = () => {
                         </span>
                     </button>
                 )}
-                <IconButton label="Search ( / )" onClick={requestSearchFocus}>
+                <IconButton
+                    label="Search ( / )"
+                    onClick={() => {
+                        // Focus in this same tap so phone keyboards come up (iPhones need that)
+                        useStore.getState().openSearch();
+                        focusSearchInput();
+                    }}
+                >
                     <Search size={18} />
                 </IconButton>
                 <IconButton label="Settings" onClick={openSettings} active={forceShowPlaylistManager}>

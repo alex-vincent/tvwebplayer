@@ -17,15 +17,16 @@ const ID = {
     EBML: 0x1a45dfa3, SEGMENT: 0x18538067, SEEKHEAD: 0x114d9b74, SEEK: 0x4dbb, SEEK_ID: 0x53ab, SEEK_POS: 0x53ac,
     INFO: 0x1549a966, TIMESCALE: 0x2ad7b1, DURATION: 0x4489,
     TRACKS: 0x1654ae6b, TRACK: 0xae, TRACK_NUM: 0xd7, TRACK_TYPE: 0x83, CODEC: 0x86, CODEC_PRIVATE: 0x63a2,
-    DEFAULT_DURATION: 0x23e383, FLAG_DEFAULT: 0x88, LANGUAGE: 0x22b59c, NAME: 0x536e,
+    DEFAULT_DURATION: 0x23e383, FLAG_DEFAULT: 0x88, LANGUAGE: 0x22b59c, LANGUAGE_BCP47: 0x22b59d, NAME: 0x536e,
     VIDEO: 0xe0, PIXEL_W: 0xb0, PIXEL_H: 0xba, AUDIO: 0xe1, CHANNELS: 0x9f, SAMPLE_RATE: 0xb5,
     CONTENT_ENCODINGS: 0x6d80, CONTENT_ENCODING: 0x6240, CONTENT_COMPRESSION: 0x5034, COMP_ALGO: 0x4254, COMP_SETTINGS: 0x4255,
     FLAG_FORCED: 0x55aa, BIT_DEPTH: 0x6264,
+    COLOUR: 0x55b0, TRANSFER: 0x55ba, BLOCK_ADDITION_MAPPING: 0x41e4, BLOCK_ADD_ID_TYPE: 0x41e7,
     CLUSTER: 0x1f43b675, CLUSTER_TIME: 0xe7, SIMPLE_BLOCK: 0xa3, BLOCK_GROUP: 0xa0, BLOCK: 0xa1, REFERENCE_BLOCK: 0xfb, BLOCK_DURATION: 0x9b,
     CUES: 0x1c53bb6b, CUE_POINT: 0xbb, CUE_TIME: 0xb3, CUE_TRACK_POSITIONS: 0xb7, CUE_TRACK: 0xf7, CUE_CLUSTER_POS: 0xf1,
 };
 
-const CONTAINERS = new Set([ID.SEEKHEAD, ID.SEEK, ID.INFO, ID.TRACKS, ID.TRACK, ID.VIDEO, ID.AUDIO, ID.CONTENT_ENCODINGS,
+const CONTAINERS = new Set([ID.SEEKHEAD, ID.SEEK, ID.INFO, ID.TRACKS, ID.TRACK, ID.VIDEO, ID.AUDIO, ID.CONTENT_ENCODINGS, ID.COLOUR, ID.BLOCK_ADDITION_MAPPING,
     ID.CONTENT_ENCODING, ID.CONTENT_COMPRESSION, ID.CUES, ID.CUE_POINT, ID.CUE_TRACK_POSITIONS]);
 
 /** Reads an element ID (marker bits kept). Returns null if more bytes are needed. */
@@ -108,7 +109,14 @@ const parseTracks = (b, start, end) => {
             case ID.FLAG_DEFAULT: t.isDefault = readUint(b, p, size) === 1; break;
             case ID.FLAG_FORCED: t.forced = readUint(b, p, size) === 1; break;
             case ID.BIT_DEPTH: t.bitDepth = readUint(b, p, size); break;
+            case ID.TRANSFER: t.transfer = readUint(b, p, size); break; // 16 = PQ (HDR10), 18 = HLG
+            case ID.BLOCK_ADD_ID_TYPE: {
+                const type = readUint(b, p, size);
+                if (type === 0x64766343 || type === 0x64767643) t.dolbyVision = true; // 'dvcC' / 'dvvC'
+                break;
+            }
             case ID.LANGUAGE: t.language = readString(b, p, size); break;
+            case ID.LANGUAGE_BCP47: t.languageBcp47 = readString(b, p, size); break;
             case ID.NAME: t.name = readString(b, p, size); break;
             case ID.PIXEL_W: t.width = readUint(b, p, size); break;
             case ID.PIXEL_H: t.height = readUint(b, p, size); break;
@@ -127,6 +135,9 @@ const parseTracks = (b, start, end) => {
             else track.unsupportedCompression = true;
         }
         if (track.isDefault === undefined) track.isDefault = true;
+        // The newer BCP 47 tag wins; with no language at all, Matroska means English
+        if (track.languageBcp47) track.language = track.languageBcp47.split('-')[0];
+        if (!track.language) track.language = 'eng';
     }
     return tracks;
 };

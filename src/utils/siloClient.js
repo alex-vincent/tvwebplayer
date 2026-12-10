@@ -273,6 +273,14 @@ export const siloApi = (server, sourceId, onSession) => {
             };
         },
 
+        /** The file's details: size, bitrate, video, audio and subtitle tracks (raw FileVersion). */
+        fileVersion: async (contentId) => {
+            const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
+            const version = versions?.items?.[0] || null;
+            if (version?.file_id) fileIds.set(contentId, String(version.file_id));
+            return version;
+        },
+
         /** A fresh link to the original file (they're short-lived; call again when one expires). */
         streamUrl: async (contentId) => {
             let fileId = fileIds.get(contentId);

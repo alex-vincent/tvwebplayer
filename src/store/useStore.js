@@ -58,6 +58,11 @@ export const useStore = create(
 
             // Opens the sidebar and asks it to focus its search box (bumped on each request)
             searchFocusRequest: 0,
+            // Search: full screen on phones, a modal on tablets and larger (see SearchScreen)
+            searchOpen: false,
+            // On small screens the sidebar overlays the page, so close it; on desktop leave it be
+            openSearch: () => set(window.innerWidth < 1024 ? { searchOpen: true, isSidebarOpen: false } : { searchOpen: true }),
+            closeSearch: () => set({ searchOpen: false }),
             requestSearchFocus: () => set((state) => ({ isSidebarOpen: true, searchFocusRequest: state.searchFocusRequest + 1 })),
 
             setCurrentGroup: (group) => set({ currentGroup: group, searchQuery: '' }),

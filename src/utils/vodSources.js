@@ -12,6 +12,8 @@ import { useVodStore } from '../store/useVodStore';
 import * as xtream from './xtreamVod';
 import * as jellyfin from './jellyfinClient';
 import { siloApi } from './siloClient';
+import { readMkvHeader } from './mkvMsePlayer';
+import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
 
 export const XTREAM = 'xtream';
 export const SERVER_KINDS = { jellyfin: 'Jellyfin', silo: 'Silo Server' };
@@ -37,6 +39,22 @@ const cached = (key, load, ttlMs = Infinity) => {
 };
 const SILO_TTL = 20 * 60 * 1000;
 
+/** Total size of a file from a 1-byte range request (Content-Range: bytes 0-0/TOTAL). */
+const probeSize = async (url) => {
+    try {
+        const response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+        const total = Number((response.headers.get('content-range') || '').split('/')[1]);
+        response.body?.cancel().catch(() => {});
+        if (total > 0) return total;
+        const length = Number(response.headers.get('content-length'));
+        return response.status === 200 && length > 1 ? length : null;
+    } catch {
+        return null;
+    }
+};
+
+const emptyInfo = (ext, size) => ({ size, container: ext ? String(ext).toUpperCase() : null, durationSecs: null, bitrateKbps: null, video: null, audio: [], subtitles: [] });
+
 const xtreamSource = (creds) => ({
     id: XTREAM,
     kind: 'xtream',
@@ -47,6 +65,30 @@ const xtreamSource = (creds) => ({
     movieInfo: (id) => xtream.fetchMovieInfo(creds, id),
     seriesInfo: (id) => xtream.fetchSeriesInfo(creds, id),
     streamUrl: (type, id, ext) => (type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext)),
+    // Xtream links carry the username and password. Providers usually redirect them to a
+    // streaming server with a one-time token instead, so download from there when that link
+    // is password-free (it then never shows in the browser's download list or history).
+    downloadUrl: async (type, id, ext) => {
+        const url = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
+        try {
+            const response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+            response.body?.cancel().catch(() => {});
+            const final = response.url;
+            const leaks = [creds.pass, encodeURIComponent(creds.pass)].some((p) => p && final.includes(p));
+            if (response.ok && final && final !== url && !leaks) return final;
+        } catch { /* fall back to the direct link */ }
+        return url;
+    },
+    // The provider doesn't describe files, so look at the file itself: its size, and the
+    // track list from the header of MKV files (one small range request each)
+    fileInfo: (type, id, ext) => cached(`xtream|file|${type}|${id}`, async () => {
+        const url = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
+        const size = await probeSize(url);
+        if (String(ext).toLowerCase() === 'mkv') {
+            try { return fromMkvHeader(await readMkvHeader(url), size); } catch { /* fall back to the size alone */ }
+        }
+        return emptyInfo(ext, size);
+    }),
 });
 
 const siloSource = (server) => {
@@ -65,6 +107,8 @@ const siloSource = (server) => {
         // Short-lived links: the player asks again when one expires (streamUrlRenewable)
         streamUrl: (type, itemId) => api.streamUrl(itemId),
         streamUrlRenewable: true,
+        downloadUrl: (type, itemId) => api.streamUrl(itemId),
+        fileInfo: (type, itemId) => cached(key('file', itemId), () => api.fileVersion(itemId).then(fromSilo), SILO_TTL),
     };
 };
 
@@ -82,6 +126,8 @@ const serverSource = (server) => {
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
         seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId)),
         streamUrl: (type, itemId) => jellyfin.streamUrl(server, itemId),
+        downloadUrl: (type, itemId) => jellyfin.downloadUrl(server, itemId),
+        fileInfo: (type, itemId) => cached(key('file', itemId), () => jellyfin.fileInfo(server, itemId).then(fromJellyfin)),
     };
 };
 

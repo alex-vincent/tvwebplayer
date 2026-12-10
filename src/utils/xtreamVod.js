@@ -25,7 +25,9 @@ const getJson = async (url) => {
 
 const yearFrom = (...values) => {
     for (const v of values) {
-        const m = String(v || '').match(/\b(19\d{2}|20\d{2})\b/);
+        const text = String(v || '');
+        // Prefer a bracketed year, as in "2001: A Space Odyssey (1968)"
+        const m = text.match(/\((19\d{2}|20\d{2})\)/) || text.match(/\b(19\d{2}|20\d{2})\b/);
         if (m) return Number(m[1]);
     }
     return null;

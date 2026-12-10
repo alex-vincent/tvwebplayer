@@ -201,23 +201,40 @@ const WatchPage = ({ channel }) => {
         if (g.vertical == null && Math.abs(dx) + Math.abs(dy) > 8) g.vertical = Math.abs(dy) > Math.abs(dx);
         if (!g.vertical) return;
         g.dy = dy;
-        // Follow the finger a little: down when full size, up when mini
-        const follow = minimized ? Math.min(0, dy) : dy;
-        videoBoxRef.current.style.transform = `translateY(${follow * 0.4}px)`;
+        const box = videoBoxRef.current;
+        if (minimized) {
+            box.style.transform = `translateY(${Math.min(0, dy) * 0.4}px)`;
+        } else if (dy < 0) {
+            // Swiping up zooms the picture in, YouTube-style, ahead of going fullscreen
+            box.style.zIndex = '40';
+            box.style.transform = `scale(${1 + Math.min(0.45, -dy / 350)})`;
+        } else {
+            box.style.transform = `translateY(${dy * 0.4}px)`; // down: heads for the mini player
+        }
     };
     const onTouchEnd = () => {
         const g = swipe.current;
         swipe.current = null;
         const box = videoBoxRef.current;
-        box.style.transition = 'transform 0.2s ease';
-        box.style.transform = '';
-        if (!g?.vertical) return;
+        const settle = () => {
+            box.style.transition = 'transform 0.2s ease';
+            box.style.transform = '';
+            setTimeout(() => { box.style.zIndex = ''; }, 220);
+        };
+        if (!g?.vertical) { settle(); return; }
         if (minimized) {
+            settle();
             if (g.dy < -SWIPE) setMinimized(false);
         } else if (g.dy < -SWIPE) {
-            enterFullscreen();
-        } else if (g.dy > SWIPE) {
-            setMinimized(true);
+            // Zoom on through to fill the screen, then hand over to real fullscreen
+            const scale = Math.max(window.innerWidth / box.offsetWidth, window.innerHeight / box.offsetHeight);
+            box.style.transition = 'transform 0.18s ease-out';
+            box.style.transform = `scale(${Math.min(scale, 2.2)})`;
+            enterFullscreen(); // straight away, while the swipe still counts as a user action
+            setTimeout(settle, 350);
+        } else {
+            settle();
+            if (g.dy > SWIPE) setMinimized(true);
         }
     };
 

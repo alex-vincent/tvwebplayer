@@ -2,6 +2,7 @@ import React from 'react'
 import WatchPage from './components/Watch/WatchPage'
 import Sidebar from './components/Layout/Sidebar'
 import TopBar from './components/Layout/TopBar'
+import SearchScreen from './components/Layout/SearchScreen'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import EPGGrid from './components/Dashboard/EPGGrid'
 import VodView from './components/Vod/VodView'
@@ -50,7 +51,7 @@ function App() {
             if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
             if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
-                useStore.getState().requestSearchFocus();
+                useStore.getState().openSearch();
                 return;
             }
             const bracket = e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -98,6 +99,7 @@ function App() {
     return (
         <div className="flex flex-col h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
             <TopBar />
+            <SearchScreen />
             <div className="flex flex-1 min-h-0">
             {/* Backdrop for the overlay sidebar on small screens (below the top bar, so it stays usable) */}
             {isSidebarOpen && (
