@@ -1,0 +1,311 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useStore } from '../../store/useStore';
+import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
+import { fetchMovieInfo, fetchSeriesInfo, formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
+import { Poster, RatingBadge, posterThumb } from './PosterGrid';
+import SidebarToggle from '../Shared/SidebarToggle';
+import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+
+/** Loads movie or series details for the open page. */
+const useInfo = (creds, detail) => {
+    const [state, setState] = useState({ info: null, loading: true, error: null });
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        let cancelled = false;
+        setState({ info: null, loading: true, error: null });
+        const load = detail.type === 'movie' ? fetchMovieInfo(creds, detail.id) : fetchSeriesInfo(creds, detail.id);
+        load.then(
+            (info) => { if (!cancelled) setState({ info, loading: false, error: null }); },
+            (err) => { if (!cancelled) setState({ info: null, loading: false, error: err.message || 'Network error' }); },
+        );
+        return () => { cancelled = true; };
+    }, [creds, detail.type, detail.id, attempt]);
+    return { ...state, retry: () => setAttempt((n) => n + 1) };
+};
+
+const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
+    <button
+        className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition active:scale-[0.98] ${primary
+            ? 'bg-white text-black hover:bg-white/90'
+            : 'bg-white/10 text-white hover:bg-white/20 backdrop-blur'}`}
+        {...props}
+    >
+        <Icon size={18} aria-hidden="true" fill={primary && Icon === Play ? 'currentColor' : 'none'} />
+        {children}
+    </button>
+);
+
+/** Backdrop, poster, title and facts shared by movie and series pages. */
+const Hero = ({ detail, info, meta, actions }) => {
+    const closeDetail = useVodStore((s) => s.closeDetail);
+    const backdrop = info?.backdrop || '';
+    const poster = info?.poster || detail.poster;
+
+    return (
+        <div className="relative isolate">
+            {/* Backdrop fades into the page */}
+            <div className="absolute inset-0 -z-10 overflow-hidden">
+                {backdrop
+                    ? <img src={posterThumb(backdrop, 'w1280')} alt="" className="w-full h-full object-cover object-top opacity-60" />
+                    : <img src={posterThumb(poster, 'w342')} alt="" className="w-full h-full object-cover blur-2xl scale-110 opacity-40" />}
+                <div className="absolute inset-0 bg-gradient-to-t from-tv-bg via-tv-bg/70 to-black/40" />
+                <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
+            </div>
+
+            <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-8">
+                <div className="flex items-center gap-1 mb-6">
+                    <SidebarToggle variant="overlay" />
+                    <button onClick={closeDetail} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
+                        <ArrowLeft size={20} aria-hidden="true" />
+                        <span className="font-medium">Back</span>
+                    </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-start">
+                    <Poster src={posterThumb(poster, 'w342')} alt="" className="w-36 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
+                    <div className="min-w-0 flex-1 text-white">
+                        <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{info?.name || detail.name}</h1>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-3 text-sm text-white/75">
+                            {meta.filter(Boolean).map((m, i) => <span key={i} className="flex items-center gap-3">{i > 0 && <span className="text-white/30" aria-hidden="true">•</span>}{m}</span>)}
+                        </div>
+                        {info?.genre && <p className="mt-2 text-sm text-white/60">{info.genre}</p>}
+                        <div className="flex flex-wrap gap-3 mt-6">{actions}</div>
+                        {info?.plot && <p className="mt-6 max-w-3xl text-[0.9375rem] leading-relaxed text-white/85">{info.plot}</p>}
+                        <dl className="mt-4 max-w-3xl space-y-1 text-sm">
+                            {info?.director && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Director</dt><dd className="text-white/80">{info.director}</dd></div>}
+                            {info?.cast && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Cast</dt><dd className="text-white/80 line-clamp-2">{info.cast}</dd></div>}
+                        </dl>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const ListButton = ({ item }) => {
+    const { inList, toggleMyList } = useVodStore(useShallow((s) => ({
+        inList: s.myList.some((x) => vodKey(x.type, x.id) === vodKey(item.type, item.id)),
+        toggleMyList: s.toggleMyList,
+    })));
+    return (
+        <ActionButton icon={inList ? Check : Plus} onClick={() => toggleMyList(item)} aria-pressed={inList}>
+            My list
+        </ActionButton>
+    );
+};
+
+const TrailerButton = ({ id }) => id ? (
+    <ActionButton icon={Youtube} onClick={() => window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, '_blank', 'noopener')}>
+        Trailer
+    </ActionButton>
+) : null;
+
+const LoadState = ({ loading, error, retry }) => (
+    <div className="px-4 sm:px-8 pb-10">
+        {loading && <p className="flex items-center gap-2 text-sm text-tv-muted"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading details…</p>}
+        {error && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-sm text-tv-danger">
+                <AlertTriangle size={18} aria-hidden="true" /> Couldn&apos;t load details: {error}
+                <button onClick={retry} className="underline underline-offset-2 font-medium">Try again</button>
+            </div>
+        )}
+    </div>
+);
+
+/* ---------- Movie ---------- */
+
+const MovieDetail = ({ detail, creds }) => {
+    const { info, loading, error, retry } = useInfo(creds, detail);
+    const { entry, playVod } = useVodStore(useShallow((s) => ({ entry: s.progress[vodKey('movie', detail.id)], playVod: s.playVod })));
+    const fraction = progressFraction(entry);
+    const canResume = entry && entry.pos > 30 && fraction < WATCHED_AT;
+
+    const play = (startAt) => playVod({
+        key: vodKey('movie', detail.id),
+        type: 'movie',
+        id: detail.id,
+        ext: info?.ext || detail.ext,
+        title: info?.name || detail.name,
+        subtitle: info?.year ? String(info.year) : '',
+        poster: info?.poster || detail.poster,
+        backdrop: info?.backdrop || '',
+        durationSecs: info?.durationSecs || null,
+        startAt,
+    });
+
+    const item = { type: 'movie', id: detail.id, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
+
+    return (
+        <div className="h-full overflow-y-auto custom-scrollbar">
+            <Hero
+                detail={detail}
+                info={info}
+                meta={[info?.year, formatDuration(info?.durationSecs), info?.rating && <RatingBadge rating={info.rating} />,
+                    fraction >= WATCHED_AT && <span className="inline-flex items-center gap-1 text-emerald-400"><CheckCircle2 size={14} aria-hidden="true" />Watched</span>]}
+                actions={(
+                    <>
+                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={loading && !detail.ext}>
+                            {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
+                        </ActionButton>
+                        {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
+                        <ListButton item={item} />
+                        <TrailerButton id={info?.trailer} />
+                    </>
+                )}
+            />
+            {canResume && (
+                <div className="px-4 sm:px-8 -mt-4 mb-6 max-w-md">
+                    <div className="h-1 rounded-full bg-tv-field overflow-hidden"><div className="h-full bg-tv-accent" style={{ width: `${fraction * 100}%` }} /></div>
+                    <p className="text-xs text-tv-subtle mt-1">{formatClock(Math.max(0, entry.dur - entry.pos))} left</p>
+                </div>
+            )}
+            <LoadState loading={loading} error={error} retry={retry} />
+        </div>
+    );
+};
+
+/* ---------- Series ---------- */
+
+export const episodeItem = (series, ep, startAt = 0) => ({
+    key: vodKey('episode', ep.id),
+    type: 'episode',
+    id: ep.id,
+    ext: ep.ext,
+    title: ep.title,
+    subtitle: `S${ep.season}:E${ep.episode}`,
+    poster: series.poster,
+    backdrop: ep.image || series.backdrop || '',
+    durationSecs: ep.durationSecs,
+    series: { id: series.id, name: series.name, poster: series.poster },
+    season: ep.season,
+    episode: ep.episode,
+    startAt,
+});
+
+const SeriesDetail = ({ detail, creds }) => {
+    const { info, loading, error, retry } = useInfo(creds, detail);
+    const { progress, playVod } = useVodStore(useShallow((s) => ({ progress: s.progress, playVod: s.playVod })));
+    const [season, setSeason] = useState(null);
+
+    const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
+    const series = { id: detail.id, name: info?.name || detail.name, poster: info?.poster || detail.poster, backdrop: info?.backdrop };
+
+    // Where to pick up: the last episode touched, or the one after it if it was finished
+    const upNext = useMemo(() => {
+        let latest = null;
+        for (const [, e] of Object.entries(progress)) {
+            if (e.series?.id === detail.id && (!latest || e.updated > latest.updated)) latest = e;
+        }
+        if (!latest) return episodes[0] ? { ep: episodes[0], startAt: 0, resume: false } : null;
+        const index = episodes.findIndex((ep) => String(ep.id) === String(latest.id));
+        if (index < 0) return episodes[0] ? { ep: episodes[0], startAt: 0, resume: false } : null;
+        if (progressFraction(latest) >= WATCHED_AT) {
+            return episodes[index + 1] ? { ep: episodes[index + 1], startAt: 0, resume: true } : null;
+        }
+        return { ep: episodes[index], startAt: latest.pos, resume: true };
+    }, [progress, episodes, detail.id]);
+
+    // Open on the season you're watching
+    useEffect(() => {
+        if (!info || season != null) return;
+        setSeason(upNext?.ep.season ?? info.seasons[0]?.number ?? null);
+    }, [info, upNext, season]);
+
+    const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
+    const item = { type: 'series', id: detail.id, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
+
+    return (
+        <div className="h-full overflow-y-auto custom-scrollbar">
+            <Hero
+                detail={detail}
+                info={info}
+                meta={[info?.year, info && `${info.seasons.length} ${info.seasons.length === 1 ? 'season' : 'seasons'}`, info?.rating && <RatingBadge rating={info.rating} />]}
+                actions={(
+                    <>
+                        {upNext && (
+                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt))}>
+                                {upNext.resume ? 'Continue' : 'Play'} S{upNext.ep.season}:E{upNext.ep.episode}
+                            </ActionButton>
+                        )}
+                        <ListButton item={item} />
+                        <TrailerButton id={info?.trailer} />
+                    </>
+                )}
+            />
+
+            {info && info.seasons.length === 0 && <p className="px-4 sm:px-8 pb-10 text-sm text-tv-muted">No episodes available yet.</p>}
+
+            {current && (
+                <section className="px-4 sm:px-8 pb-12" aria-label="Episodes">
+                    {/* Season picker */}
+                    <div role="tablist" aria-label="Season" className="flex gap-2 overflow-x-auto pb-2 mb-4 custom-scrollbar">
+                        {info.seasons.map((s) => (
+                            <button
+                                key={s.number}
+                                role="tab"
+                                aria-selected={s.number === current.number}
+                                onClick={() => setSeason(s.number)}
+                                className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition ${s.number === current.number
+                                    ? 'bg-tv-accent text-tv-on-accent'
+                                    : 'bg-tv-surface border border-tv-border text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                {s.name}
+                            </button>
+                        ))}
+                    </div>
+
+                    <ol className="space-y-2">
+                        {current.episodes.map((ep) => {
+                            const entry = progress[vodKey('episode', ep.id)];
+                            const fraction = progressFraction(entry);
+                            const resumeAt = entry && fraction < WATCHED_AT ? entry.pos : 0;
+                            const isNext = upNext?.ep.id === ep.id && upNext.resume;
+                            return (
+                                <li key={ep.id}>
+                                    <button
+                                        onClick={() => playVod(episodeItem(series, ep, resumeAt))}
+                                        className={`group w-full flex gap-4 p-3 rounded-xl text-left transition ${isNext ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
+                                    >
+                                        <div className="relative w-32 sm:w-44 aspect-video flex-shrink-0 rounded-lg overflow-hidden ring-1 ring-tv-border">
+                                            <Poster src={posterThumb(ep.image || series.backdrop || series.poster, 'w300')} className="absolute inset-0" iconSize={20} />
+                                            <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition">
+                                                <Play size={24} className="text-white" fill="currentColor" aria-hidden="true" />
+                                            </div>
+                                            {fraction > 0 && (
+                                                <div className="absolute left-0 right-0 bottom-0 h-1 bg-black/50"><div className="h-full bg-tv-accent-media" style={{ width: `${fraction * 100}%` }} /></div>
+                                            )}
+                                        </div>
+                                        <div className="min-w-0 flex-1 py-0.5">
+                                            <div className="flex items-baseline gap-3">
+                                                <p className="text-sm sm:text-[0.9375rem] font-semibold text-tv-text truncate group-hover:text-tv-accent-fg">
+                                                    {ep.episode}. {ep.title}
+                                                </p>
+                                                <span className="ml-auto text-xs text-tv-subtle flex-shrink-0 tabular-nums">
+                                                    {fraction >= WATCHED_AT
+                                                        ? <span className="inline-flex items-center gap-1 text-emerald-500"><CheckCircle2 size={13} aria-hidden="true" />Watched</span>
+                                                        : resumeAt ? `${formatClock(Math.max(0, entry.dur - entry.pos))} left` : formatDuration(ep.durationSecs)}
+                                                </span>
+                                            </div>
+                                            {ep.plot && <p className="mt-1 text-xs sm:text-sm text-tv-muted line-clamp-2">{ep.plot}</p>}
+                                        </div>
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                </section>
+            )}
+            <LoadState loading={loading} error={error} retry={retry} />
+        </div>
+    );
+};
+
+const VodDetail = ({ detail }) => {
+    const creds = useStore((s) => s.xtreamCredentials);
+    return detail.type === 'movie'
+        ? <MovieDetail key={detail.id} detail={detail} creds={creds} />
+        : <SeriesDetail key={detail.id} detail={detail} creds={creds} />;
+};
+
+export default VodDetail;

@@ -1,8 +1,10 @@
 import React from 'react'
-import Player from './components/Player/Player'
+import WatchPage from './components/Watch/WatchPage'
 import Sidebar from './components/Layout/Sidebar'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import EPGGrid from './components/Dashboard/EPGGrid'
+import VodView from './components/Vod/VodView'
+import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState } from './store/useStore'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppearance } from './theme'
@@ -25,6 +27,9 @@ function App() {
         hasChannels: s.channels.length > 0,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
+    const section = useVodStore((s) => s.section);
+    const vodAvailable = useVodAvailable();
+    const showVod = vodAvailable && section !== 'live';
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
@@ -44,7 +49,7 @@ function App() {
     }, []);
 
     React.useEffect(() => {
-        loadSavedState().finally(() => {
+        Promise.all([loadSavedState(), loadVodState()]).finally(() => {
             // On phones and small tablets the sidebar overlays the content, so start closed
             if (isSmallScreen() && useStore.getState().isSidebarOpen) {
                 useStore.setState({ isSidebarOpen: false });
@@ -75,10 +80,12 @@ function App() {
 
             <Sidebar />
             <main className="flex-1 h-full min-w-0 relative">
-                {selectedChannel ? (
-                    <Player channel={selectedChannel} />
-                ) : (forceShowPlaylistManager || !hasChannels) ? (
+                {(forceShowPlaylistManager || !hasChannels) ? (
                     <PlaylistManager />
+                ) : showVod ? (
+                    <VodView type={section} />
+                ) : selectedChannel ? (
+                    <WatchPage channel={selectedChannel} />
                 ) : (
                     <EPGGrid />
                 )}

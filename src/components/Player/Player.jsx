@@ -8,7 +8,7 @@ import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../
 import SidebarToggle from '../Shared/SidebarToggle';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info
+    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 3000;
@@ -70,7 +70,11 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
     </button>
 );
 
-const Player = ({ channel }) => {
+/**
+ * docked: the video is the small panel above the guide; hides the title bar and programme details.
+ * onShowGuide / onExpand: scroll to the guide / back to the full video (watch page only).
+ */
+const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onExpand }) => {
     const { url: streamUrl, name: title, group, logo } = channel;
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -342,9 +346,11 @@ const Player = ({ channel }) => {
     }, []);
 
     const toggleFullscreen = useCallback(() => {
-        if (!document.fullscreenElement) containerRef.current?.requestFullscreen?.();
+        // Fullscreen the whole watch page when there is one, so the guide below stays scrollable
+        const target = fullscreenTargetRef?.current || containerRef.current;
+        if (!document.fullscreenElement) target?.requestFullscreen?.();
         else document.exitFullscreen();
-    }, []);
+    }, [fullscreenTargetRef]);
 
     const togglePip = useCallback(async () => {
         const video = videoRef.current;
@@ -427,7 +433,7 @@ const Player = ({ channel }) => {
 
             {/* First-time Dolby decoder download */}
             {dolbyStatus === 'loading' && !error && (
-                <div role="status" className="absolute top-24 sm:top-28 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading Dolby audio decoder (first time only)…
                 </div>
@@ -435,7 +441,7 @@ const Player = ({ channel }) => {
 
             {/* Unplayable audio notice (doesn't block the picture) */}
             {audioIssue && !error && (
-                <div role="status" className="absolute top-24 sm:top-28 left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <p className="flex-1">
                         <span className="font-semibold">No sound on this channel.</span>{' '}
@@ -456,8 +462,8 @@ const Player = ({ channel }) => {
             <div
                 className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
             >
-                {/* Top bar: equal side columns keep the channel name truly centered */}
-                <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
+                {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <div className="flex justify-start items-center gap-1 min-w-0">
                         <SidebarToggle variant="overlay" />
                         <button
@@ -497,11 +503,11 @@ const Player = ({ channel }) => {
                             <Star size={22} fill={isFavorite ? 'currentColor' : 'none'} />
                         </IconButton>
                     </div>
-                </div>
+                </div>}
 
                 {/* Bottom: what's on, then the controls */}
-                <div className={`absolute bottom-0 left-0 right-0 p-4 sm:p-8 space-y-4 sm:space-y-5 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
-                    {nowShowing && (
+                <div className={`absolute bottom-0 left-0 right-0 ${docked ? 'p-2' : 'p-4 sm:p-8 space-y-4 sm:space-y-5'} ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                    {nowShowing && !docked && (
                         <div className="max-w-3xl text-white" aria-live="polite">
                             <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-white/60">Now playing</p>
                             <h3 className="text-lg sm:text-2xl font-bold mt-0.5 line-clamp-1">{nowShowing.title || 'Untitled'}</h3>
@@ -524,15 +530,15 @@ const Player = ({ channel }) => {
                             )}
                         </div>
                     )}
-                    <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 sm:gap-6">
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+                    <div className={`flex items-center ${docked ? 'gap-1' : 'gap-3 sm:gap-6'}`}>
                         <button
                             onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                             aria-label={isPlaying ? 'Pause' : 'Play'}
                             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-                            className="p-3 bg-white text-black rounded-full hover:scale-105 transition"
+                            className={`${docked ? 'p-2' : 'p-3'} bg-white text-black rounded-full hover:scale-105 transition`}
                         >
-                            {isPlaying ? <Pause fill="currentColor" size={22} /> : <Play fill="currentColor" size={22} />}
+                            {isPlaying ? <Pause fill="currentColor" size={docked ? 16 : 22} /> : <Play fill="currentColor" size={docked ? 16 : 22} />}
                         </button>
 
                         <div className="flex items-center gap-2">
@@ -553,12 +559,28 @@ const Player = ({ channel }) => {
                                     video.volume = parseFloat(e.target.value);
                                     video.muted = video.volume === 0;
                                 }}
-                                className="w-20 sm:w-28 h-1 cursor-pointer accent-white hidden sm:block"
+                                className={`w-20 sm:w-28 h-1 cursor-pointer accent-white ${docked ? 'hidden' : 'hidden sm:block'}`}
                             />
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-1 sm:gap-3">
+                    {docked && onExpand ? (
+                        <IconButton label="Full video (G)" onClick={onExpand}>
+                            <Maximize2 size={18} />
+                        </IconButton>
+                    ) : onShowGuide ? (
+                        <button
+                            onClick={(e) => { e.stopPropagation(); onShowGuide(); }}
+                            title="TV guide (G)"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium text-white/80 hover:text-white bg-white/10 hover:bg-white/20 backdrop-blur transition"
+                        >
+                            <span className="hidden sm:inline">TV guide</span>
+                            <ChevronDown size={18} aria-hidden="true" className="sm:-mr-1" />
+                            <span className="sr-only sm:hidden">TV guide</span>
+                        </button>
+                    ) : <span />}
+
+                    <div className={`flex items-center justify-end ${docked ? 'gap-0' : 'gap-1 sm:gap-3'}`}>
                         <div className="relative">
                             <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); }}>
                                 <Info size={22} />

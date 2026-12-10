@@ -16,8 +16,29 @@
 [data-accent="rose"] { --a400: 251 113 133; --a600: 225 29 72; --a700: 190 18 60; }
 [data-accent="cyan"] { --a400: 34 211 238; --a600: 8 145 178; --a700: 14 116 144; }
 
+/*
+ * Dark and Light are soft warm neutrals: charcoal and off-white, never pure black or white.
+ * Slate (blue-tinted dark) and OLED Black (true black) are the alternatives.
+ */
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: 31 31 30;
+  --c-surface: 39 39 37;
+  --c-field: 27 27 26;
+  --c-hover: 52 52 49;
+  --c-border: 60 60 56;
+  --c-text: 236 234 228;
+  --c-muted: 168 165 157;
+  --c-subtle: 122 119 112;
+  --c-accent: var(--a600);
+  --c-accent-fg: var(--a400);
+  --c-on-accent: 255 255 255;
+  --c-accent-media: var(--a600); /* accent drawn over video and posters (always on dark) */
+  --c-danger: 242 120 112;
+}
+
+[data-theme="slate"] {
   color-scheme: dark;
   --c-bg: 15 23 42;
   --c-surface: 30 41 59;
@@ -51,18 +72,32 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --c-bg: 241 245 249;
-  --c-surface: 255 255 255;
-  --c-field: 248 250 252;
-  --c-hover: 226 232 240;
-  --c-border: 203 213 225;
-  --c-text: 15 23 42;
-  --c-muted: 71 85 105;
-  --c-subtle: 100 116 139;
+  --c-bg: 245 244 239;
+  --c-surface: 251 250 247;
+  --c-field: 239 237 231;
+  --c-hover: 232 230 223;
+  --c-border: 217 214 206;
+  --c-text: 33 32 30;
+  --c-muted: 94 91 85;
+  --c-subtle: 128 124 117;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a700);
   --c-on-accent: 255 255 255;
-  --c-danger: 220 38 38;
+  --c-danger: 196 48 40;
+}
+
+/* Neutral accent: soft off-white on dark themes, charcoal on light (two attributes, so it beats the theme blocks) */
+[data-theme][data-accent="neutral"] {
+  --c-accent: 232 230 224;
+  --c-accent-fg: 232 230 224;
+  --c-on-accent: 31 31 30;
+  --c-accent-media: 232 230 224;
+}
+
+[data-theme="light"][data-accent="neutral"] {
+  --c-accent: 45 44 41;
+  --c-accent-fg: 45 44 41;
+  --c-on-accent: 251 250 247;
 }
 
 @layer base {
@@ -113,4 +148,12 @@
 .custom-scrollbar {
   scrollbar-width: auto;
   scrollbar-color: rgb(var(--c-subtle) / 0.35) transparent;
+}
+
+/* Scrolls, but without a visible scrollbar (the watch page, where a bar beside the video looks out of place) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

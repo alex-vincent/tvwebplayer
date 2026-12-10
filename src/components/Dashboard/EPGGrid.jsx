@@ -29,7 +29,7 @@ const makeLayout = (scale, compact) => {
     };
 };
 
-const EPGRow = memo(({ channel, programmes, isFavorite, now, windowStart, layout, onSelect, onToggleFavorite }) => {
+const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowStart, layout, onSelect, onToggleFavorite }) => {
     const windowEnd = windowStart + WINDOW_MS;
     const visible = programmes
         ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd)
@@ -40,12 +40,14 @@ const EPGRow = memo(({ channel, programmes, isFavorite, now, windowStart, layout
             className="flex border-b border-tv-border/60 cursor-pointer group"
             style={{ width: layout.channelWidth + layout.timelineWidth, height: layout.rowHeight }}
             onClick={() => onSelect(channel)}
+            aria-current={isActive || undefined}
         >
             {/* Channel cell - sticky to the left */}
             <div
                 className="flex-shrink-0 bg-tv-surface group-hover:bg-tv-hover border-r border-tv-border sticky left-0 z-20 flex items-center gap-3 px-3 transition-colors"
                 style={{ width: layout.channelWidth }}
             >
+                {isActive && <span className="absolute left-0 inset-y-0 w-1 bg-tv-accent" aria-hidden="true" />}
                 <div className="w-10 h-10 flex-shrink-0 rounded-md bg-tv-field items-center justify-center relative hidden sm:flex">
                     {channel.logo ? (
                         <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-8 h-8 object-contain" />
@@ -53,7 +55,10 @@ const EPGRow = memo(({ channel, programmes, isFavorite, now, windowStart, layout
                         <Monitor size={16} className="text-tv-subtle" aria-hidden="true" />
                     )}
                 </div>
-                <span className="text-sm font-medium text-tv-text truncate flex-1" title={channel.name}>{channel.name}</span>
+                <span className="flex-1 min-w-0" title={channel.name}>
+                    <span className={`block text-sm truncate ${isActive ? 'font-semibold text-tv-accent-fg' : 'font-medium text-tv-text'}`}>{channel.name}</span>
+                    {isActive && <span className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-tv-accent-fg/80">Watching</span>}
+                </span>
                 <button
                     onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
                     aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
@@ -104,7 +109,11 @@ const EPGRow = memo(({ channel, programmes, isFavorite, now, windowStart, layout
     );
 });
 
-const EPGGrid = () => {
+/**
+ * activeChannel: the channel playing above the guide (highlighted and scrolled into view).
+ * onSelect: what clicking a channel does; defaults to opening it.
+ */
+const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const {
         channels,
         currentGroup,
@@ -231,6 +240,21 @@ const EPGGrid = () => {
         setScrollTop(0);
     }, [currentGroup, searchQuery]);
 
+    // Keep the playing channel's row in view
+    const isActiveChannel = useCallback((c) => !!activeChannel && (c === activeChannel ||
+        (c.url ? c.url === activeChannel.url : c.name === activeChannel.name)), [activeChannel]);
+    const activeIndex = useMemo(() => filteredChannels.findIndex(isActiveChannel), [filteredChannels, isActiveChannel]);
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el || activeIndex < 0) return;
+        const rowTop = layout.headerHeight + activeIndex * layout.rowHeight;
+        const inView = rowTop >= el.scrollTop + layout.headerHeight &&
+            rowTop + layout.rowHeight <= el.scrollTop + el.clientHeight;
+        if (!inView) {
+            el.scrollTop = Math.max(0, rowTop - layout.headerHeight - (el.clientHeight - layout.headerHeight - layout.rowHeight) / 2);
+        }
+    }, [activeIndex, layout, currentGroup, searchQuery]);
+
     const handleScroll = (e) => {
         const top = e.currentTarget.scrollTop;
         cancelAnimationFrame(scrollFrame.current);
@@ -325,10 +349,11 @@ const EPGGrid = () => {
                                     channel={channel}
                                     programmes={findProgrammes(xmltvData, channel)}
                                     isFavorite={favoriteSet.has(channel.name)}
+                                    isActive={startIndex + i === activeIndex}
                                     now={now}
                                     windowStart={windowStart}
                                     layout={layout}
-                                    onSelect={setSelectedChannel}
+                                    onSelect={onSelect || setSelectedChannel}
                                     onToggleFavorite={toggleFavorite}
                                 />
                             ))}

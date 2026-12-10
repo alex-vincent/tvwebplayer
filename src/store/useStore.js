@@ -22,8 +22,8 @@ export const useStore = create(
             xmltvLastRefresh: null, // Timestamp of last EPG refresh
             customEpgUrl: '', // Custom EPG URL provided by user
             theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
-            accent: 'blue', // see ACCENTS in theme.js
-            uiScale: 'default', // see UI_SCALES in theme.js
+            accent: 'neutral', // see ACCENTS in theme.js
+            uiScale: 'compact', // see UI_SCALES in theme.js
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),

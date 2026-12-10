@@ -280,3 +280,29 @@ export const convertDolbySegment = (bytes, onStatus, audioCount = 1) => {
     queue = job.catch(() => {});
     return job;
 };
+
+/**
+ * Run a job with the shared FFmpeg instance (loaded on first use). Jobs run one at a time,
+ * in the same queue as live-TV segment conversion.
+ * @param {(ffmpeg: FFmpeg) => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+export const withFFmpeg = (task, onStatus) => {
+    const run = async () => {
+        const ffmpeg = await loadFFmpeg(onStatus);
+        onStatus?.('ready');
+        try {
+            return await task(ffmpeg);
+        } catch (err) {
+            // A crashed (aborted) FFmpeg stays unusable: start a fresh one for the next job
+            if (!(err instanceof Error) || /Aborted|RuntimeError|terminated|memory/i.test(err.message)) {
+                try { ffmpeg.terminate(); } catch { /* already gone */ }
+                if (ffmpegPromise && (await ffmpegPromise.catch(() => null)) === ffmpeg) ffmpegPromise = null;
+            }
+            throw err instanceof Error ? err : new Error(String(err ?? 'FFmpeg stopped unexpectedly'));
+        }
+    };
+    const job = queue.then(run, run);
+    queue = job.catch(() => {});
+    return job;
+};
