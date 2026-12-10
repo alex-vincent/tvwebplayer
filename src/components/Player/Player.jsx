@@ -73,7 +73,7 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
  * docked: the video is the small panel above the guide; hides the title bar and programme details.
  * onShowGuide / onExpand: scroll to the guide / back to the full video (watch page only).
  */
-const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onExpand }) => {
+const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, onShowGuide, onExpand }) => {
     const { url: streamUrl, name: title, group, logo } = channel;
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -328,8 +328,17 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onE
     const togglePlay = useCallback(() => {
         const video = videoRef.current;
         if (!video) return;
-        if (video.paused) video.play().catch(() => {});
-        else video.pause();
+        if (!video.paused) {
+            video.pause();
+            return;
+        }
+        // Live TV: resume at the live point rather than where it was paused
+        // (hls.js reports liveSyncPosition only for live streams; native HLS has an infinite duration)
+        const liveEdge = hlsRef.current
+            ? hlsRef.current.liveSyncPosition
+            : video.duration === Infinity && video.seekable.length ? video.seekable.end(video.seekable.length - 1) - 3 : null;
+        if (liveEdge != null && Number.isFinite(liveEdge) && liveEdge - video.currentTime > 5) video.currentTime = liveEdge;
+        video.play().catch(() => {});
     }, []);
 
     const toggleMute = useCallback(() => {
@@ -415,7 +424,6 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onE
                 ref={videoRef}
                 className="w-full h-full object-contain"
                 playsInline
-                onClick={togglePlay}
             />
 
             {/* Center status: buffering, blocked or error */}
@@ -468,9 +476,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onE
                 </div>
             )}
 
-            {/* Controls overlay */}
+            {/* Controls overlay (hidden in the mini player, which has its own) */}
             <div
-                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
+                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare ? 'hidden' : ''}`}
             >
                 {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
                 {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
