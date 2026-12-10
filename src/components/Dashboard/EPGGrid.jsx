@@ -1,76 +1,103 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
-import { Monitor, Clock, Star, Loader2, RefreshCw } from 'lucide-react';
+import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
-import { loadEPG, findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
+import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
+import { uiScaleFactor } from '../../theme';
 
-const ROW_HEIGHT = 80; // matches h-20
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const SLOT = 30 * MINUTE; // one timeline column
+const WINDOW_HOURS = 24; // how far ahead the guide shows
+const WINDOW_MS = WINDOW_HOURS * HOUR;
+const SLOT_COUNT = WINDOW_MS / SLOT;
 const REFRESH_INTERVAL = 8 * HOUR;
 
-const EPGRow = memo(({ channel, programmes, isFavorite, now, onSelect, onToggleFavorite }) => {
-    const { current, next } = getCurrentAndNextProgram(programmes, now);
+/** Pixel sizes for the grid, scaled with the interface size setting (narrower on phones). */
+const makeLayout = (scale, compact) => {
+    const slotWidth = Math.round((compact ? 160 : 200) * scale);
+    return {
+        rowHeight: Math.round((compact ? 72 : 80) * scale),
+        headerHeight: Math.round(56 * scale),
+        channelWidth: Math.round((compact ? 140 : 220) * scale),
+        slotWidth,
+        pxPerMs: slotWidth / SLOT,
+        timelineWidth: SLOT_COUNT * slotWidth,
+    };
+};
+
+const EPGRow = memo(({ channel, programmes, isFavorite, now, windowStart, layout, onSelect, onToggleFavorite }) => {
+    const windowEnd = windowStart + WINDOW_MS;
+    const visible = programmes
+        ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd)
+        : [];
 
     return (
         <div
-            className="h-20 flex min-w-max border-b border-gray-800/30 cursor-pointer group"
+            className="flex border-b border-tv-border/60 cursor-pointer group"
+            style={{ width: layout.channelWidth + layout.timelineWidth, height: layout.rowHeight }}
             onClick={() => onSelect(channel)}
         >
             {/* Channel cell - sticky to the left */}
-            <div className="w-[200px] flex-shrink-0 bg-tv-surface group-hover:bg-gray-800 border-r border-gray-800 sticky left-0 z-20 flex items-center gap-3 px-4 shadow-xl transition-colors">
-                <div className="flex-shrink-0 relative">
+            <div
+                className="flex-shrink-0 bg-tv-surface group-hover:bg-tv-hover border-r border-tv-border sticky left-0 z-20 flex items-center gap-3 px-3 transition-colors"
+                style={{ width: layout.channelWidth }}
+            >
+                <div className="w-10 h-10 flex-shrink-0 rounded-md bg-tv-field items-center justify-center relative hidden sm:flex">
                     {channel.logo ? (
-                        <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-8 h-8 object-contain rounded" />
+                        <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-8 h-8 object-contain" />
                     ) : (
-                        <Monitor size={16} className="text-gray-500" />
-                    )}
-                    {isFavorite && (
-                        <Star size={8} className="absolute -top-1 -right-1 text-yellow-400 fill-yellow-400" />
+                        <Monitor size={16} className="text-tv-subtle" aria-hidden="true" />
                     )}
                 </div>
-                <span className="text-sm font-medium truncate flex-1">{channel.name}</span>
+                <span className="text-sm font-medium text-tv-text truncate flex-1" title={channel.name}>{channel.name}</span>
                 <button
                     onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
-                    className={`opacity-0 group-hover:opacity-100 p-1.5 rounded-full hover:bg-gray-700 transition-all ${isFavorite ? 'opacity-100 text-yellow-400' : 'text-gray-500'}`}
+                    aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
+                    aria-pressed={isFavorite}
+                    className={`p-1.5 rounded-full hover:bg-tv-field transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
                 >
-                    <Star size={14} fill={isFavorite ? 'currentColor' : 'none'} />
+                    <Star size={15} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>
             </div>
 
-            {/* Programmes */}
-            <div className="flex group-hover:bg-white/5 transition-colors">
-                {current ? (
-                    <div className="min-w-[350px] max-w-[350px] bg-tv-accent/5 border-r border-tv-accent/10 p-4 flex flex-col justify-center">
-                        <p className="text-xs font-bold text-tv-accent truncate uppercase tracking-tight">
-                            {current.title || 'Live Broadcast'}
-                        </p>
-                        <p className="text-[10px] text-gray-500 line-clamp-1 mt-1 leading-relaxed">
-                            {current.description || `${formatProgramTime(current.startMs)} - ${formatProgramTime(current.endMs)}`}
-                        </p>
+            {/* Programmes, positioned by time */}
+            <div className="relative flex-shrink-0" style={{ width: layout.timelineWidth }}>
+                {visible.length === 0 ? (
+                    <div className="absolute inset-y-0 left-0 px-4 flex flex-col justify-center border-r border-tv-border/60 group-hover:bg-tv-hover/50" style={{ width: layout.slotWidth * 2 }}>
+                        <p className="text-xs font-semibold text-tv-subtle truncate">No guide information</p>
+                        <p className="text-[0.6875rem] text-tv-subtle/80 truncate">Select to watch live</p>
                     </div>
-                ) : (
-                    <div className="min-w-[350px] p-4 flex flex-col justify-center border-r border-gray-800/20">
-                        <p className="text-xs font-bold text-gray-700 truncate tracking-tight">NO GUIDE DATA</p>
-                        <p className="text-[10px] text-gray-800 truncate">Program information unavailable</p>
-                    </div>
-                )}
-                {next && (
-                    <div className="min-w-[450px] max-w-[450px] p-4 flex flex-col justify-center border-r border-gray-800/20">
-                        <p className="text-xs font-bold text-white/90 truncate uppercase tracking-tight">
-                            NEXT: {next.title || 'Upcoming'}
-                        </p>
-                        <p className="text-[10px] text-gray-500 truncate mt-1">
-                            {formatProgramTime(next.startMs)} - {formatProgramTime(next.endMs)}
-                        </p>
-                    </div>
-                )}
-                <div className="min-w-[600px] p-4 flex items-center border-r border-gray-800/20">
-                    <div className="h-1 w-full bg-gray-800/20 rounded-full overflow-hidden">
-                        <div className="h-full bg-gray-800/40 w-1/3" />
-                    </div>
-                </div>
+                ) : visible.map((p) => {
+                    const start = Math.max(p.startMs, windowStart);
+                    const end = Math.min(p.endMs, windowEnd);
+                    const isCurrent = p.startMs <= now && p.endMs > now;
+                    const progress = isCurrent ? Math.min(100, ((now - p.startMs) / (p.endMs - p.startMs)) * 100) : 0;
+                    return (
+                        <div
+                            key={p.startMs}
+                            title={[p.title, `${formatProgramTime(p.startMs)} - ${formatProgramTime(p.endMs)}`, p.description].filter(Boolean).join('\n')}
+                            className={`absolute inset-y-0 px-3 flex flex-col justify-center border-r overflow-hidden transition-colors ${isCurrent
+                                ? 'bg-tv-accent/15 border-tv-accent/25 group-hover:bg-tv-accent/25'
+                                : 'border-tv-border/60 group-hover:bg-tv-hover/50'}`}
+                            style={{ left: (start - windowStart) * layout.pxPerMs, width: Math.max(2, (end - start) * layout.pxPerMs) }}
+                        >
+                            <p className={`text-[0.8125rem] font-semibold truncate ${isCurrent ? 'text-tv-accent-fg' : 'text-tv-text'}`}>
+                                {p.title || 'Untitled'}
+                            </p>
+                            <p className="text-[0.6875rem] text-tv-muted truncate mt-0.5">
+                                {formatProgramTime(p.startMs)} - {formatProgramTime(p.endMs)}
+                            </p>
+                            {isCurrent && (
+                                <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-tv-accent/20" aria-hidden="true">
+                                    <div className="h-full bg-tv-accent" style={{ width: `${progress}%` }} />
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
             </div>
         </div>
     );
@@ -87,7 +114,8 @@ const EPGGrid = () => {
         xtreamCredentials,
         customEpgUrl,
         xmltvData,
-        setXmltvData
+        setXmltvData,
+        uiScale,
     } = useStore(useShallow((s) => ({
         channels: s.channels,
         currentGroup: s.currentGroup,
@@ -99,16 +127,20 @@ const EPGGrid = () => {
         customEpgUrl: s.customEpgUrl,
         xmltvData: s.xmltvData,
         setXmltvData: s.setXmltvData,
+        uiScale: s.uiScale,
     })));
     const [loadingEpg, setLoadingEpg] = useState(false);
     const [error, setError] = useState(null);
     const [now, setNow] = useState(() => Date.now());
     const [scrollTop, setScrollTop] = useState(0);
     const [viewportHeight, setViewportHeight] = useState(800);
+    const [viewportWidth, setViewportWidth] = useState(1024);
     const loadingRef = useRef(false);
     const scrollRef = useRef(null);
     const scrollFrame = useRef(0);
 
+    const compact = viewportWidth < 640;
+    const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact), [uiScale, compact]);
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
     const filteredChannels = useMemo(() => {
@@ -153,7 +185,7 @@ const EPGGrid = () => {
             setXmltvData(data, Date.now());
         } catch (err) {
             console.error('Failed to load EPG:', err);
-            setError(`Failed to load EPG data: ${err.message || 'Unknown error occurred'}. Please try refreshing manually.`);
+            setError(`Couldn't load the guide: ${err.message || 'Unknown error'}`);
         } finally {
             loadingRef.current = false;
             setLoadingEpg(false);
@@ -169,25 +201,32 @@ const EPGGrid = () => {
         return () => clearInterval(interval);
     }, [hasChannels, fetchEPG]);
 
-    // Keep "now playing" current
+    // Keep "now" current
     useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 60 * 1000);
+        const timer = setInterval(() => setNow(Date.now()), MINUTE);
         return () => clearInterval(timer);
     }, []);
 
-    // Track viewport height for row virtualization
+    // Track viewport size for row virtualization and the phone layout
     useEffect(() => {
         const el = scrollRef.current;
         if (!el) return;
-        const observer = new ResizeObserver(() => setViewportHeight(el.clientHeight));
+        const measure = () => {
+            setViewportHeight(el.clientHeight);
+            setViewportWidth(el.clientWidth);
+        };
+        const observer = new ResizeObserver(measure);
         observer.observe(el);
-        setViewportHeight(el.clientHeight);
+        measure();
         return () => observer.disconnect();
     }, []);
 
-    // Back to the top when the list changes
+    // Back to the top-left when the list changes
     useEffect(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        if (scrollRef.current) {
+            scrollRef.current.scrollTop = 0;
+            scrollRef.current.scrollLeft = 0;
+        }
         setScrollTop(0);
     }, [currentGroup, searchQuery]);
 
@@ -197,76 +236,109 @@ const EPGGrid = () => {
         scrollFrame.current = requestAnimationFrame(() => setScrollTop(top));
     };
 
-    // Timeline for the next 4 hours
-    const hours = useMemo(() => Array.from({ length: 8 }, (_, i) => {
-        const time = new Date(now);
-        time.setMinutes(0, 0, 0);
-        time.setHours(time.getHours() + Math.floor(i / 2));
-        if (i % 2 !== 0) time.setMinutes(30);
-        return time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }), [Math.floor(now / (30 * 60 * 1000))]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The timeline starts at the current half hour and runs WINDOW_HOURS ahead
+    const windowStart = Math.floor(now / SLOT) * SLOT;
+    const slots = useMemo(() => Array.from({ length: SLOT_COUNT }, (_, i) => {
+        const time = new Date(windowStart + i * SLOT);
+        const label = time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        // Show the day when the timeline crosses midnight
+        const isMidnight = time.getHours() === 0 && time.getMinutes() === 0;
+        return { label, day: isMidnight ? time.toLocaleDateString([], { weekday: 'short' }) : null };
+    }), [windowStart]);
 
     // Only render the rows in (or near) the viewport
     const total = filteredChannels.length;
-    const startIndex = Math.min(total, Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
-    const endIndex = Math.min(total, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN);
+    const rowsScrollTop = Math.max(0, scrollTop - layout.headerHeight);
+    const startIndex = Math.min(total, Math.max(0, Math.floor(rowsScrollTop / layout.rowHeight) - OVERSCAN));
+    const endIndex = Math.min(total, Math.ceil((rowsScrollTop + viewportHeight) / layout.rowHeight) + OVERSCAN);
     const visibleChannels = filteredChannels.slice(startIndex, endIndex);
+    const nowOffset = layout.channelWidth + (now - windowStart) * layout.pxPerMs;
 
     return (
         <div className="flex flex-col h-full bg-tv-bg">
-            {/* Timeline Header */}
-            <div className="flex bg-tv-surface border-b border-gray-800">
-                <div className="w-[200px] flex-shrink-0 p-4 border-r border-gray-800 flex items-center gap-2 font-bold text-tv-accent">
-                    {loadingEpg ? <Loader2 className="animate-spin" size={16} /> : <Clock size={16} />}
-                    <span>Timeline</span>
-                    {epgUrl && (
-                        <button
-                            onClick={() => fetchEPG(true)}
-                            disabled={loadingEpg}
-                            className="ml-auto p-1.5 rounded hover:bg-gray-800 transition-colors disabled:opacity-50"
-                            title="Refresh EPG"
-                        >
-                            <RefreshCw size={14} className={loadingEpg ? 'animate-spin' : ''} />
-                        </button>
-                    )}
-                </div>
-                <div className="flex flex-1 overflow-x-hidden">
-                    {hours.map((time) => (
-                        <div key={time} className="min-w-[200px] p-4 text-sm font-medium text-gray-400 border-r border-gray-800/50">
-                            {time}
-                        </div>
-                    ))}
-                </div>
-            </div>
-
             {error && (
-                <div className="bg-red-500/10 border-b border-red-500/20 px-4 py-2 text-sm text-red-400">
-                    {error}
+                <div role="alert" className="flex items-center gap-2 bg-red-500/10 border-b border-red-500/25 px-4 py-2 text-sm text-tv-danger">
+                    <AlertTriangle size={16} className="flex-shrink-0" aria-hidden="true" />
+                    <span className="flex-1">{error}</span>
+                    <button onClick={() => fetchEPG(true)} className="font-medium underline underline-offset-2 hover:no-underline">Retry</button>
                 </div>
             )}
 
-            {/* Grid Content */}
             <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto epg-grid-container custom-scrollbar">
-                {total === 0 ? (
-                    <div className="flex h-64 items-center justify-center text-gray-600 italic">
-                        No channels matching search or group found.
-                    </div>
-                ) : (
-                    <div className="min-w-max relative" style={{ height: total * ROW_HEIGHT }}>
-                        <div style={{ height: startIndex * ROW_HEIGHT }} />
-                        {visibleChannels.map((channel, i) => (
-                            <EPGRow
-                                key={`${channel.id || channel.name}-${startIndex + i}`}
-                                channel={channel}
-                                programmes={findProgrammes(xmltvData, channel)}
-                                isFavorite={favoriteSet.has(channel.name)}
-                                now={now}
-                                onSelect={setSelectedChannel}
-                                onToggleFavorite={toggleFavorite}
-                            />
+                <div className="relative" style={{ width: layout.channelWidth + layout.timelineWidth }}>
+                    {/* Timeline header - sticky to the top, scrolls sideways with the grid */}
+                    <div className="flex sticky top-0 z-30 bg-tv-surface border-b border-tv-border" style={{ height: layout.headerHeight }}>
+                        <div
+                            className="flex-shrink-0 px-4 border-r border-tv-border flex items-center gap-2 sticky left-0 z-40 bg-tv-surface"
+                            style={{ width: layout.channelWidth }}
+                        >
+                            {loadingEpg
+                                ? <Loader2 className="animate-spin text-tv-accent-fg" size={16} aria-hidden="true" />
+                                : <Clock size={16} className="text-tv-accent-fg" aria-hidden="true" />}
+                            <div className="min-w-0">
+                                <p className="font-semibold text-sm text-tv-text truncate">{searchQuery ? 'Search' : currentGroup}</p>
+                                <p className="text-[0.6875rem] text-tv-subtle truncate">
+                                    {loadingEpg ? 'Updating guide…' : `${total.toLocaleString()} channels`}
+                                </p>
+                            </div>
+                            {epgUrl && (
+                                <button
+                                    onClick={() => fetchEPG(true)}
+                                    disabled={loadingEpg}
+                                    className="ml-auto p-1.5 rounded-md text-tv-muted hover:text-tv-text hover:bg-tv-hover transition-colors disabled:opacity-50"
+                                    aria-label="Refresh guide"
+                                    title="Refresh guide"
+                                >
+                                    <RefreshCw size={14} className={loadingEpg ? 'animate-spin' : ''} />
+                                </button>
+                            )}
+                        </div>
+                        {slots.map((slot, i) => (
+                            <div
+                                key={i}
+                                className="flex-shrink-0 px-3 flex items-center gap-2 text-sm font-medium text-tv-muted border-r border-tv-border/60"
+                                style={{ width: layout.slotWidth }}
+                            >
+                                {slot.day && <span className="text-[0.6875rem] font-semibold uppercase text-tv-accent-fg">{slot.day}</span>}
+                                {slot.label}
+                            </div>
                         ))}
+                        {/* "Now" marker in the header */}
+                        <div className="absolute bottom-0 w-0.5 h-2 bg-red-500 pointer-events-none" style={{ left: nowOffset - 1 }} aria-hidden="true" />
                     </div>
-                )}
+
+                    {total === 0 ? (
+                        <div className="sticky left-0 flex flex-col h-64 items-center justify-center gap-2 text-tv-subtle text-sm" style={{ width: viewportWidth }}>
+                            <SearchX size={28} aria-hidden="true" />
+                            {currentGroup === 'Favorites' && !searchQuery
+                                ? 'No favorites yet. Use the star next to a channel to add one.'
+                                : 'No channels match this category or search.'}
+                        </div>
+                    ) : (
+                        <div className="relative" style={{ height: total * layout.rowHeight }}>
+                            <div style={{ height: startIndex * layout.rowHeight }} />
+                            {visibleChannels.map((channel, i) => (
+                                <EPGRow
+                                    key={`${channel.id || channel.name}-${startIndex + i}`}
+                                    channel={channel}
+                                    programmes={findProgrammes(xmltvData, channel)}
+                                    isFavorite={favoriteSet.has(channel.name)}
+                                    now={now}
+                                    windowStart={windowStart}
+                                    layout={layout}
+                                    onSelect={setSelectedChannel}
+                                    onToggleFavorite={toggleFavorite}
+                                />
+                            ))}
+                            {/* "Now" line */}
+                            <div
+                                className="absolute top-0 bottom-0 w-0.5 bg-red-500/70 z-10 pointer-events-none"
+                                style={{ left: nowOffset - 1 }}
+                                aria-hidden="true"
+                            />
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     );

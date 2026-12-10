@@ -13,6 +13,8 @@
     "electron:build": "npm run build && electron-builder"
   },
   "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
     "electron-squirrel-startup": "^1.0.1",
     "hls.js": "^1.4.0",
     "lucide-react": "^0.263.1",

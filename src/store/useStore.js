@@ -21,6 +21,9 @@ export const useStore = create(
             xmltvData: null, // Parsed EPG data: { channelKey: [{ title, description, startMs, endMs }] }
             xmltvLastRefresh: null, // Timestamp of last EPG refresh
             customEpgUrl: '', // Custom EPG URL provided by user
+            theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
+            accent: 'blue', // see ACCENTS in theme.js
+            uiScale: 'default', // see UI_SCALES in theme.js
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
@@ -32,6 +35,7 @@ export const useStore = create(
                 idbSet(EPG_KEY, { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
             },
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
+            setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
 
             setChannels: (channels) => {
                 const groups = ['All', ...new Set(channels.map(c => c.group))];
@@ -91,6 +95,9 @@ export const useStore = create(
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,
                 customEpgUrl: state.customEpgUrl,
+                theme: state.theme,
+                accent: state.accent,
+                uiScale: state.uiScale,
                 // EPG data is saved under its own key (see setXmltvData)
             }),
         }

@@ -1,161 +1,643 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
 import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
+import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
+import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer } from '../../utils/dolbyTranscoder';
+import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
 import {
-    Play, Pause, Volume2, VolumeX, Maximize,
-    ArrowLeft, Monitor, PictureInPicture
+    Play, Pause, Volume2, VolumeX, Maximize, Minimize,
+    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info
 } from 'lucide-react';
 
-const Player = ({ streamUrl, title }) => {
+const CONTROLS_HIDE_DELAY = 3000;
+const isDolbyCodec = (codec) => /^(ac-3|ec-3|ac3|eac3)$/i.test(codec || '');
+
+/**
+ * hls.js fragment loader that converts audio the browser can't play (Dolby AC-3/E-AC-3,
+ * AAC-LATM) to AAC before the segment reaches the player. Other segments pass straight through.
+ * Reports what it finds via onStatus('segment', info) for the Stream info panel.
+ */
+const createDolbyLoader = (BaseLoader, onStatus) => class DolbyLoader extends BaseLoader {
+    load(context, config, callbacks) {
+        const loader = this;
+        const onSuccess = callbacks.onSuccess;
+        super.load(context, config, {
+            ...callbacks,
+            onSuccess: (response, stats, ctx, details) => {
+                const data = response.data;
+                const info = data instanceof ArrayBuffer ? inspectTsAudio(new Uint8Array(data)) : null;
+                onStatus('segment', info);
+                // The segment has audio the player can use: make sure hls.js can reach it
+                if (info && !info.needsConversion) {
+                    if (!info.hasType87 || hideEac3FromPlayer(new Uint8Array(data), info.pmtPid)) {
+                        onSuccess(response, stats, ctx, details);
+                        return;
+                    }
+                    // Couldn't relabel (stream table spans packets): fall through and convert
+                } else if (!info) {
+                    onSuccess(response, stats, ctx, details);
+                    return;
+                }
+                convertDolbySegment(new Uint8Array(data), onStatus, info.audio.length)
+                    .then(({ data: converted, ms }) => {
+                        if (loader.stats.aborted) return;
+                        onStatus('converted', { ms });
+                        const buffer = converted.buffer.slice(converted.byteOffset, converted.byteOffset + converted.byteLength);
+                        onSuccess({ ...response, data: buffer }, stats, ctx, details);
+                    })
+                    .catch((err) => {
+                        console.warn('Audio conversion failed:', err);
+                        onStatus('failed', { codec: info.dolby || info.audio[0]?.codec, error: err.message || String(err) });
+                        if (!loader.stats.aborted) onSuccess(response, stats, ctx, details);
+                    });
+            },
+        });
+    }
+};
+
+const sameAudio = (a, b) => a.length === b.length && a.every((x, i) => x.label === b[i].label && x.playable === b[i].playable);
+
+const IconButton = ({ label, onClick, children, className = '' }) => (
+    <button
+        onClick={(e) => { e.stopPropagation(); onClick(); }}
+        aria-label={label}
+        title={label}
+        className={`p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition ${className}`}
+    >
+        {children}
+    </button>
+);
+
+const Player = ({ channel }) => {
+    const { url: streamUrl, name: title, group, logo } = channel;
     const videoRef = useRef(null);
-    const { setSelectedChannel } = useStore();
+    const containerRef = useRef(null);
+    const hlsRef = useRef(null);
+    const setSelectedChannel = useStore((s) => s.setSelectedChannel);
+    const toggleFavorite = useStore((s) => s.toggleFavorite);
+    const isFavorite = useStore((s) => s.favorites.includes(title));
+    const xmltvData = useStore((s) => s.xmltvData);
+    const [now, setNow] = useState(() => Date.now());
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isBuffering, setIsBuffering] = useState(true);
+    const [error, setError] = useState(null);
     const [volume, setVolume] = useState(1);
     const [isMuted, setIsMuted] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
     const [showControls, setShowControls] = useState(true);
+    const [reloadKey, setReloadKey] = useState(0);
+    const [audioIssue, setAudioIssue] = useState(null); // codec name when the audio can't be played
+    const [audioTracks, setAudioTracks] = useState([]); // [{ id, name, lang, playable }]
+    const [currentAudioTrack, setCurrentAudioTrack] = useState(-1);
+    const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+    const [dolbyStatus, setDolbyStatus] = useState(null); // null | 'loading' | 'active'
+    // For the Stream info panel: { format, audio: [{label, playable}], convertMs, error }
+    const [streamInfo, setStreamInfo] = useState({ format: null, audio: [], convertMs: null, error: null });
+    const [infoOpen, setInfoOpen] = useState(false);
     const controlsTimeout = useRef(null);
     const blocked = httpsOnly && isInsecureUrl(streamUrl);
 
+    const leave = useCallback(() => setSelectedChannel(null), [setSelectedChannel]);
+
+    // What's on now/next, from the TV guide
     useEffect(() => {
-        if (blocked) return;
-        let hls;
+        const timer = setInterval(() => setNow(Date.now()), 30 * 1000);
+        return () => clearInterval(timer);
+    }, []);
+    const { current: nowShowing, next: upNext } = getCurrentAndNextProgram(findProgrammes(xmltvData, channel), now);
+    const progress = nowShowing ? Math.min(100, Math.max(0, ((now - nowShowing.startMs) / (nowShowing.endMs - nowShowing.startMs)) * 100)) : 0;
+    const minutesLeft = nowShowing ? Math.max(0, Math.round((nowShowing.endMs - now) / 60000)) : 0;
+
+    // Load the stream
+    useEffect(() => {
+        const video = videoRef.current;
+        if (blocked || !video) return;
+        setError(null);
+        setIsBuffering(true);
+        setAudioIssue(null);
+        setAudioTracks([]);
+        setCurrentAudioTrack(-1);
+        setDolbyStatus(null);
+        setStreamInfo({ format: null, audio: [], convertMs: null, error: null });
+
+        const tryPlay = () => {
+            video.play().catch(() => {
+                // Autoplay blocked (e.g. with sound): leave paused and let the user press play
+                setIsPlaying(false);
+                setIsBuffering(false);
+            });
+        };
 
         if (Hls.isSupported()) {
-            hls = new Hls();
+            // Audio tracks found to be unplayable (e.g. Dolby AC-3 in Chrome)
+            const badTracks = new Set();
+            // Dolby tracks count as playable because we can convert them in the browser
+            const canPlay = (codec) => isAudioCodecSupported(codec) || isDolbyCodec(codec);
+            let hls;
+
+            const publishTracks = () => {
+                setAudioTracks(hls.audioTracks.map((t) => ({
+                    id: t.id,
+                    name: t.name || t.lang || `Track ${t.id + 1}`,
+                    lang: t.lang,
+                    playable: !badTracks.has(t.id) && canPlay(t.audioCodec),
+                })));
+            };
+
+            // Switch to another playable audio track if there is one; otherwise report the problem
+            const handleUnplayableAudio = (codec) => {
+                if (hls.audioTrack >= 0) badTracks.add(hls.audioTrack);
+                const alternative = hls.audioTracks.find((t) => !badTracks.has(t.id) && canPlay(t.audioCodec));
+                publishTracks();
+                if (alternative) {
+                    hls.audioTrack = alternative.id;
+                } else {
+                    setAudioIssue(codec);
+                }
+            };
+
+            // hls.js only logs (doesn't raise an event) when it skips unsupported AC-3/E-AC-3 audio.
+            // That log also appears when the stream has a second, playable audio track, so only
+            // warn if no audio actually reaches the player.
+            let codecsKnown = false;
+            let audioReachedPlayer = false;
+            let skippedAudio = null;
+            const onAudioSkipped = (codec) => {
+                if (audioReachedPlayer) return;
+                if (codecsKnown) handleUnplayableAudio(codec);
+                else skippedAudio = codec;
+            };
+            const quiet = () => {};
+            const logger = {
+                trace: quiet, debug: quiet, info: quiet,
+                log: (...args) => {
+                    if (/AC-3 audio found, not supported/.test(args.join(' '))) onAudioSkipped('ac-3');
+                },
+                warn: (...args) => {
+                    if (/Unsupported EC-3/.test(args.join(' '))) onAudioSkipped('ec-3');
+                },
+                error: (...args) => console.error(...args),
+            };
+
+            const onDolbyStatus = (status, detail) => {
+                if (status === 'loading') setDolbyStatus('loading');
+                else if (status === 'ready') setDolbyStatus('active');
+                else if (status === 'segment') {
+                    const format = detail ? 'MPEG-TS' : 'Other (not MPEG-TS)';
+                    const audio = detail?.audio || [];
+                    setStreamInfo((prev) => (prev.format === format && sameAudio(prev.audio, audio)) ? prev : { ...prev, format, audio });
+                } else if (status === 'converted') {
+                    setStreamInfo((prev) => ({ ...prev, convertMs: detail.ms, error: null }));
+                } else if (status === 'failed') {
+                    setDolbyStatus(null);
+                    setStreamInfo((prev) => ({ ...prev, error: detail.error }));
+                    handleUnplayableAudio(detail.codec);
+                }
+            };
+
+            hls = new Hls({
+                lowLatencyMode: true,
+                debug: logger,
+                // Always on: even browsers with Dolby support need it, since hls.js can't play E-AC-3 from MPEG-TS
+                fLoader: createDolbyLoader(Hls.DefaultConfig.loader, onDolbyStatus),
+            });
+            hlsRef.current = hls;
             hls.loadSource(streamUrl);
-            hls.attachMedia(videoRef.current);
-            hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                videoRef.current.play();
-                setIsPlaying(true);
-            });
-        } else if (videoRef.current.canPlayType('application/vnd.apple.mpegurl')) {
-            // Native support (Safari)
-            videoRef.current.src = streamUrl;
-            videoRef.current.addEventListener('loadedmetadata', () => {
-                videoRef.current.play();
-                setIsPlaying(true);
-            });
-        }
+            hls.attachMedia(video);
+            hls.on(Hls.Events.MANIFEST_PARSED, tryPlay);
 
-        return () => {
-            if (hls) {
+            hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+                publishTracks();
+                // Avoid starting on a track the browser can't decode
+                const current = hls.audioTracks[hls.audioTrack];
+                if (current && !canPlay(current.audioCodec)) {
+                    handleUnplayableAudio(current.audioCodec);
+                }
+            });
+            hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_, data) => {
+                setCurrentAudioTrack(data.id);
+                if (!badTracks.has(data.id)) setAudioIssue(null);
+            });
+            hls.on(Hls.Events.BUFFER_CODECS, (_, data) => {
+                codecsKnown = true;
+                const codec = data.audio?.codec;
+                if (codec && !isAudioCodecSupported(codec)) {
+                    handleUnplayableAudio(codec);
+                } else if (data.audio) {
+                    audioReachedPlayer = true;
+                    skippedAudio = null;
+                    setAudioIssue(null);
+                } else if (skippedAudio && !hls.audioTracks.length) {
+                    handleUnplayableAudio(skippedAudio);
+                }
+            });
+
+            let mediaRecoveries = 0;
+            hls.on(Hls.Events.ERROR, (_, data) => {
+                if (!data.fatal) {
+                    // The audio part of the stream couldn't be added to the player
+                    const audioCodecError = (data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
+                        data.details === Hls.ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR) &&
+                        (data.sourceBufferName === 'audio' || /^audio/.test(data.mimeType || ''));
+                    if (audioCodecError) handleUnplayableAudio(codecFromMimeType(data.mimeType));
+                    return;
+                }
+                if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+                    mediaRecoveries++;
+                    hls.recoverMediaError();
+                    return;
+                }
+                setIsBuffering(false);
+                setError(data.type === Hls.ErrorTypes.NETWORK_ERROR
+                    ? 'The stream could not be loaded. The channel may be offline, or the server doesn\'t allow playback from this site.'
+                    : 'This stream format isn\'t supported in the browser.');
                 hls.destroy();
-            }
+            });
+            return () => {
+                hls.destroy();
+                hlsRef.current = null;
+            };
+        }
+
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            // Native HLS (Safari)
+            video.src = streamUrl;
+            const onError = () => {
+                setIsBuffering(false);
+                setError('The stream could not be loaded. The channel may be offline.');
+            };
+            video.addEventListener('loadedmetadata', tryPlay);
+            video.addEventListener('error', onError);
+            return () => {
+                video.removeEventListener('loadedmetadata', tryPlay);
+                video.removeEventListener('error', onError);
+                video.removeAttribute('src');
+                video.load();
+            };
+        }
+
+        setIsBuffering(false);
+        setError('This browser can\'t play HLS streams.');
+    }, [streamUrl, blocked, reloadKey]);
+
+    // Keep UI state in sync with the video element
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        const onPlay = () => setIsPlaying(true);
+        const onPause = () => setIsPlaying(false);
+        const onWaiting = () => setIsBuffering(true);
+        const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); };
+        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); };
+        video.addEventListener('play', onPlay);
+        video.addEventListener('pause', onPause);
+        video.addEventListener('waiting', onWaiting);
+        video.addEventListener('playing', onPlaying);
+        video.addEventListener('volumechange', onVolume);
+        return () => {
+            video.removeEventListener('play', onPlay);
+            video.removeEventListener('pause', onPause);
+            video.removeEventListener('waiting', onWaiting);
+            video.removeEventListener('playing', onPlaying);
+            video.removeEventListener('volumechange', onVolume);
         };
-    }, [streamUrl, blocked]);
+    }, []);
 
-    const togglePlay = () => {
-        if (videoRef.current.paused) {
-            videoRef.current.play();
-            setIsPlaying(true);
-        } else {
-            videoRef.current.pause();
-            setIsPlaying(false);
-        }
-    };
+    useEffect(() => {
+        const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+        document.addEventListener('fullscreenchange', onChange);
+        return () => document.removeEventListener('fullscreenchange', onChange);
+    }, []);
 
-    const toggleMute = () => {
-        videoRef.current.muted = !isMuted;
-        setIsMuted(!isMuted);
-    };
-
-    const toggleFullscreen = () => {
-        if (!document.fullscreenElement) {
-            videoRef.current.parentElement.requestFullscreen();
-        } else {
-            document.exitFullscreen();
-        }
-    };
-
-    const handleMouseMove = () => {
+    const revealControls = useCallback(() => {
         setShowControls(true);
-        if (controlsTimeout.current) clearTimeout(controlsTimeout.current);
-        controlsTimeout.current = setTimeout(() => setShowControls(false), 3000);
-    };
+        clearTimeout(controlsTimeout.current);
+        controlsTimeout.current = setTimeout(() => setShowControls(false), CONTROLS_HIDE_DELAY);
+    }, []);
+
+    useEffect(() => {
+        revealControls();
+        return () => clearTimeout(controlsTimeout.current);
+    }, [revealControls]);
+
+    const togglePlay = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        if (video.paused) video.play().catch(() => {});
+        else video.pause();
+    }, []);
+
+    const toggleMute = useCallback(() => {
+        const video = videoRef.current;
+        if (video) video.muted = !video.muted;
+    }, []);
+
+    const changeVolume = useCallback((delta) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = Math.min(1, Math.max(0, video.volume + delta));
+        if (video.volume > 0) video.muted = false;
+    }, []);
+
+    const toggleFullscreen = useCallback(() => {
+        if (!document.fullscreenElement) containerRef.current?.requestFullscreen?.();
+        else document.exitFullscreen();
+    }, []);
+
+    const togglePip = useCallback(async () => {
+        const video = videoRef.current;
+        try {
+            if (document.pictureInPictureElement) await document.exitPictureInPicture();
+            else await video?.requestPictureInPicture();
+        } catch {
+            // PiP unavailable for this stream/browser
+        }
+    }, []);
+
+    const selectAudioTrack = useCallback((id) => {
+        if (hlsRef.current) hlsRef.current.audioTrack = id;
+        setAudioMenuOpen(false);
+    }, []);
+
+    // Keyboard shortcuts
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.target.closest?.('input, textarea')) return;
+            const actions = {
+                ' ': togglePlay, k: togglePlay, K: togglePlay,
+                m: toggleMute, M: toggleMute,
+                f: toggleFullscreen, F: toggleFullscreen,
+                ArrowUp: () => changeVolume(0.1),
+                ArrowDown: () => changeVolume(-0.1),
+                Backspace: leave,
+                Escape: () => { if (!document.fullscreenElement) leave(); },
+            };
+            const action = actions[e.key];
+            if (!action) return;
+            e.preventDefault();
+            action();
+            revealControls();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, leave, revealControls]);
+
+    const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
+    const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen;
 
     return (
         <div
-            className="relative w-full h-full bg-black group"
-            onMouseMove={handleMouseMove}
-            onClick={handleMouseMove}
+            ref={containerRef}
+            className={`relative w-full h-full bg-black select-none ${controlsVisible ? '' : 'cursor-none'}`}
+            onMouseMove={revealControls}
+            onClick={revealControls}
+            onDoubleClick={toggleFullscreen}
         >
             <video
                 ref={videoRef}
                 className="w-full h-full object-contain"
-                poster="https://images.unsplash.com/photo-1593784991095-a205039475fe?auto=format&fit=crop&q=80&w=1920"
+                playsInline
+                onClick={togglePlay}
             />
 
-            {blocked && (
-                <div className="absolute inset-0 flex items-center justify-center p-8 z-10 pointer-events-none">
-                    <div className="max-w-md p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm text-center backdrop-blur">
-                        {insecureUrlMessage('This channel')}
-                    </div>
+            {/* Center status: buffering, blocked or error */}
+            {(blocked || error || (isBuffering && !error)) && (
+                <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
+                    {blocked || error ? (
+                        <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/70 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
+                            <AlertTriangle className="mx-auto text-amber-400" size={28} aria-hidden="true" />
+                            <p>{blocked ? insecureUrlMessage('This channel') : error}</p>
+                            {error && (
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
+                                >
+                                    <RotateCcw size={16} aria-hidden="true" />
+                                    Try again
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading stream" />
+                    )}
                 </div>
             )}
 
-            {/* Overlays */}
-            <div className={`absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40 transition-opacity duration-500 ${showControls ? 'opacity-100' : 'opacity-0'}`}>
+            {/* First-time Dolby decoder download */}
+            {dolbyStatus === 'loading' && !error && (
+                <div role="status" className="absolute top-24 sm:top-28 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                    Loading Dolby audio decoder (first time only)…
+                </div>
+            )}
 
-                {/* Top Bar */}
-                <div className="absolute top-0 left-0 right-0 p-8 flex items-center justify-between">
+            {/* Unplayable audio notice (doesn't block the picture) */}
+            {audioIssue && !error && (
+                <div role="status" className="absolute top-24 sm:top-28 left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                    <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                    <p className="flex-1">
+                        <span className="font-semibold">No sound on this channel.</span>{' '}
+                        Its audio is {describeAudioCodec(audioIssue)}, which this browser can&apos;t play.
+                        Try Microsoft Edge on Windows or Safari, or a TV/VLC-based app.
+                    </p>
                     <button
-                        onClick={() => setSelectedChannel(null)}
-                        className="flex items-center gap-2 text-white/70 hover:text-white transition group/back"
+                        onClick={(e) => { e.stopPropagation(); setAudioIssue(null); }}
+                        aria-label="Dismiss"
+                        className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10"
                     >
-                        <ArrowLeft className="group-hover/back:-translate-x-1 transition-transform" />
-                        <span className="font-medium text-lg">Leave Player</span>
+                        <X size={16} />
                     </button>
-                    <div className="text-center">
-                        <h2 className="text-2xl font-bold">{title}</h2>
-                        <p className="text-sm text-tv-accent">Now Playing • Live</p>
+                </div>
+            )}
+
+            {/* Controls overlay */}
+            <div
+                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}
+            >
+                {/* Top bar: equal side columns keep the channel name truly centered */}
+                <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                    <div className="flex justify-start min-w-0">
+                        <button
+                            onClick={(e) => { e.stopPropagation(); leave(); }}
+                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition"
+                        >
+                            <ArrowLeft size={20} aria-hidden="true" />
+                            <span className="font-medium hidden md:inline">Back to guide</span>
+                        </button>
                     </div>
-                    <div className="w-24" /> {/* Spacer */}
+                    <div className="flex flex-col items-center min-w-0 max-w-[60vw] text-center">
+                        <div className="flex items-center gap-3 min-w-0 max-w-full">
+                            {logo && <img src={logo} alt="" className="w-9 h-9 object-contain rounded flex-shrink-0 hidden sm:block" />}
+                            <h2 className="text-lg sm:text-2xl font-bold text-white truncate">{title}</h2>
+                        </div>
+                        <p className="text-xs sm:text-sm text-white/60 truncate max-w-full mt-0.5">
+                                <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold mr-2">
+                                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
+                                </span>
+                                {group}
+                                {dolbyStatus === 'active' && (
+                                    <span
+                                        className="ml-2 px-1.5 py-0.5 rounded border border-white/25 text-[0.625rem] font-semibold tracking-wide text-white/80 align-middle"
+                                        title="Dolby audio is being decoded in the browser"
+                                    >
+                                        DOLBY AUDIO
+                                    </span>
+                                )}
+                        </p>
+                    </div>
+                    <div className="flex justify-end">
+                        <IconButton
+                            label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                            onClick={() => toggleFavorite(title)}
+                            className={isFavorite ? 'text-amber-400 hover:text-amber-300' : ''}
+                        >
+                            <Star size={22} fill={isFavorite ? 'currentColor' : 'none'} />
+                        </IconButton>
+                    </div>
                 </div>
 
-                {/* Bottom Controls */}
-                <div className="absolute bottom-0 left-0 right-0 p-12">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-8">
-                            <button onClick={togglePlay} className="p-3 bg-white text-black rounded-full hover:scale-110 transition">
-                                {isPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-                            </button>
-
-                            <div className="flex items-center gap-4">
-                                <button onClick={toggleMute} className="text-white/70 hover:text-white transition">
-                                    {isMuted ? <VolumeX /> : <Volume2 />}
-                                </button>
-                                <input
-                                    type="range"
-                                    min="0"
-                                    max="1"
-                                    step="0.05"
-                                    value={volume}
-                                    onChange={(e) => {
-                                        const v = parseFloat(e.target.value);
-                                        setVolume(v);
-                                        videoRef.current.volume = v;
-                                    }}
-                                    className="w-24 h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-white"
-                                />
+                {/* Bottom: what's on, then the controls */}
+                <div className={`absolute bottom-0 left-0 right-0 p-4 sm:p-8 space-y-4 sm:space-y-5 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                    {nowShowing && (
+                        <div className="max-w-3xl text-white" aria-live="polite">
+                            <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-white/60">Now playing</p>
+                            <h3 className="text-lg sm:text-2xl font-bold mt-0.5 line-clamp-1">{nowShowing.title || 'Untitled'}</h3>
+                            <div className="flex items-center gap-3 mt-2 text-xs sm:text-sm text-white/70 tabular-nums">
+                                <span>{formatProgramTime(nowShowing.startMs)}</span>
+                                <div className="flex-1 max-w-sm h-1 rounded-full bg-white/20 overflow-hidden" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Programme progress">
+                                    <div className="h-full bg-white" style={{ width: `${progress}%` }} />
+                                </div>
+                                <span>{formatProgramTime(nowShowing.endMs)}</span>
+                                <span className="text-white/50">· {minutesLeft} min left</span>
                             </div>
+                            {nowShowing.description && (
+                                <p className="mt-2 text-sm text-white/70 line-clamp-2 hidden sm:block">{nowShowing.description}</p>
+                            )}
+                            {upNext && (
+                                <p className="mt-2 text-xs sm:text-sm text-white/60 truncate">
+                                    <span className="font-semibold text-white/80">Next:</span> {upNext.title || 'Untitled'}
+                                    <span className="text-white/50"> · {formatProgramTime(upNext.startMs)}</span>
+                                </p>
+                            )}
                         </div>
+                    )}
+                    <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 sm:gap-6">
+                        <button
+                            onClick={(e) => { e.stopPropagation(); togglePlay(); }}
+                            aria-label={isPlaying ? 'Pause' : 'Play'}
+                            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                            className="p-3 bg-white text-black rounded-full hover:scale-105 transition"
+                        >
+                            {isPlaying ? <Pause fill="currentColor" size={22} /> : <Play fill="currentColor" size={22} />}
+                        </button>
 
-                        <div className="flex items-center gap-6">
-                            <button
-                                onClick={() => videoRef.current.requestPictureInPicture()}
-                                className="text-white/70 hover:text-white transition"
-                                title="Picture in Picture"
-                            >
-                                <PictureInPicture />
-                            </button>
-                            <button
-                                onClick={toggleFullscreen}
-                                className="text-white/70 hover:text-white transition"
-                            >
-                                <Maximize />
-                            </button>
+                        <div className="flex items-center gap-2">
+                            <IconButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
+                                {isMuted || volume === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
+                            </IconButton>
+                            <input
+                                type="range"
+                                min="0"
+                                max="1"
+                                step="0.05"
+                                value={isMuted ? 0 : volume}
+                                aria-label="Volume"
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => {
+                                    const video = videoRef.current;
+                                    if (!video) return;
+                                    video.volume = parseFloat(e.target.value);
+                                    video.muted = video.volume === 0;
+                                }}
+                                className="w-20 sm:w-28 h-1 cursor-pointer accent-white hidden sm:block"
+                            />
                         </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 sm:gap-3">
+                        <div className="relative">
+                            <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); }}>
+                                <Info size={22} />
+                            </IconButton>
+                            {infoOpen && (
+                                <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] p-4 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur space-y-2.5"
+                                >
+                                    <h3 className="font-semibold">Stream info</h3>
+                                    <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-[0.8125rem]">
+                                        <dt className="text-white/60">Video</dt>
+                                        <dd>{videoRef.current?.videoWidth ? `${videoRef.current.videoWidth}×${videoRef.current.videoHeight}` : '—'}</dd>
+                                        <dt className="text-white/60">Format</dt>
+                                        <dd>{streamInfo.format || '—'}</dd>
+                                        <dt className="text-white/60">Audio</dt>
+                                        <dd>
+                                            {streamInfo.audio.length === 0 ? '—' : streamInfo.audio.map((a, i) => (
+                                                <span key={i} className="block">
+                                                    {a.label}{' '}
+                                                    <span className={a.playable ? 'text-emerald-400' : 'text-amber-400'}>
+                                                        {a.playable ? '(plays natively)' : '(needs converting)'}
+                                                    </span>
+                                                </span>
+                                            ))}
+                                        </dd>
+                                        <dt className="text-white/60">Converter</dt>
+                                        <dd>
+                                            {streamInfo.error
+                                                ? <span className="text-red-400">Failed</span>
+                                                : streamInfo.convertMs != null
+                                                    ? `Converting to AAC (${streamInfo.convertMs} ms per segment)`
+                                                    : dolbyStatus === 'loading' ? 'Loading…' : 'Not needed'}
+                                        </dd>
+                                    </dl>
+                                    {streamInfo.error && (
+                                        <p className="text-xs text-red-300 break-words bg-red-500/10 rounded-md p-2 select-text">{streamInfo.error}</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {audioTracks.length > 1 && (
+                            <div className="relative">
+                                <IconButton label="Audio track" onClick={() => { setAudioMenuOpen((open) => !open); setInfoOpen(false); }}>
+                                    <Languages size={22} />
+                                </IconButton>
+                                {audioMenuOpen && (
+                                    <ul
+                                        role="menu"
+                                        aria-label="Audio track"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="absolute bottom-full right-0 mb-2 min-w-[17rem] max-w-[80vw] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                    >
+                                        {audioTracks.map((t) => (
+                                            <li key={t.id} role="none">
+                                                <button
+                                                    role="menuitemradio"
+                                                    aria-checked={t.id === currentAudioTrack}
+                                                    disabled={!t.playable}
+                                                    onClick={() => selectAudioTrack(t.id)}
+                                                    className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                >
+                                                    <Check size={16} className={t.id === currentAudioTrack ? 'opacity-100' : 'opacity-0'} aria-hidden="true" />
+                                                    <span className="flex-1 truncate">{t.name}</span>
+                                                    {!t.playable && <span className="text-xs text-white/60">Not supported</span>}
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        )}
+                        {pipSupported && (
+                            <IconButton label="Picture in picture" onClick={togglePip}>
+                                <PictureInPicture size={22} />
+                            </IconButton>
+                        )}
+                        <IconButton label={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'} onClick={toggleFullscreen}>
+                            {isFullscreen ? <Minimize size={22} /> : <Maximize size={22} />}
+                        </IconButton>
+                    </div>
                     </div>
                 </div>
             </div>

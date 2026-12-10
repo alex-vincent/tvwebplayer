@@ -1,0 +1,282 @@
+/**
+ * In-browser audio conversion for formats web players can't decode.
+ *
+ * Chrome, Firefox and Electron can't play Dolby Digital (AC-3) or Dolby Digital Plus
+ * (E-AC-3) audio, and hls.js can't play AAC-LATM or DVB-signalled AAC. When an MPEG-TS
+ * segment has no audio the player can use, we convert its audio to AAC stereo with FFmpeg
+ * compiled to WebAssembly. Video is copied untouched and timestamps are kept, so the player
+ * sees a normal segment and stays in sync.
+ *
+ * The ~32 MB FFmpeg core is only downloaded the first time a segment needs converting.
+ */
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+// The package's exports don't allow ?url imports, so reference the files directly (bundled as assets)
+import coreURL from '../../node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js?url';
+import wasmURL from '../../node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm?url';
+import { isAudioCodecSupported } from './audioSupport';
+
+const TS_PACKET = 188;
+const SYNC_BYTE = 0x47;
+const SCAN_LIMIT = 4 * 1024 * 1024; // PAT/PMT repeat near the start of every segment
+
+const mpegAudioPlayable = () => {
+    const MediaSource = window.ManagedMediaSource || window.MediaSource;
+    return !!MediaSource && (MediaSource.isTypeSupported('audio/mpeg') || MediaSource.isTypeSupported('audio/mp4; codecs="mp3"'));
+};
+
+/** Classify one PMT elementary stream. Returns null for non-audio streams. */
+const classifyStream = (streamType, descriptors) => {
+    const hasDescriptor = (tag) => descriptors.some((d) => d.tag === tag);
+    const registration = descriptors.find((d) => d.tag === 0x05)?.format;
+    // hls.js never plays E-AC-3 from MPEG-TS (in any browser); AC-3 only where the browser supports it
+    const dolby = (codec) => ({
+        codec,
+        label: codec === 'ec-3' ? 'E-AC-3' : 'AC-3',
+        playable: codec === 'ac-3' && isAudioCodecSupported('ac-3'),
+    });
+
+    switch (streamType) {
+        case 0x0f: return { codec: 'aac', label: 'AAC', playable: true };
+        case 0x03:
+        case 0x04: return { codec: 'mp3', label: 'MPEG audio', playable: mpegAudioPlayable() };
+        case 0x11: return { codec: 'aac-latm', label: 'AAC-LATM', playable: false }; // hls.js can't demux LATM
+        case 0x81: return dolby(registration === 'EAC3' ? 'ec-3' : 'ac-3');
+        case 0x87: return dolby('ec-3');
+        case 0x06: // DVB private data: identify by descriptor
+            if (hasDescriptor(0x7a) || registration === 'EAC3') return dolby('ec-3');
+            if (hasDescriptor(0x6a) || registration === 'AC-3') return dolby('ac-3');
+            if (hasDescriptor(0x7c)) return { codec: 'aac', label: 'AAC (DVB)', playable: false }; // hls.js ignores this signalling
+            return null; // subtitles, teletext, etc.
+        default:
+            return null;
+    }
+};
+
+/** Parse a complete PMT section into its audio streams. */
+const parsePmt = (section) => {
+    const programInfoLength = ((section[10] & 0x0f) << 8) | section[11];
+    const end = section.length - 4; // CRC
+    const audio = [];
+    let hasType87 = false;
+    for (let q = 12 + programInfoLength; q + 5 <= end;) {
+        const streamType = section[q];
+        const esInfoLength = ((section[q + 3] & 0x0f) << 8) | section[q + 4];
+        const descriptors = [];
+        for (let d = q + 5; d + 2 <= Math.min(q + 5 + esInfoLength, end); d += 2 + section[d + 1]) {
+            const tag = section[d];
+            const length = section[d + 1];
+            const format = tag === 0x05 && length >= 4
+                ? String.fromCharCode(section[d + 2], section[d + 3], section[d + 4], section[d + 5])
+                : undefined;
+            descriptors.push({ tag, format });
+        }
+        const stream = classifyStream(streamType, descriptors);
+        if (stream) audio.push(stream);
+        if (streamType === 0x87) hasType87 = true;
+        q += 5 + esInfoLength;
+    }
+    return { audio, hasType87 };
+};
+
+/**
+ * Reads the MPEG-TS program table (PAT/PMT, reassembled across packets) and reports the
+ * segment's audio streams and whether the player needs them converted.
+ * @returns {{ audio: Array<{codec, label, playable}>, needsConversion: boolean, dolby: string|null }|null}
+ *          null if the segment isn't MPEG-TS
+ */
+export const inspectTsAudio = (bytes) => {
+    if (bytes.length < TS_PACKET || bytes[0] !== SYNC_BYTE) return null;
+
+    const limit = Math.min(bytes.length - TS_PACKET, SCAN_LIMIT);
+    let pmtPid = -1;
+    let pmt = null; // { buffer, filled } while reassembling
+
+    for (let offset = 0; offset <= limit; offset += TS_PACKET) {
+        if (bytes[offset] !== SYNC_BYTE) continue;
+        const pid = ((bytes[offset + 1] & 0x1f) << 8) | bytes[offset + 2];
+        const unitStart = (bytes[offset + 1] & 0x40) !== 0;
+        const afc = (bytes[offset + 3] >> 4) & 0x3;
+        if (afc === 0 || afc === 2) continue; // no payload
+        let p = afc === 3 ? offset + 5 + bytes[offset + 4] : offset + 4;
+        const packetEnd = offset + TS_PACKET;
+        if (p >= packetEnd) continue;
+
+        if (pid === 0 && pmtPid === -1 && unitStart) {
+            p += 1 + bytes[p]; // pointer field
+            if (bytes[p] !== 0x00) continue;
+            const sectionEnd = Math.min(p + 3 + (((bytes[p + 1] & 0x0f) << 8) | bytes[p + 2]) - 4, packetEnd);
+            for (let q = p + 8; q + 4 <= sectionEnd; q += 4) {
+                if (((bytes[q] << 8) | bytes[q + 1]) !== 0) { // skip the network PID entry
+                    pmtPid = ((bytes[q + 2] & 0x1f) << 8) | bytes[q + 3];
+                    break;
+                }
+            }
+        } else if (pmtPid !== -1 && pid === pmtPid) {
+            if (unitStart) {
+                p += 1 + bytes[p];
+                if (p >= packetEnd || bytes[p] !== 0x02) continue;
+                const sectionLength = ((bytes[p + 1] & 0x0f) << 8) | bytes[p + 2];
+                pmt = { buffer: new Uint8Array(3 + sectionLength), filled: 0 };
+            } else if (!pmt) {
+                continue;
+            }
+            const take = Math.min(packetEnd - p, pmt.buffer.length - pmt.filled);
+            pmt.buffer.set(bytes.subarray(p, p + take), pmt.filled);
+            pmt.filled += take;
+            if (pmt.filled === pmt.buffer.length) {
+                const { audio, hasType87 } = parsePmt(pmt.buffer);
+                return {
+                    audio,
+                    pmtPid,
+                    // hls.js stops reading the stream table at an E-AC-3 (0x87) entry, hiding any
+                    // AAC tracks listed after it; see hideEac3FromPlayer
+                    hasType87,
+                    // hls.js plays the first audio it supports; convert only when there's none
+                    needsConversion: audio.length > 0 && !audio.some((a) => a.playable),
+                    dolby: audio.find((a) => a.codec === 'ac-3' || a.codec === 'ec-3')?.codec || null,
+                };
+            }
+        }
+    }
+    return { audio: [], pmtPid, hasType87: false, needsConversion: false, dolby: null };
+};
+
+/* ---------- Stream-table fix for hls.js ---------- */
+
+const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+        let crc = i << 24;
+        for (let bit = 0; bit < 8; bit++) crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+        table[i] = crc >>> 0;
+    }
+    return table;
+})();
+
+const crc32Mpeg = (bytes, start, end) => {
+    let crc = 0xffffffff;
+    for (let i = start; i < end; i++) crc = ((crc << 8) ^ CRC_TABLE[((crc >>> 24) ^ bytes[i]) & 0xff]) >>> 0;
+    return crc;
+};
+
+/**
+ * hls.js aborts stream-table parsing when it meets an E-AC-3 entry (stream type 0x87), so
+ * AAC tracks listed after it are never played (e.g. Sky: E-AC-3, E-AC-3, AAC, AAC). Relabel
+ * those entries as private data (0x06), which hls.js skips, and fix the table checksum.
+ * Edits the segment in place.
+ * @returns {boolean} false if a table spans several packets (caller should convert instead)
+ */
+export const hideEac3FromPlayer = (bytes, pmtPid) => {
+    for (let offset = 0; offset + TS_PACKET <= bytes.length; offset += TS_PACKET) {
+        if (bytes[offset] !== SYNC_BYTE || (bytes[offset + 1] & 0x40) === 0) continue;
+        if ((((bytes[offset + 1] & 0x1f) << 8) | bytes[offset + 2]) !== pmtPid) continue;
+        const afc = (bytes[offset + 3] >> 4) & 0x3;
+        if (afc === 0 || afc === 2) continue;
+        let p = afc === 3 ? offset + 5 + bytes[offset + 4] : offset + 4;
+        p += 1 + bytes[p]; // pointer field
+        if (bytes[p] !== 0x02) continue;
+        const sectionEnd = p + 3 + (((bytes[p + 1] & 0x0f) << 8) | bytes[p + 2]);
+        if (sectionEnd > offset + TS_PACKET) return false;
+
+        const programInfoLength = ((bytes[p + 10] & 0x0f) << 8) | bytes[p + 11];
+        let changed = false;
+        for (let q = p + 12 + programInfoLength; q + 5 <= sectionEnd - 4;) {
+            if (bytes[q] === 0x87) {
+                bytes[q] = 0x06;
+                changed = true;
+            }
+            q += 5 + (((bytes[q + 3] & 0x0f) << 8) | bytes[q + 4]);
+        }
+        if (changed) {
+            const crc = crc32Mpeg(bytes, p, sectionEnd - 4);
+            bytes[sectionEnd - 4] = crc >>> 24;
+            bytes[sectionEnd - 3] = (crc >>> 16) & 0xff;
+            bytes[sectionEnd - 2] = (crc >>> 8) & 0xff;
+            bytes[sectionEnd - 1] = crc & 0xff;
+        }
+    }
+    return true;
+};
+
+/* ---------- FFmpeg (loaded on first use) ---------- */
+
+let ffmpegPromise = null;
+let queue = Promise.resolve();
+let segmentCounter = 0;
+
+const loadFFmpeg = (onStatus) => {
+    if (!ffmpegPromise) {
+        onStatus?.('loading');
+        const ffmpeg = new FFmpeg();
+        ffmpegPromise = ffmpeg.load({ coreURL, wasmURL }).then(() => ffmpeg).catch((err) => {
+            ffmpegPromise = null; // allow a retry later
+            throw err;
+        });
+    }
+    return ffmpegPromise;
+};
+
+const runConversion = async (ffmpeg, input, output, audioIndex) => {
+    const errors = [];
+    const onLog = ({ message }) => errors.push(message);
+    ffmpeg.on('log', onLog);
+    try {
+        const exitCode = await ffmpeg.exec([
+            '-hide_banner', '-loglevel', 'error',
+            '-probesize', '32M', '-analyzeduration', '20M', // look at the whole segment to identify every stream
+            '-copyts', // keep original timestamps so the player stays in sync
+            '-i', input,
+            '-map', '0:v:0?', '-map', `0:a:${audioIndex}`,
+            '-c:v', 'copy',
+            '-c:a', 'aac', '-b:a', '192k', '-ac', '2',
+            '-muxdelay', '0', '-muxpreload', '0',
+            '-f', 'mpegts', output,
+        ]);
+        if (exitCode !== 0) throw new Error(errors.slice(-3).join(' | ') || `FFmpeg exited with code ${exitCode}`);
+    } finally {
+        ffmpeg.off('log', onLog);
+    }
+};
+
+/**
+ * Convert a segment's audio to AAC stereo. Video and timestamps are copied as-is.
+ * Tries each audio track in turn (some, like empty audio-description tracks, can't be decoded).
+ * Calls are queued: FFmpeg processes one segment at a time.
+ * @param {Uint8Array} bytes MPEG-TS segment
+ * @param {number} audioCount number of audio tracks found in the segment
+ * @returns {Promise<{ data: Uint8Array, ms: number }>}
+ */
+export const convertDolbySegment = (bytes, onStatus, audioCount = 1) => {
+    const run = async () => {
+        const ffmpeg = await loadFFmpeg(onStatus);
+        const started = performance.now();
+        const id = ++segmentCounter;
+        const input = `in${id}.ts`;
+        const output = `out${id}.ts`;
+        // FFmpeg takes ownership of (transfers) the buffer it's given, so pass a copy:
+        // the original must stay intact in case we need to fall back to it
+        await ffmpeg.writeFile(input, bytes.slice());
+        try {
+            let lastError;
+            for (let index = 0; index < Math.max(1, audioCount); index++) {
+                try {
+                    await runConversion(ffmpeg, input, output, index);
+                    const data = await ffmpeg.readFile(output);
+                    const ms = Math.round(performance.now() - started);
+                    console.debug(`Audio converted: ${(bytes.length / 1048576).toFixed(1)} MB segment in ${ms} ms (track ${index + 1})`);
+                    onStatus?.('ready');
+                    return { data, ms };
+                } catch (err) {
+                    lastError = err;
+                }
+            }
+            throw lastError;
+        } finally {
+            ffmpeg.deleteFile(input).catch(() => {});
+            ffmpeg.deleteFile(output).catch(() => {});
+        }
+    };
+    const job = queue.then(run, run);
+    queue = job.catch(() => {});
+    return job;
+};

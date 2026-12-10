@@ -2,13 +2,95 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Theme tokens (RGB channels so Tailwind opacity modifiers work, e.g. bg-tv-accent/20).
+ * <html data-theme="dark|light|oled" data-accent="blue|violet|...">
+ */
+
+/* Accent palettes: 400 for text on dark, 600 for fills, 700 for text on light */
+:root,
+[data-accent="blue"] { --a400: 96 165 250; --a600: 37 99 235; --a700: 29 78 216; }
+[data-accent="violet"] { --a400: 167 139 250; --a600: 124 58 237; --a700: 109 40 217; }
+[data-accent="emerald"] { --a400: 52 211 153; --a600: 5 150 105; --a700: 4 120 87; }
+[data-accent="orange"] { --a400: 251 146 60; --a600: 234 88 12; --a700: 194 65 12; }
+[data-accent="rose"] { --a400: 251 113 133; --a600: 225 29 72; --a700: 190 18 60; }
+[data-accent="cyan"] { --a400: 34 211 238; --a600: 8 145 178; --a700: 14 116 144; }
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: 15 23 42;
+  --c-surface: 30 41 59;
+  --c-field: 15 23 42;
+  --c-hover: 45 58 79;
+  --c-border: 51 65 85;
+  --c-text: 241 245 249;
+  --c-muted: 148 163 184;
+  --c-subtle: 100 116 139;
+  --c-accent: var(--a600);
+  --c-accent-fg: var(--a400);
+  --c-on-accent: 255 255 255;
+  --c-danger: 248 113 113;
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --c-bg: 0 0 0;
+  --c-surface: 12 12 12;
+  --c-field: 0 0 0;
+  --c-hover: 32 32 32;
+  --c-border: 40 40 40;
+  --c-text: 245 245 245;
+  --c-muted: 163 163 163;
+  --c-subtle: 115 115 115;
+  --c-accent: var(--a600);
+  --c-accent-fg: var(--a400);
+  --c-on-accent: 255 255 255;
+  --c-danger: 248 113 113;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: 241 245 249;
+  --c-surface: 255 255 255;
+  --c-field: 248 250 252;
+  --c-hover: 226 232 240;
+  --c-border: 203 213 225;
+  --c-text: 15 23 42;
+  --c-muted: 71 85 105;
+  --c-subtle: 100 116 139;
+  --c-accent: var(--a600);
+  --c-accent-fg: var(--a700);
+  --c-on-accent: 255 255 255;
+  --c-danger: 220 38 38;
+}
+
 @layer base {
   body {
-    @apply bg-tv-bg text-white font-sans overflow-hidden select-none;
+    @apply bg-tv-bg text-tv-text font-sans overflow-hidden select-none antialiased;
+  }
+
+  input,
+  textarea {
+    @apply select-text;
+  }
+
+  /* Visible focus for keyboard and TV-remote navigation */
+  :focus-visible {
+    @apply outline-none ring-2 ring-tv-accent ring-offset-2 ring-offset-tv-bg;
   }
 }
 
-/* Custom scrollbar for TV UI */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Scrollbars */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -19,7 +101,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-gray-700/40 rounded-full hover:bg-gray-600/60 border-2 border-transparent bg-clip-padding;
+  @apply bg-tv-subtle/30 rounded-full hover:bg-tv-subtle/50 border-2 border-transparent bg-clip-padding;
 }
 
 /* EPG Grid Styles */
@@ -30,5 +112,5 @@
 
 .custom-scrollbar {
   scrollbar-width: auto;
-  scrollbar-color: rgba(55, 65, 81, 0.5) transparent;
+  scrollbar-color: rgb(var(--c-subtle) / 0.35) transparent;
 }

@@ -5,4 +5,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   base: './',
   plugins: [react()],
+  // FFmpeg WebAssembly starts its own worker and loads its core by URL, which breaks if pre-bundled
+  optimizeDeps: {
+    exclude: ['@ffmpeg/ffmpeg'],
+  },
 })

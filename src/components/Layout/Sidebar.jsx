@@ -1,7 +1,10 @@
 import React, { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
-import { ChevronLeft, Monitor, List, Settings, Star, Search } from 'lucide-react';
+import { ChevronLeft, Monitor, List, Settings, Star, Search, X, LayoutGrid } from 'lucide-react';
+
+const CHANNEL_PREVIEW_LIMIT = 50;
+const isSmallScreen = () => window.innerWidth < 1024;
 
 const Sidebar = () => {
     const {
@@ -16,7 +19,8 @@ const Sidebar = () => {
         toggleFavorite,
         searchQuery,
         setSearchQuery,
-        setForceShowPlaylistManager
+        setForceShowPlaylistManager,
+        forceShowPlaylistManager,
     } = useStore(useShallow((s) => ({
         isSidebarOpen: s.isSidebarOpen,
         toggleSidebar: s.toggleSidebar,
@@ -30,11 +34,28 @@ const Sidebar = () => {
         searchQuery: s.searchQuery,
         setSearchQuery: s.setSearchQuery,
         setForceShowPlaylistManager: s.setForceShowPlaylistManager,
+        forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
 
+    const closeOnSmallScreen = () => {
+        if (isSmallScreen()) toggleSidebar();
+    };
+
     const handleOpenSettings = () => {
+        setSelectedChannel(null);
         setForceShowPlaylistManager(true);
-        if (window.innerWidth < 1024) toggleSidebar();
+        closeOnSmallScreen();
+    };
+
+    const handleSelectGroup = (group) => {
+        setCurrentGroup(group);
+        setSelectedChannel(null);
+        setForceShowPlaylistManager(false);
+    };
+
+    const handleSelectChannel = (channel) => {
+        setSelectedChannel(channel);
+        closeOnSmallScreen();
     };
 
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
@@ -64,117 +85,148 @@ const Sidebar = () => {
         return base;
     }, [channels, currentGroup, favoriteSet, searchQuery]);
 
-    const handleToggleFav = (e, channelName) => {
-        e.stopPropagation();
-        toggleFavorite(channelName);
-    };
-
     const sidebarGroups = ['All', 'Favorites', ...groups.filter(g => g !== 'All')];
+    const countFor = (group) =>
+        group === 'All' ? channels.length : group === 'Favorites' ? favoriteSet.size : groupCounts.get(group) || 0;
 
     return (
         <aside
-            className={`relative h-full bg-tv-surface transition-all duration-300 flex flex-col flex-shrink-0 ${isSidebarOpen ? 'w-80' : 'w-0 overflow-hidden'
-                }`}
+            aria-label="Channel navigation"
+            className={`h-full bg-tv-surface flex flex-col flex-shrink-0 overflow-hidden transition-[width,transform] duration-300
+                fixed inset-y-0 left-0 z-50 lg:static lg:z-auto
+                ${isSidebarOpen ? 'w-80 max-w-[85vw] translate-x-0' : 'w-80 -translate-x-full lg:w-0 lg:translate-x-0 invisible'}`}
         >
-            <div className="flex flex-col h-full border-r border-gray-800">
-                <div className="p-6">
-                    <div className="flex items-center justify-between mb-6">
-                        <h2 className="text-xl font-bold text-tv-accent flex items-center gap-2">
-                            <Monitor className="text-tv-accent" />
+            <div className="flex flex-col h-full w-80 max-w-[85vw] border-r border-tv-border">
+                <div className="p-5 pb-4">
+                    <div className="flex items-center justify-between mb-5">
+                        <h1 className="text-xl font-bold text-tv-accent-fg flex items-center gap-2">
+                            <Monitor aria-hidden="true" />
                             IPTV Pro
-                        </h2>
-                        <button onClick={toggleSidebar} className="text-tv-accent hover:text-blue-400 transition-transform hover:-translate-x-1">
-                            <ChevronLeft size={24} />
+                        </h1>
+                        <button
+                            onClick={toggleSidebar}
+                            aria-label="Hide sidebar"
+                            title="Hide sidebar"
+                            className="p-1.5 rounded-lg text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                        >
+                            <ChevronLeft size={22} />
                         </button>
                     </div>
 
-                    {/* Search Bar */}
+                    {/* Search */}
                     <div className="relative group">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-tv-accent transition-colors" size={18} />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg transition-colors pointer-events-none" size={18} aria-hidden="true" />
                         <input
-                            type="text"
+                            type="search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search channels..."
-                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-3 pl-10 pr-4 text-sm focus:ring-2 focus:ring-tv-accent outline-none transition-all placeholder:text-gray-600"
+                            placeholder="Search channels…"
+                            aria-label="Search channels"
+                            className="w-full bg-tv-field border border-tv-border rounded-lg py-2.5 pl-10 pr-9 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
                         />
+                        {searchQuery && (
+                            <button
+                                onClick={() => setSearchQuery('')}
+                                aria-label="Clear search"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-tv-subtle hover:text-tv-text"
+                            >
+                                <X size={16} />
+                            </button>
+                        )}
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-4 space-y-6 pb-6 custom-scrollbar">
-                    {/* Groups Section */}
-                    <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-3 px-2">Navigation</p>
-                        <nav className="space-y-1">
-                            {sidebarGroups.map((group) => (
-                                <button
-                                    key={group}
-                                    onClick={() => setCurrentGroup(group)}
-                                    className={`w-full text-left px-3 py-2.5 rounded-lg transition-all text-sm flex items-center justify-between group ${currentGroup === group
-                                        ? 'bg-tv-accent text-white font-medium shadow-lg'
-                                        : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'
-                                        }`}
-                                >
-                                    <span className="flex items-center gap-2">
-                                        {group === 'Favorites' ? <Star size={16} className={currentGroup === group ? 'fill-white' : ''} /> : <List size={16} />}
-                                        {group}
-                                    </span>
-                                    {group !== 'Favorites' && group !== 'All' && (
-                                        <span className="text-[10px] bg-gray-900 group-hover:bg-gray-700 px-1.5 py-0.5 rounded text-gray-500 group-hover:text-gray-300">
-                                            {groupCounts.get(group) || 0}
-                                        </span>
-                                    )}
-                                </button>
-                            ))}
-                        </nav>
-                    </div>
-
-                    {/* Channel List Preview */}
-                    <div>
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-3 px-2">
-                            {currentGroup} Channels
-                        </p>
-                        <div className="space-y-1">
-                            {filteredChannels.slice(0, 50).map((channel, idx) => (
-                                <button
-                                    key={`${channel.name}-${idx}`}
-                                    onClick={() => setSelectedChannel(channel)}
-                                    className="w-full border border-transparent flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-400 hover:bg-gray-800 hover:border-gray-700 transition group"
-                                >
-                                    <div className="w-8 h-8 bg-gray-900 rounded flex items-center justify-center flex-shrink-0">
-                                        {channel.logo ? (
-                                            <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-6 h-6 object-contain rounded" />
-                                        ) : (
-                                            <Monitor size={14} />
-                                        )}
-                                    </div>
-                                    <span className="truncate flex-1 text-left">{channel.name}</span>
+                <div className="flex-1 overflow-y-auto px-3 space-y-6 pb-6 custom-scrollbar">
+                    {/* Categories */}
+                    <section>
+                        <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-2 px-3">Categories</h2>
+                        <nav className="space-y-0.5">
+                            {sidebarGroups.map((group) => {
+                                const active = currentGroup === group;
+                                return (
                                     <button
-                                        onClick={(e) => handleToggleFav(e, channel.name)}
-                                        className={`opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:text-yellow-400 ${favoriteSet.has(channel.name) ? 'opacity-100 text-yellow-400' : ''}`}
+                                        key={group}
+                                        onClick={() => handleSelectGroup(group)}
+                                        aria-current={active ? 'true' : undefined}
+                                        className={`w-full text-left px-3 py-2.5 rounded-lg transition text-sm flex items-center justify-between gap-2 group ${active
+                                            ? 'bg-tv-accent text-tv-on-accent font-medium shadow-sm'
+                                            : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'
+                                            }`}
                                     >
-                                        <Star size={14} fill={favoriteSet.has(channel.name) ? "currentColor" : "none"} />
+                                        <span className="flex items-center gap-2.5 min-w-0">
+                                            {group === 'Favorites'
+                                                ? <Star size={16} className={`flex-shrink-0 ${active ? 'fill-current' : ''}`} aria-hidden="true" />
+                                                : group === 'All'
+                                                    ? <LayoutGrid size={16} className="flex-shrink-0" aria-hidden="true" />
+                                                    : <List size={16} className="flex-shrink-0" aria-hidden="true" />}
+                                            <span className="truncate">{group}</span>
+                                        </span>
+                                        <span className={`text-[0.6875rem] tabular-nums px-1.5 py-0.5 rounded flex-shrink-0 ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
+                                            {countFor(group)}
+                                        </span>
                                     </button>
-                                </button>
-                            ))}
-                            {filteredChannels.length === 0 && (
-                                <div className="text-center py-8">
-                                    <p className="text-gray-600 text-xs italic">No channels found</p>
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                                );
+                            })}
+                        </nav>
+                    </section>
+
+                    {/* Channel list preview */}
+                    <section>
+                        <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-2 px-3 truncate">
+                            {searchQuery ? 'Search results' : `${currentGroup} channels`}
+                        </h2>
+                        <ul className="space-y-0.5">
+                            {filteredChannels.slice(0, CHANNEL_PREVIEW_LIMIT).map((channel, idx) => {
+                                const isFav = favoriteSet.has(channel.name);
+                                return (
+                                    <li key={`${channel.id || channel.name}-${idx}`} className="flex items-center rounded-lg hover:bg-tv-hover transition group">
+                                        <button
+                                            onClick={() => handleSelectChannel(channel)}
+                                            className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-tv-muted group-hover:text-tv-text text-left"
+                                        >
+                                            <span className="w-8 h-8 bg-tv-field rounded flex items-center justify-center flex-shrink-0">
+                                                {channel.logo ? (
+                                                    <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-6 h-6 object-contain rounded" />
+                                                ) : (
+                                                    <Monitor size={14} aria-hidden="true" />
+                                                )}
+                                            </span>
+                                            <span className="truncate">{channel.name}</span>
+                                        </button>
+                                        <button
+                                            onClick={() => toggleFavorite(channel.name)}
+                                            aria-label={isFav ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
+                                            aria-pressed={isFav}
+                                            className={`p-2 mr-1 rounded-md transition focus-visible:opacity-100 ${isFav ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100 hover:text-amber-500'}`}
+                                        >
+                                            <Star size={14} fill={isFav ? 'currentColor' : 'none'} />
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        {filteredChannels.length > CHANNEL_PREVIEW_LIMIT && (
+                            <p className="text-xs text-tv-subtle px-3 pt-2">
+                                Showing {CHANNEL_PREVIEW_LIMIT} of {filteredChannels.length.toLocaleString()}. Search or use the guide to see more.
+                            </p>
+                        )}
+                        {filteredChannels.length === 0 && (
+                            <p className="text-center py-8 text-tv-subtle text-xs">
+                                {channels.length === 0 ? 'Add a playlist in Settings to get started.' : 'No channels found'}
+                            </p>
+                        )}
+                    </section>
                 </div>
 
-                <div className="p-4 bg-gray-900/80 border-t border-gray-800 font-medium">
+                <div className="p-4 border-t border-tv-border">
                     <button
                         onClick={handleOpenSettings}
-                        className="flex items-center justify-center gap-2 w-full px-3 py-3 rounded-xl text-sm bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white transition shadow-lg active:scale-[0.98]"
+                        aria-current={forceShowPlaylistManager ? 'page' : undefined}
+                        className="flex items-center justify-center gap-2 w-full px-3 py-3 rounded-xl text-sm font-medium bg-tv-field text-tv-muted hover:bg-tv-hover hover:text-tv-text border border-tv-border transition active:scale-[0.98]"
                     >
-                        <Settings size={18} />
-                        Settings & Playlist
+                        <Settings size={18} aria-hidden="true" />
+                        Settings
                     </button>
-                    <p className="text-[9px] text-gray-600 mt-4 text-center uppercase tracking-tighter">Local Storage Only Mode</p>
                 </div>
             </div>
         </aside>
