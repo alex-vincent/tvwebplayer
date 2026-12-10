@@ -143,7 +143,11 @@ export const fetchStalkerChannels = async (baseUrl, mac, token) => {
     const genresData = await genresRes.json();
     const genres = genresData.js || [];
     const genreMap = {};
-    genres.forEach(g => genreMap[g.id] = g.title);
+    const genreOrder = {};
+    genres.forEach((g, index) => {
+        genreMap[g.id] = g.title;
+        genreOrder[g.id] = index;
+    });
 
     // 2. Get All Channels
     const channelsParams = new URLSearchParams({
@@ -158,8 +162,19 @@ export const fetchStalkerChannels = async (baseUrl, mac, token) => {
     const channelsData = await channelsRes.json();
     const channels = channelsData.js?.data || [];
 
+    // Keep the portal's genre order, then its channel numbering within each genre
+    const LAST = Number.MAX_SAFE_INTEGER;
+    const ordered = channels
+        .map((ch, index) => ({ ch, index }))
+        .sort((a, b) =>
+            (genreOrder[a.ch.tv_genre_id] ?? LAST) - (genreOrder[b.ch.tv_genre_id] ?? LAST) ||
+            (Number(a.ch.number) || LAST) - (Number(b.ch.number) || LAST) ||
+            a.index - b.index
+        )
+        .map(({ ch }) => ch);
+
     // Map to our app's channel format
-    return channels.map(ch => {
+    return ordered.map(ch => {
         let streamUrl = ch.cmd;
 
         // Clean up 'ffmpeg ' or 'ffrt ' prefixes

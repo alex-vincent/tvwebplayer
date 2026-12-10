@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { idbPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
+
+const EPG_KEY = 'iptv-epg';
 
 export const useStore = create(
     persist(
@@ -15,17 +18,19 @@ export const useStore = create(
             forceShowPlaylistManager: false,
             xtreamCredentials: null,
             stalkerCredentials: null,
-            xmltvData: null, // Parsed XMLTV EPG data: { channelId: [programs] }
-            xmltvData: null, // Parsed XMLTV EPG data: { channelId: [programs] }
-            xmltvLastRefresh: null, // Timestamp of last XMLTV refresh
+            xmltvData: null, // Parsed EPG data: { channelKey: [{ title, description, startMs, endMs }] }
+            xmltvLastRefresh: null, // Timestamp of last EPG refresh
             customEpgUrl: '', // Custom EPG URL provided by user
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
             setXtreamCredentials: (creds) => set({ xtreamCredentials: creds }),
-            setXtreamCredentials: (creds) => set({ xtreamCredentials: creds }),
             setStalkerCredentials: (creds) => set({ stalkerCredentials: creds }),
-            setXmltvData: (data, timestamp) => set({ xmltvData: data, xmltvLastRefresh: timestamp }),
+            setXmltvData: (data, timestamp) => {
+                set({ xmltvData: data, xmltvLastRefresh: timestamp });
+                // Stored separately from the main state so it's only written when the EPG changes
+                idbSet(EPG_KEY, { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
+            },
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
 
             setChannels: (channels) => {
@@ -51,12 +56,17 @@ export const useStore = create(
 
             setSearchQuery: (query) => set({ searchQuery: query }),
 
-            clearCache: () => set({
-                channels: [],
-                groups: [],
-                favorites: [],
-                selectedChannel: null
-            }),
+            clearCache: () => {
+                set({
+                    channels: [],
+                    groups: [],
+                    favorites: [],
+                    selectedChannel: null,
+                    xmltvData: null,
+                    xmltvLastRefresh: null
+                });
+                idbDel(EPG_KEY).catch(() => {});
+            },
 
             resetStore: () => set({
                 channels: [],
@@ -66,25 +76,39 @@ export const useStore = create(
                 currentGroup: 'All',
                 searchQuery: '',
                 forceShowPlaylistManager: false,
-                forceShowPlaylistManager: false,
                 isSyncing: false,
                 customEpgUrl: ''
             }),
         }),
         {
             name: 'iptv-player-storage',
+            storage: idbPersistStorage,
             partialize: (state) => ({
                 channels: state.channels,
                 groups: state.groups,
                 favorites: state.favorites,
                 isSidebarOpen: state.isSidebarOpen,
-                isSidebarOpen: state.isSidebarOpen,
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,
                 customEpgUrl: state.customEpgUrl,
-                // Note: xmltvData and xmltvLastRefresh are NOT persisted to localStorage
-                // because XMLTV files can be very large and exceed localStorage quota
+                // EPG data is saved under its own key (see setXmltvData)
             }),
         }
     )
 );
+
+/** Resolves once saved state (channels, settings and EPG) has been loaded from IndexedDB. */
+export const loadSavedState = async () => {
+    await new Promise((resolve) => {
+        if (useStore.persist.hasHydrated()) return resolve();
+        const unsub = useStore.persist.onFinishHydration(() => { unsub(); resolve(); });
+    });
+    try {
+        const epg = await idbGet(EPG_KEY);
+        if (epg?.data) {
+            useStore.setState({ xmltvData: epg.data, xmltvLastRefresh: epg.timestamp });
+        }
+    } catch (err) {
+        console.warn('Failed to load saved EPG:', err);
+    }
+};
