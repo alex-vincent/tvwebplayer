@@ -38,7 +38,7 @@ export const parseM3U = (m3uString) => {
 
 /**
  * Fetch and parse playlist from URL
- * Note: Subject to CORS. Suggest using a proxy if needed.
+ * Note: Fetched directly; the server must allow CORS requests from this site.
  */
 export const fetchPlaylist = async (url) => {
     requireHttps(url, 'The playlist URL');
