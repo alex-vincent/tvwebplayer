@@ -686,8 +686,9 @@ export const planMkvPlayback = (header) => {
  * onStatus(event, detail): 'loading' (FFmpeg download), 'ready', 'error'.
  */
 export class MkvMsePlayer {
-    constructor(video, header, plan, onStatus) {
+    constructor(video, header, plan, options, onStatus) {
         this.video = video;
+        this.renewUrl = options?.renewUrl || null; // for short-lived links (Silo): fetch a fresh one when refused
         this.header = header;
         this.plan = plan;
         this.onStatus = onStatus;
@@ -849,7 +850,11 @@ export class MkvMsePlayer {
         let retries = 0;
         while (!this.destroyed && gen === this.generation) {
             try {
-                const response = await fetch(this.header.url, { headers: { Range: `bytes=${pos}-` }, signal: abort.signal });
+                let response = await fetch(this.header.url, { headers: { Range: `bytes=${pos}-` }, signal: abort.signal });
+                if ([401, 403, 410].includes(response.status) && this.renewUrl) {
+                    this.header.url = await this.renewUrl(); // the link expired
+                    response = await fetch(this.header.url, { headers: { Range: `bytes=${pos}-` }, signal: abort.signal });
+                }
                 if (response.status !== 206) throw new Error(`Server returned ${response.status}`);
                 const body = response.body.getReader();
                 for (;;) {

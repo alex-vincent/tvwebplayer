@@ -157,3 +157,18 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Slim scrollbar without arrow buttons, for narrow panels like the sidebar.
+   Chrome/Edge/Safari use the ::-webkit-scrollbar styling (no arrows); Firefox gets its thin bar. */
+.thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+@supports (-moz-appearance: none) {
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-subtle) / 0.35) transparent;
+  }
+}

@@ -1,53 +1,72 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
 import { useVodStore, continueWatching, progressFraction } from '../../store/useVodStore';
-import { fetchCategories, fetchCategoryItems, fetchAllItems, sortItems, SORTS, formatClock, vodKey } from '../../utils/xtreamVod';
-import SidebarToggle from '../Shared/SidebarToggle';
+import { sortItems, SORTS, formatClock, vodKey } from '../../utils/xtreamVod';
+import { useVodSources, categoryKey, parseCategoryKey, searchAll } from '../../utils/vodSources';
 import PosterGrid, { PosterCard, Poster, posterThumb } from './PosterGrid';
 import { Search, X, Loader2, AlertTriangle, RotateCcw, Film, Tv, Play, ChevronRight, Bookmark, SearchX } from 'lucide-react';
 
 export const MY_LIST = '__mylist';
 const LABELS = { movie: { plural: 'Movies', one: 'movie' }, series: { plural: 'Series', one: 'series' } };
 
-/** Loads a category, the whole catalog (for search) or nothing (home). */
-const useCatalog = (creds, type, categoryId, searching) => {
+/** Loads a category, search results across every source, or nothing (home). */
+const useCatalog = (sources, type, categoryId, query) => {
     const [state, setState] = useState({ items: [], loading: false, error: null });
     const [attempt, setAttempt] = useState(0);
-    const source = searching ? 'all' : categoryId && categoryId !== MY_LIST ? categoryId : null;
+    const what = query ? `search:${query}` : categoryId && categoryId !== MY_LIST ? categoryId : null;
 
     useEffect(() => {
-        if (!creds || !source) {
+        if (!what || !sources.length) {
             setState({ items: [], loading: false, error: null });
-            return;
+            return undefined;
         }
         let cancelled = false;
         setState((s) => ({ items: s.items, loading: true, error: null }));
-        const load = source === 'all' ? fetchAllItems(creds, type) : fetchCategoryItems(creds, type, source);
+        let load;
+        if (query) {
+            load = searchAll(sources, type, query).then(({ items, errors }) => {
+                if (!items.length && errors.length) throw new Error(errors.join('; '));
+                return items;
+            });
+        } else {
+            const { sourceId, categoryId: id } = parseCategoryKey(categoryId);
+            const source = sources.find((s) => s.id === sourceId);
+            load = source ? source.items(type, id) : Promise.reject(new Error('This source has been removed.'));
+        }
         load.then(
             (items) => { if (!cancelled) setState({ items, loading: false, error: null }); },
             (err) => { if (!cancelled) setState({ items: [], loading: false, error: err.message || 'Network error' }); },
         );
         return () => { cancelled = true; };
-    }, [creds, type, source, attempt]);
+    }, [sources, type, what, query, categoryId, attempt]);
 
     return { ...state, retry: () => setAttempt((n) => n + 1) };
 };
 
-export const useVodCategories = (creds, type) => {
-    const [categories, setCategories] = useState([]);
-    const [error, setError] = useState(null);
+/**
+ * Categories from every source, grouped: [{ source, categories: [{ id, name }], error }].
+ * Category ids are namespaced per source (see vodSources.js). `categories` is the flat list.
+ */
+export const useVodCategories = (type) => {
+    const sources = useVodSources();
+    const [groups, setGroups] = useState([]);
     useEffect(() => {
-        if (!creds) return;
         let cancelled = false;
-        setError(null);
-        fetchCategories(creds, type).then(
-            (list) => { if (!cancelled) setCategories(list); },
-            (err) => { if (!cancelled) setError(err.message || 'Network error'); },
-        );
+        setGroups(sources.map((source) => ({ source, categories: [], loading: true, error: null })));
+        sources.forEach((source, i) => {
+            source.categories(type).then(
+                (list) => !cancelled && setGroups((g) => g.map((x, j) => (j === i
+                    ? { ...x, loading: false, categories: list.map((c) => ({ id: categoryKey(source.id, c.id), name: c.name })) }
+                    : x))),
+                (err) => !cancelled && setGroups((g) => g.map((x, j) => (j === i ? { ...x, loading: false, error: err.message || 'Network error' } : x))),
+            );
+        });
         return () => { cancelled = true; };
-    }, [creds, type]);
-    return { categories, error };
+    }, [sources, type]);
+    const categories = groups.flatMap((g) => g.categories);
+    const loading = groups.some((g) => g.loading);
+    const error = !loading && !categories.length ? groups.find((g) => g.error)?.error || null : null;
+    return { groups, categories, loading, error };
 };
 
 /** Search box that updates the store after a short pause. */
@@ -87,7 +106,6 @@ const Header = ({ type, title, subtitle, showSort }) => {
     return (
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-5 sm:pt-7 pb-5">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-                <SidebarToggle className="-ml-2" />
                 <div className="min-w-0">
                     <h1 className="text-xl sm:text-2xl font-bold text-tv-text truncate">{title}</h1>
                     {subtitle && <p className="text-sm text-tv-muted truncate">{subtitle}</p>}
@@ -152,11 +170,11 @@ const ResumeCard = ({ entry, onPlay }) => {
     );
 };
 
-const Home = ({ type, creds, onOpen }) => {
+const Home = ({ type, onOpen }) => {
     const { progress, myList, setCategory, playVod } = useVodStore(useShallow((s) => ({
         progress: s.progress, myList: s.myList, setCategory: s.setCategory, playVod: s.playVod,
     })));
-    const { categories, error } = useVodCategories(creds, type);
+    const { groups, categories, loading, error } = useVodCategories(type);
     const resume = useMemo(() => continueWatching(progress).filter((e) => (type === 'movie' ? e.type === 'movie' : e.type === 'episode')), [progress, type]);
     const saved = myList.filter((x) => x.type === type);
     const Icon = type === 'movie' ? Film : Tv;
@@ -186,62 +204,60 @@ const Home = ({ type, creds, onOpen }) => {
                 </Row>
             )}
 
-            <section className="pb-10">
-                <h2 className="text-base font-semibold text-tv-text mb-3">Categories</h2>
-                {error ? (
-                    <Message>Couldn&apos;t load categories: {error}</Message>
-                ) : categories.length === 0 ? (
-                    <div className="flex items-center gap-2 text-sm text-tv-muted py-6"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading categories…</div>
-                ) : (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3">
-                        {categories.map((c) => (
-                            <button
-                                key={c.id}
-                                onClick={() => setCategory(type, c.id)}
-                                className="group flex items-center gap-3 p-4 rounded-xl bg-tv-surface border border-tv-border hover:border-tv-accent hover:bg-tv-hover text-left transition"
-                            >
-                                <span className="p-2 rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0"><Icon size={18} aria-hidden="true" /></span>
-                                <span className="flex-1 min-w-0 text-sm font-medium text-tv-text truncate" title={c.name}>{c.name}</span>
-                                <ChevronRight size={16} className="text-tv-subtle group-hover:text-tv-text flex-shrink-0" aria-hidden="true" />
-                            </button>
-                        ))}
-                    </div>
-                )}
-            </section>
+            {error ? (
+                <Message>Couldn&apos;t load categories: {error}</Message>
+            ) : !categories.length && loading ? (
+                <div className="flex items-center gap-2 text-sm text-tv-muted py-6"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading categories…</div>
+            ) : groups.filter((g) => g.categories.length || g.error).map((g) => (
+                <section key={g.source.id} className="pb-8">
+                    <h2 className="text-base font-semibold text-tv-text mb-3">
+                        {groups.length > 1 ? g.source.label : 'Categories'}
+                        {groups.length > 1 && g.source.kind !== 'xtream' && <span className="ml-2 text-xs font-medium text-tv-subtle">Media server</span>}
+                    </h2>
+                    {g.error ? (
+                        <p className="text-sm text-tv-danger">Couldn&apos;t load: {g.error}</p>
+                    ) : (
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3">
+                            {g.categories.map((c) => (
+                                <button
+                                    key={c.id}
+                                    onClick={() => setCategory(type, c.id)}
+                                    className="group flex items-center gap-3 p-4 rounded-xl bg-tv-surface border border-tv-border hover:border-tv-accent hover:bg-tv-hover text-left transition"
+                                >
+                                    <span className="p-2 rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0"><Icon size={18} aria-hidden="true" /></span>
+                                    <span className="flex-1 min-w-0 text-sm font-medium text-tv-text truncate" title={c.name}>{c.name}</span>
+                                    <ChevronRight size={16} className="text-tv-subtle group-hover:text-tv-text flex-shrink-0" aria-hidden="true" />
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </section>
+            ))}
         </div>
     );
 };
 
-const normalizeText = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-
 /** Movies or series section: home, a category, My list, or search results. */
 const VodBrowser = ({ type }) => {
-    const creds = useStore((s) => s.xtreamCredentials);
+    const sources = useVodSources();
     const { categoryId, search, sort, openDetail, myList } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type], search: s.search.trim(), sort: s.sort, openDetail: s.openDetail, myList: s.myList,
     })));
-    const { categories } = useVodCategories(creds, type);
+    const { categories } = useVodCategories(type);
     const searching = search.length > 0;
-    const { items, loading, error, retry } = useCatalog(creds, type, categoryId, searching);
+    const { items, loading, error, retry } = useCatalog(sources, type, categoryId, searching ? search : '');
 
     const shown = useMemo(() => {
-        let list = categoryId === MY_LIST && !searching ? myList.filter((x) => x.type === type) : items;
-        if (searching) {
-            const words = normalizeText(search).split(/\s+/).filter(Boolean);
-            list = list.filter((x) => {
-                const name = normalizeText(x.name);
-                return words.every((w) => name.includes(w));
-            });
-        }
+        const list = categoryId === MY_LIST && !searching ? myList.filter((x) => x.type === type) : items;
         return sortItems(list, sort);
-    }, [items, myList, categoryId, searching, search, sort, type]);
+    }, [items, myList, categoryId, searching, sort, type]);
 
-    if (!searching && !categoryId) return <Home type={type} creds={creds} onOpen={openDetail} />;
+    if (!searching && !categoryId) return <Home type={type} onOpen={openDetail} />;
 
     const categoryName = categoryId === MY_LIST ? 'My list' : categories.find((c) => c.id === categoryId)?.name || LABELS[type].plural;
     const title = searching ? `Results for “${search}”` : categoryName;
     const subtitle = loading
-        ? (searching ? `Loading the full ${LABELS[type].one} catalog to search…` : 'Loading…')
+        ? (searching ? `Searching ${LABELS[type].plural.toLowerCase()}…` : 'Loading…')
         : `${shown.length.toLocaleString()} ${shown.length === 1 ? 'title' : 'titles'}`;
 
     const header = (

@@ -1,0 +1,121 @@
+import React from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useStore } from '../../store/useStore';
+import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe } from 'lucide-react';
+
+const SECTIONS = [
+    { id: 'live', label: 'Live TV', icon: Tv },
+    { id: 'movie', label: 'Movies', icon: Film },
+    { id: 'series', label: 'Series', icon: Clapperboard },
+];
+
+const IconButton = ({ label, onClick, active, children }) => (
+    <button
+        onClick={onClick}
+        aria-label={label}
+        title={label}
+        aria-pressed={active}
+        className={`w-9 h-9 flex items-center justify-center rounded-lg transition flex-shrink-0 ${active
+            ? 'bg-tv-hover text-tv-text'
+            : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+    >
+        {children}
+    </button>
+);
+
+/** Which playlist source is in use, for the account chip. */
+const useSource = () => useStore(useShallow((s) => {
+    const host = (url) => { try { return new URL(url).host; } catch { return url || ''; } };
+    if (s.xtreamCredentials?.url) return { kind: 'Xtream Codes', name: host(s.xtreamCredentials.url), icon: Server };
+    if (s.stalkerCredentials?.url) return { kind: 'Stalker portal', name: host(s.stalkerCredentials.url), icon: Monitor };
+    if (s.channels.length) return { kind: 'M3U playlist', name: `${s.channels.length.toLocaleString()} channels`, icon: Globe };
+    return null;
+}));
+
+/**
+ * Always-visible bar across the top: sidebar toggle and name; Live TV / Movies / Series;
+ * the account in use, search and settings.
+ */
+const TopBar = () => {
+    const { isSidebarOpen, toggleSidebar, requestSearchFocus, forceShowPlaylistManager } = useStore(useShallow((s) => ({
+        isSidebarOpen: s.isSidebarOpen,
+        toggleSidebar: s.toggleSidebar,
+        requestSearchFocus: s.requestSearchFocus,
+        forceShowPlaylistManager: s.forceShowPlaylistManager,
+    })));
+    const { section, setSection } = useVodStore(useShallow((s) => ({ section: s.section, setSection: s.setSection })));
+    const vodAvailable = useVodAvailable();
+    const source = useSource();
+
+    const openSettings = () => {
+        useStore.getState().setSelectedChannel(null);
+        useVodStore.getState().stopVod();
+        useStore.getState().setForceShowPlaylistManager(true);
+    };
+
+    return (
+        <header className="h-12 flex-shrink-0 flex items-center gap-2 px-2 sm:px-3 bg-tv-surface border-b border-tv-border z-30">
+            {/* Left: sidebar and name */}
+            <div className="flex items-center gap-1 min-w-0 flex-1">
+                <IconButton label={isSidebarOpen ? 'Hide categories ( [ )' : 'Show categories ( [ )'} onClick={toggleSidebar} active={isSidebarOpen}>
+                    {isSidebarOpen ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}
+                </IconButton>
+                <span className="hidden sm:flex items-center gap-1.5 px-1 text-base font-bold text-tv-accent-fg whitespace-nowrap">
+                    <Monitor size={18} aria-hidden="true" />
+                    Plexify
+                </span>
+            </div>
+
+            {/* Center: sections */}
+            {vodAvailable && (
+                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                    {SECTIONS.map(({ id, label, icon: Icon }) => {
+                        const active = section === id && !forceShowPlaylistManager;
+                        return (
+                            <button
+                                key={id}
+                                role="tab"
+                                aria-selected={active}
+                                aria-label={label}
+                                title={label}
+                                onClick={() => setSection(id)}
+                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition ${active
+                                    ? 'bg-tv-accent text-tv-on-accent shadow-sm'
+                                    : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                <Icon size={15} className="flex-shrink-0" aria-hidden="true" />
+                                <span className="hidden sm:inline">{label}</span>
+                            </button>
+                        );
+                    })}
+                </nav>
+            )}
+
+            {/* Right: account, search, settings */}
+            <div className="flex items-center justify-end gap-1 min-w-0 flex-1">
+                {source && (
+                    <button
+                        onClick={openSettings}
+                        title={`${source.kind}: ${source.name}. Open settings`}
+                        className="hidden lg:flex items-center gap-2 min-w-0 max-w-[14rem] px-2.5 py-1 mr-1 rounded-lg border border-tv-border hover:bg-tv-hover transition text-left"
+                    >
+                        <source.icon size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 leading-tight">
+                            <span className="block text-[0.8125rem] font-medium text-tv-text truncate">{source.name}</span>
+                            <span className="block text-[0.6875rem] text-tv-subtle truncate">{source.kind}</span>
+                        </span>
+                    </button>
+                )}
+                <IconButton label="Search ( / )" onClick={requestSearchFocus}>
+                    <Search size={18} />
+                </IconButton>
+                <IconButton label="Settings" onClick={openSettings} active={forceShowPlaylistManager}>
+                    <Settings size={18} />
+                </IconButton>
+            </div>
+        </header>
+    );
+};
+
+export default TopBar;

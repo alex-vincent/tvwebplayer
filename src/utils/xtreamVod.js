@@ -40,6 +40,7 @@ const firstImage = (v) => (Array.isArray(v) ? v[0] : v) || '';
 
 const normalizeMovie = (m) => ({
     type: 'movie',
+    source: 'xtream',
     id: m.stream_id,
     name: m.name || 'Untitled',
     poster: m.stream_icon || '',
@@ -53,6 +54,7 @@ const normalizeMovie = (m) => ({
 
 const normalizeSeries = (s) => ({
     type: 'series',
+    source: 'xtream',
     id: s.series_id,
     name: s.name || 'Untitled',
     poster: s.cover || '',
