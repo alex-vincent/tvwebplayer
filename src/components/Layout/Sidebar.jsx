@@ -269,7 +269,7 @@ const Sidebar = () => {
                             </button>
                             <h1 className="text-xl font-bold text-tv-accent-fg flex items-center gap-2">
                                 <Monitor size={22} aria-hidden="true" />
-                                IPTV Pro
+                                Plexify
                             </h1>
                         </div>
 

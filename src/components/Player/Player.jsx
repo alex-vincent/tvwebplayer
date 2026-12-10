@@ -346,10 +346,21 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, onShowGuide, onE
     }, []);
 
     const toggleFullscreen = useCallback(() => {
+        if (document.fullscreenElement) {
+            screen.orientation?.unlock?.();
+            document.exitFullscreen();
+            return;
+        }
         // Fullscreen the whole watch page when there is one, so the guide below stays scrollable
         const target = fullscreenTargetRef?.current || containerRef.current;
-        if (!document.fullscreenElement) target?.requestFullscreen?.();
-        else document.exitFullscreen();
+        if (target?.requestFullscreen) {
+            target.requestFullscreen().then(() => {
+                // Phones: turn sideways for a full-screen picture (where the browser allows it)
+                if (window.matchMedia('(pointer: coarse)').matches) screen.orientation?.lock?.('landscape').catch(() => {});
+            }).catch(() => {});
+        } else {
+            videoRef.current?.webkitEnterFullscreen?.(); // iPhone Safari: only the video itself can go fullscreen
+        }
     }, [fullscreenTargetRef]);
 
     const togglePip = useCallback(async () => {
