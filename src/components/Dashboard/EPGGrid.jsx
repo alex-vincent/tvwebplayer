@@ -5,7 +5,6 @@ import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX } from
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
 import { uiScaleFactor } from '../../theme';
-import SidebarToggle from '../Shared/SidebarToggle';
 
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
 const MINUTE = 60 * 1000;
@@ -297,7 +296,6 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                             className="flex-shrink-0 px-4 border-r border-tv-border flex items-center gap-2 sticky left-0 z-40 bg-tv-surface"
                             style={{ width: layout.channelWidth }}
                         >
-                            <SidebarToggle className="lg:hidden -ml-2" />
                             {loadingEpg
                                 ? <Loader2 className="animate-spin text-tv-accent-fg" size={16} aria-hidden="true" />
                                 : <Clock size={16} className="text-tv-accent-fg flex-shrink-0 hidden sm:block" aria-hidden="true" />}

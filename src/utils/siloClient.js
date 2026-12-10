@@ -1,0 +1,292 @@
+/**
+ * Silo Server native API client (/api/v2). See https://siloserver.org/docs/api and the server's
+ * own reference at /api/v2/docs (spec: /api/v2/openapi.json).
+ *
+ *  - Sign-in: POST /auth/login gives an access + refresh token. Requests act as a household
+ *    profile via the X-Profile-Id header; "name#Profile" picks the profile, default "Main".
+ *  - Browse: /user/libraries, /catalog (paged by cursor; q= searches), /catalog/items/{id},
+ *    /catalog/series/{id}/seasons/{n}/episodes.
+ *  - Play: POST /direct-download/links mints a short-lived link to the original file that a
+ *    <video> (or fetch with Range) can use without headers. Links are re-minted when they expire.
+ */
+import { requireHttps } from './urlPolicy';
+
+const DEFAULT_PROFILE = 'Main';
+const PAGE = 200;
+const MAX_ITEMS = 5000;
+
+const deviceId = (() => {
+    const KEY = 'iptv-device-id';
+    try {
+        let id = localStorage.getItem(KEY);
+        if (!id) {
+            id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            localStorage.setItem(KEY, id);
+        }
+        return id;
+    } catch {
+        return 'plexify-web';
+    }
+})();
+
+const clientHeaders = {
+    'X-Silo-Device-Id': deviceId,
+    'X-Silo-Device-Name': 'Plexify (web)',
+    'X-Silo-Device-Platform': 'web',
+    'X-Client-Name': 'Plexify',
+    'X-Client-Version': '1.0.0',
+    'X-Client-Platform': 'web',
+};
+
+/** "https://silo.example.com/" or ".../api/v2/docs" -> "https://silo.example.com" */
+export const normalizeSiloUrl = (url) => {
+    let u = String(url || '').trim();
+    if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+    return u.replace(/\/+$/, '').replace(/\/api\/v2(\/.*)?$/i, '').replace(/\/(web|app)(\/.*)?$/i, '');
+};
+
+const describe = async (response) => {
+    try {
+        const body = await response.json();
+        return body.detail || body.title || body.message || `Server returned ${response.status}`;
+    } catch {
+        return `Server returned ${response.status}`;
+    }
+};
+
+/**
+ * Low-level request. `session` = { url, accessToken, refreshToken, profileId }.
+ * On an expired access token it refreshes once and calls onSession with the new tokens.
+ */
+const call = async (session, path, { method = 'GET', params, body, profile = true, onSession, retried } = {}) => {
+    requireHttps(session.url, 'The Silo server URL');
+    const query = params
+        ? `?${new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)]))}`
+        : '';
+    const headers = { ...clientHeaders };
+    if (session.accessToken) headers.Authorization = `Bearer ${session.accessToken}`;
+    if (profile && session.profileId) headers['X-Profile-Id'] = session.profileId;
+    if (body) headers['Content-Type'] = 'application/json';
+
+    const response = await fetch(`${session.url}/api/v2${path}${query}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    if (response.status === 401 && session.refreshToken && !retried) {
+        const next = await refresh(session);
+        onSession?.(next);
+        return call({ ...session, ...next }, path, { method, params, body, profile, onSession, retried: true });
+    }
+    if (!response.ok) {
+        const message = await describe(response);
+        const err = new Error(message);
+        err.status = response.status;
+        throw err;
+    }
+    if (response.status === 204) return null;
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+};
+
+const refresh = async (session) => {
+    const data = await call({ url: session.url }, '/auth/refresh', { method: 'POST', body: { refresh_token: session.refreshToken }, profile: false, retried: true });
+    return { accessToken: data.access_token, refreshToken: data.refresh_token || session.refreshToken };
+};
+
+/** Signs in and picks the profile: returns { url, name, userName, profileId, profileName, accessToken, refreshToken }. */
+export const signIn = async (enteredUrl, username, password) => {
+    const url = normalizeSiloUrl(enteredUrl);
+    let info;
+    try {
+        info = await call({ url }, '/system/info', { profile: false });
+    } catch (err) {
+        if (/http:\/\//.test(err.message)) throw err;
+        throw new Error(`Couldn't reach a Silo server at that address (${err.message}). Use the address you open Silo at in a browser.`);
+    }
+    if (!info?.api_major) throw new Error('That address didn\'t answer like a Silo server.');
+
+    // "alex#Kids" signs in as alex and uses the Kids profile; plain "alex" uses Main
+    const [account, wantedProfile] = String(username).split('#');
+    const login = await call({ url }, '/auth/login', {
+        method: 'POST',
+        body: { username: account.trim(), password: password || '' },
+        profile: false,
+    }).catch((err) => {
+        if (err.status === 401 || err.status === 400 || err.status === 422) throw new Error('Silo rejected the sign-in. Check the username and password.');
+        throw err;
+    });
+    const session = { url, accessToken: login.access_token, refreshToken: login.refresh_token };
+
+    const profiles = (await call(session, '/profiles', { profile: false }))?.items || [];
+    const want = (wantedProfile || DEFAULT_PROFILE).trim().toLowerCase();
+    const profile = profiles.find((p) => p.name?.toLowerCase() === want)
+        || (!wantedProfile && (profiles.find((p) => p.is_primary) || profiles[0]))
+        || null;
+    if (!profile) throw new Error(`No profile named "${wantedProfile}" on this account.`);
+    if (profile.has_pin) throw new Error(`The "${profile.name}" profile is PIN-protected, which Plexify doesn't support yet. Pick another profile with name#Profile.`);
+
+    return {
+        url,
+        name: 'Silo',
+        userName: login.user?.username || account,
+        profileId: String(profile.id),
+        profileName: profile.name,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+    };
+};
+
+export const signOut = (server) => call(sessionOf(server), '/auth/logout', { method: 'POST', profile: false }).catch(() => {});
+
+const sessionOf = (server) => ({ url: server.url, accessToken: server.accessToken, refreshToken: server.refreshToken, profileId: server.profileId });
+
+/** Builds an API bound to one saved server; onSession(tokens) persists refreshed tokens. */
+export const siloApi = (server, sourceId, onSession) => {
+    let session = sessionOf(server);
+    const keep = (next) => { session = { ...session, ...next }; onSession?.(next); };
+    const get = (path, params) => call(session, path, { params, onSession: keep });
+    const post = (path, body) => call(session, path, { method: 'POST', body, onSession: keep });
+    const abs = (u) => (!u ? '' : /^https?:/i.test(u) ? u : `${session.url}${u.startsWith('/') ? '' : '/'}${u}`);
+    const ext = (c) => {
+        const v = String(c || '').toLowerCase().split(',')[0];
+        return v === 'matroska' || v === 'webm,matroska' ? 'mkv' : v || null;
+    };
+    const rating = (i) => {
+        const r = i.rating_tmdb ?? i.rating_imdb;
+        return r ? Math.round(r * 10) / 10 : null;
+    };
+
+    const card = (i) => ({
+        type: i.type === 'series' ? 'series' : 'movie',
+        source: sourceId,
+        id: i.content_id,
+        name: i.title || 'Untitled',
+        poster: abs(i.poster_url),
+        rating: rating(i),
+        year: i.year || (i.release_date ? Number(String(i.release_date).slice(0, 4)) : null),
+        ext: ext(i.overlay_summary?.container),
+        added: i.added_at ? Date.parse(i.added_at) / 1000 : 0,
+        num: 0,
+    });
+
+    const catalog = async (params) => {
+        const out = [];
+        let cursor;
+        do {
+            const page = await get('/catalog', { ...params, limit: PAGE, cursor, skip_total: 'true', image_size: 'medium' });
+            out.push(...(page?.items || []));
+            cursor = page?.page?.has_more ? page.page.next_cursor : null;
+        } while (cursor && out.length < MAX_ITEMS && !params.q);
+        return out;
+    };
+
+    const people = (detail, job) => (job
+        ? (detail.crew || []).filter((c) => (c.job || '').toLowerCase() === job).map((c) => c.name)
+        : (detail.cast || []).map((c) => c.name)).slice(0, 8).join(', ');
+
+    const youtube = (detail) => {
+        const list = [...(detail.trailers || []), ...(detail.remote_trailers || [])];
+        for (const t of list) {
+            const url = typeof t === 'string' ? t : t?.url || t?.key || '';
+            const m = String(url).match(/(?:v=|youtu\.be\/|^)([\w-]{11})(?:$|[&?])/);
+            if (m) return m[1];
+        }
+        return '';
+    };
+
+    const fileIds = new Map(); // content id -> file id
+
+    return {
+        libraries: async (type) => {
+            const data = await get('/user/libraries');
+            const fits = (t) => {
+                const v = String(t || '').toLowerCase();
+                if (/movie|film/.test(v)) return type === 'movie';
+                if (/show|series|tv/.test(v)) return type === 'series';
+                return !/music|audio|book|podcast|photo|manga|comic/.test(v); // mixed or unknown: offer it
+            };
+            return (data?.items || []).filter((l) => fits(l.type)).map((l) => ({ id: String(l.id), name: l.name }));
+        },
+
+        items: async (type, libraryId) => (await catalog({ library_id: libraryId, type, sort: 'title' })).map(card),
+
+        search: async (type, query) => (await catalog({ q: query, type })).map(card),
+
+        movieInfo: async (id) => {
+            const d = await get(`/catalog/items/${encodeURIComponent(id)}`, { image_size: 'large' });
+            const fileId = d.playback_variants?.[0]?.default_file_id;
+            if (fileId) fileIds.set(id, String(fileId));
+            return {
+                name: d.title,
+                poster: abs(d.poster_url),
+                backdrop: abs(d.backdrop_url || d.backdrop_urls?.[0]),
+                plot: d.overview || '',
+                genre: (d.genres || []).join(', '),
+                cast: people(d),
+                director: people(d, 'director'),
+                rating: rating(d),
+                year: d.year || (d.release_date ? Number(String(d.release_date).slice(0, 4)) : null),
+                durationSecs: d.duration_seconds || (d.runtime ? d.runtime * 60 : null),
+                trailer: youtube(d),
+                ext: ext(d.overlay_summary?.container),
+            };
+        },
+
+        seriesInfo: async (id) => {
+            const [d, seasonsData] = await Promise.all([
+                get(`/catalog/items/${encodeURIComponent(id)}`, { image_size: 'large' }),
+                get(`/catalog/series/${encodeURIComponent(id)}/seasons`),
+            ]);
+            const seasonList = seasonsData?.items || [];
+            const episodesBySeason = await Promise.all(seasonList.map((s) =>
+                get(`/catalog/series/${encodeURIComponent(id)}/seasons/${s.season_number}/episodes`, { image_size: 'medium' })
+                    .then((r) => r?.items || [])
+                    .catch(() => [])));
+            const seasons = seasonList.map((s, i) => ({
+                number: s.season_number,
+                name: s.title || (s.season_number === 0 ? 'Specials' : `Season ${s.season_number}`),
+                poster: abs(s.poster_url),
+                episodes: episodesBySeason[i].map((e) => {
+                    const file = (e.files || []).find((f) => !f.unreadable) || e.files?.[0];
+                    if (file?.file_id) fileIds.set(e.content_id, String(file.file_id));
+                    return {
+                        id: e.content_id,
+                        season: e.season_number,
+                        episode: e.episode_number,
+                        title: e.title || `Episode ${e.episode_number}`,
+                        plot: e.overview || '',
+                        image: abs(e.still_url),
+                        durationSecs: e.runtime ? e.runtime * 60 : null,
+                        ext: ext(file?.container) || 'mkv',
+                    };
+                }).sort((a, b) => a.episode - b.episode),
+            })).filter((s) => s.episodes.length);
+            return {
+                name: d.title,
+                poster: abs(d.poster_url),
+                backdrop: abs(d.backdrop_url || d.backdrop_urls?.[0]),
+                plot: d.overview || '',
+                genre: (d.genres || []).join(', '),
+                cast: people(d),
+                director: people(d, 'director'),
+                rating: rating(d),
+                year: d.year || (d.first_air_date ? Number(String(d.first_air_date).slice(0, 4)) : null),
+                trailer: youtube(d),
+                seasons,
+            };
+        },
+
+        /** A fresh link to the original file (they're short-lived; call again when one expires). */
+        streamUrl: async (contentId) => {
+            let fileId = fileIds.get(contentId);
+            if (!fileId) {
+                const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
+                fileId = versions?.items?.[0]?.file_id && String(versions.items[0].file_id);
+                if (!fileId) throw new Error('This title has no playable file on the server.');
+                fileIds.set(contentId, fileId);
+            }
+            const link = await post('/direct-download/links', { file_id: fileId }).catch((err) => {
+                if (err.status === 403) throw new Error('Your Silo account isn\'t allowed to stream original files (downloads are turned off for it).');
+                throw err;
+            });
+            return abs(link.url);
+        },
+    };
+};

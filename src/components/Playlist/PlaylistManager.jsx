@@ -4,16 +4,18 @@ import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } from '../../utils/xtreamClient';
 import { clearVodCache } from '../../utils/xtreamVod';
+import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
+import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
+import { SERVER_KINDS } from '../../utils/vodSources';
 import { useVodStore } from '../../store/useVodStore';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
-import { flushPersistStorage } from '../../utils/idbStorage';
+import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
-import SidebarToggle from '../Shared/SidebarToggle';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
-    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle
+    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle, ShieldCheck, HardDrive, X as XIcon, LogOut
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -186,6 +188,46 @@ const AppearanceSettings = () => {
     );
 };
 
+/* ---------- Storage ---------- */
+
+/** Whether the browser has agreed to keep this site's data, with a button to ask again. */
+const StorageStatus = () => {
+    const [persistent, setPersistent] = useState(null);
+    const [declined, setDeclined] = useState(false);
+    useEffect(() => { isStoragePersistent().then(setPersistent); }, []);
+    const ask = () => requestPersistentStorage().then((granted) => {
+        setPersistent(granted);
+        setDeclined(!granted);
+    });
+    if (persistent === null) return null;
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-tv-border">
+            <p className="text-sm text-tv-muted flex items-start gap-2 max-w-md">
+                <ShieldCheck size={16} className={`flex-shrink-0 mt-0.5 ${persistent ? 'text-emerald-500' : 'text-tv-subtle'}`} aria-hidden="true" />
+                <span>
+                    {persistent
+                        ? 'Saved permanently: the browser won\'t clear your channels, favorites and history on its own.'
+                        : 'The browser may clear saved data if the device runs low on space.'}
+                    {declined && (
+                        <span className="block text-xs text-tv-subtle mt-1">
+                            The browser said no for now. It usually agrees once Plexify is bookmarked, installed as an app, or used regularly. Try again later.
+                        </span>
+                    )}
+                </span>
+            </p>
+            {!persistent && (
+                <button
+                    onClick={ask}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
+                >
+                    <ShieldCheck size={16} aria-hidden="true" />
+                    Keep my data
+                </button>
+            )}
+        </div>
+    );
+};
+
 /* ---------- Account ---------- */
 
 const STATUS_STYLES = {
@@ -282,6 +324,144 @@ const AccountDetails = ({ credentials }) => {
     );
 };
 
+/* ---------- Media servers ---------- */
+
+const MediaServers = () => {
+    const { servers, addMediaServer, removeMediaServer } = useVodStore(useShallow((s) => ({
+        servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer,
+    })));
+    const [kind, setKind] = useState('jellyfin');
+    const [form, setForm] = useState({ url: '', user: '', pass: '' });
+    const [adding, setAdding] = useState(false);
+    const [error, setError] = useState(null);
+    const [open, setOpen] = useState(false);
+
+    const add = async () => {
+        if (!form.url || !form.user) return;
+        if (httpsOnly && isInsecureUrl(form.url)) {
+            setError(insecureUrlMessage('The server address'));
+            return;
+        }
+        setAdding(true);
+        setError(null);
+        try {
+            const result = kind === 'silo'
+                ? await signInSilo(form.url, form.user, form.pass)
+                : await signInJellyfin(form.url, form.user, form.pass);
+            const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+            addMediaServer({ id, kind, ...result });
+            setForm({ url: '', user: '', pass: '' });
+            setOpen(false);
+        } catch (err) {
+            setError(err.message || 'Sign-in failed');
+        } finally {
+            setAdding(false);
+        }
+    };
+
+    const remove = (server) => {
+        if (!confirm(`Remove ${server.name}? Its movies and series disappear from Plexify (nothing changes on the server).`)) return;
+        (server.kind === 'silo' && server.accessToken ? signOutSilo : signOutJellyfin)(server);
+        removeMediaServer(server.id);
+    };
+
+    const host = (url) => { try { return new URL(url).host; } catch { return url; } };
+
+    return (
+        <div className="space-y-4">
+            {servers.length > 0 && (
+                <ul className="space-y-2">
+                    {servers.map((server) => (
+                        <li key={server.id} className="flex items-center gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
+                            <HardDrive size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-tv-text truncate">{server.name}</p>
+                                <p className="text-xs text-tv-subtle truncate">
+                                    {SERVER_KINDS[server.kind]} · {host(server.url)} · {server.userName}{server.profileName ? ` (${server.profileName})` : ''}
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => remove(server)}
+                                aria-label={`Remove ${server.name}`}
+                                title="Remove"
+                                className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition"
+                            >
+                                <XIcon size={16} />
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            {!open ? (
+                <button
+                    onClick={() => setOpen(true)}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
+                >
+                    <Plus size={16} aria-hidden="true" />
+                    Add a media server
+                </button>
+            ) : (
+                <form onSubmit={(e) => { e.preventDefault(); add(); }} className="space-y-4 p-4 rounded-xl border border-tv-border">
+                    <div role="radiogroup" aria-label="Server type" className="grid grid-cols-2 gap-1 bg-tv-field border border-tv-border p-1 rounded-lg">
+                        {Object.entries(SERVER_KINDS).map(([id, label]) => (
+                            <button
+                                key={id}
+                                type="button"
+                                role="radio"
+                                aria-checked={kind === id}
+                                onClick={() => setKind(id)}
+                                className={`py-2 rounded-md text-sm font-medium transition ${kind === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    <Field
+                        label="Server address"
+                        hint={kind === 'silo'
+                            ? 'The address you open Silo at in a browser, e.g. https://silo.example.com.'
+                            : 'The address you open Jellyfin at, e.g. https://media.example.com or https://192.168.1.20:8920.'}
+                        icon={Server}
+                        type="url"
+                        inputMode="url"
+                        autoComplete="url"
+                        value={form.url}
+                        onChange={(e) => setForm({ ...form, url: e.target.value })}
+                        placeholder={kind === 'silo' ? `${defaultScheme}silo.example.com` : `${defaultScheme}jellyfin.example.com`}
+                        required
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field
+                            label="Username"
+                            hint={kind === 'jellyfin' ? 'Uses the Main profile when your server needs one. For another, add it after #, e.g. alex#Kids.' : undefined}
+                            icon={User}
+                            autoComplete="username"
+                            value={form.user}
+                            onChange={(e) => setForm({ ...form, user: e.target.value })}
+                            placeholder="Username"
+                            required
+                        />
+                        <Field label="Password" icon={Lock} type="password" autoComplete="current-password" value={form.pass} onChange={(e) => setForm({ ...form, pass: e.target.value })} placeholder="Password" />
+                    </div>
+                    {error && <ErrorBox>{error}</ErrorBox>}
+                    <div className="flex gap-2">
+                        <PrimaryButton loading={adding} loadingText="Signing in…" icon={Plus}>Add server</PrimaryButton>
+                        <button
+                            type="button"
+                            onClick={() => { setOpen(false); setError(null); }}
+                            className="px-4 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                    <p className="text-xs text-tv-subtle">Only a sign-in token is saved in this browser, not your password.</p>
+                </form>
+            )}
+        </div>
+    );
+};
+
 /* ---------- Movies & series ---------- */
 
 const Switch = ({ checked, onChange, label, description, disabled }) => {
@@ -306,10 +486,11 @@ const Switch = ({ checked, onChange, label, description, disabled }) => {
     );
 };
 
-const VodSettings = ({ hasXtream }) => {
-    const { vodEnabled, setVodEnabled, progress, clearProgress } = useVodStore(useShallow((s) => ({
-        vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, progress: s.progress, clearProgress: s.clearProgress,
+const VodSettings = ({ hasXtream: hasXtreamLogin }) => {
+    const { vodEnabled, setVodEnabled, progress, clearProgress, serverCount } = useVodStore(useShallow((s) => ({
+        vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
     })));
+    const hasXtream = hasXtreamLogin || serverCount > 0; // any source of movies & series
     const historyCount = Object.keys(progress).length;
 
     return (
@@ -317,8 +498,8 @@ const VodSettings = ({ hasXtream }) => {
             <Switch
                 label="Show Movies and Series"
                 description={hasXtream
-                    ? 'Adds Movies and Series from your Xtream provider next to Live TV. Turn off to use this app for live TV only.'
-                    : 'Needs an Xtream Codes login. M3U and Stalker playlists only include live TV.'}
+                    ? 'Adds Movies and Series from your Xtream provider and media servers next to Live TV. Turn off to use this app for live TV only.'
+                    : 'Needs an Xtream Codes login or a media server (below). M3U and Stalker playlists only include live TV.'}
                 checked={vodEnabled && hasXtream}
                 disabled={!hasXtream}
                 onChange={setVodEnabled}
@@ -351,6 +532,7 @@ const PlaylistManager = () => {
         setForceShowPlaylistManager,
         channels,
         clearCache,
+        signOutPlaylist,
         setXtreamCredentials,
         xtreamCredentials,
         xmltvData,
@@ -365,6 +547,7 @@ const PlaylistManager = () => {
         setForceShowPlaylistManager: s.setForceShowPlaylistManager,
         channels: s.channels,
         clearCache: s.clearCache,
+        signOutPlaylist: s.signOutPlaylist,
         setXtreamCredentials: s.setXtreamCredentials,
         xtreamCredentials: s.xtreamCredentials,
         xmltvData: s.xmltvData,
@@ -384,6 +567,25 @@ const PlaylistManager = () => {
     const [refreshingEpg, setRefreshingEpg] = useState(false);
     const [epgError, setEpgError] = useState(null);
     const hasChannels = channels.length > 0;
+
+    // What's signed in, for the Playlist section's header row
+    const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
+    const connected = !hasChannels ? null
+        : xtreamCredentials?.url ? { kind: 'Xtream Codes', name: hostOf(xtreamCredentials.url), user: xtreamCredentials.user }
+        : stalkerCredentials?.url ? { kind: 'Stalker portal', name: hostOf(stalkerCredentials.url) }
+        : { kind: 'M3U playlist', name: 'Playlist link' };
+
+    const handleSignOut = async () => {
+        if (!confirm('Sign out of this playlist? Its channels and TV guide are removed from this browser. Favorites, settings, watch history and media servers stay.')) return;
+        signOutPlaylist();
+        clearVodCache();
+        setXtream({ url: '', user: '', pass: '' });
+        setStalker({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
+        setUrl('');
+        setError(null);
+        setForceShowPlaylistManager(true); // stay on Settings
+        await flushPersistStorage();
+    };
 
     // Load stored credentials
     useEffect(() => {
@@ -514,7 +716,6 @@ const PlaylistManager = () => {
                 {/* Header */}
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                        <SidebarToggle className="lg:hidden -ml-2" />
                         <div className="p-2.5 bg-tv-accent/15 rounded-xl text-tv-accent-fg">
                             <Settings size={26} aria-hidden="true" />
                         </div>
@@ -538,6 +739,24 @@ const PlaylistManager = () => {
 
                 {/* Playlist source */}
                 <Section icon={ListVideo} title="Playlist" description="Load channels from an M3U link, Xtream Codes or a Stalker portal.">
+                    {connected && (
+                        <div className="flex flex-wrap items-center gap-3 p-3 mb-5 rounded-xl bg-tv-field border border-tv-border">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-tv-text truncate">
+                                    {connected.user ? `${connected.user} @ ` : ''}{connected.name}
+                                </p>
+                                <p className="text-xs text-tv-subtle">{connected.kind} · {channels.length.toLocaleString()} channels</p>
+                            </div>
+                            <button
+                                onClick={handleSignOut}
+                                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-tv-danger text-sm font-medium transition active:scale-95"
+                            >
+                                <LogOut size={15} aria-hidden="true" />
+                                Sign out
+                            </button>
+                        </div>
+                    )}
                     <div role="tablist" aria-label="Playlist type" className="grid grid-cols-3 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
                         {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
                             <button
@@ -689,8 +908,13 @@ const PlaylistManager = () => {
                 {/* Account */}
                 {xtreamCredentials?.url && <AccountDetails credentials={xtreamCredentials} />}
 
+                {/* Media servers */}
+                <Section icon={HardDrive} title="Media servers" description="Add your Jellyfin or Silo Server to browse its movies and series here too.">
+                    <MediaServers />
+                </Section>
+
                 {/* Movies & series */}
-                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider.">
+                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider and media servers.">
                     <VodSettings hasXtream={!!xtreamCredentials} />
                 </Section>
 
@@ -702,6 +926,7 @@ const PlaylistManager = () => {
                 {/* Data */}
                 {hasChannels && (
                     <Section icon={Database} title="Data" description="Everything is stored only in this browser.">
+                        <StorageStatus />
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <p className="text-sm text-tv-muted max-w-md">
                                 Clear saved channels, favorites and guide data. Use this if the channel list looks out of date.

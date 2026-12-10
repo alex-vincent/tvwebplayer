@@ -23,7 +23,15 @@ export const useVodStore = create(
             detail: null, // { type, id, name, poster } of the open movie/series page
             playing: null, // what the VOD player is playing, see playVod
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
-            myList: [], // [{ type, id, name, poster, year, rating }]
+            myList: [], // [{ type, id, source, name, poster, year, rating }]
+            mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, accessToken, refreshToken }
+
+            addMediaServer: (server) => set((s) => ({
+                mediaServers: [...s.mediaServers.filter((x) => !(x.url === server.url && x.userId === server.userId)), server],
+            })),
+            removeMediaServer: (id) => set((s) => ({ mediaServers: s.mediaServers.filter((x) => x.id !== id) })),
+            // Silo refreshes its tokens; keep the new ones without changing anything else
+            updateMediaServer: (id, patch) => set((s) => ({ mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
 
             // Turning it off goes back to Live TV but keeps you on the Settings page
             setVodEnabled: (vodEnabled) => set(vodEnabled
@@ -43,7 +51,7 @@ export const useVodStore = create(
             setSearch: (search) => set({ search, detail: null }),
             setSort: (sort) => set({ sort }),
 
-            openDetail: (item) => set({ detail: { type: item.type, id: item.id, name: item.name, poster: item.poster, ext: item.ext } }),
+            openDetail: (item) => set({ detail: { type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext } }),
             closeDetail: () => set({ detail: null }),
 
             /**
@@ -76,7 +84,7 @@ export const useVodStore = create(
                 return {
                     myList: exists
                         ? s.myList.filter((x) => vodKey(x.type, x.id) !== key)
-                        : [{ type: item.type, id: item.id, name: item.name, poster: item.poster, year: item.year, rating: item.rating }, ...s.myList],
+                        : [{ type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, year: item.year, rating: item.rating, ext: item.ext }, ...s.myList],
                 };
             }),
         }),
@@ -90,6 +98,7 @@ export const useVodStore = create(
                 sort: s.sort,
                 progress: s.progress,
                 myList: s.myList,
+                mediaServers: s.mediaServers,
             }),
         }
     )
@@ -119,9 +128,10 @@ export const continueWatching = (progress) => {
         .map(([key, e]) => ({ ...e, key }));
 };
 
-/** Whether Movies & Series can be shown: enabled in settings and signed in with Xtream. */
+/** Whether Movies & Series can be shown: enabled in settings, with an Xtream login or a media server. */
 export const useVodAvailable = () => {
     const enabled = useVodStore((s) => s.vodEnabled);
+    const hasServers = useVodStore((s) => s.mediaServers.length > 0);
     const hasXtream = useStore((s) => !!s.xtreamCredentials);
-    return enabled && hasXtream;
+    return enabled && (hasXtream || hasServers);
 };

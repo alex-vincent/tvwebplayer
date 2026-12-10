@@ -1,11 +1,13 @@
 import React from 'react'
 import WatchPage from './components/Watch/WatchPage'
 import Sidebar from './components/Layout/Sidebar'
+import TopBar from './components/Layout/TopBar'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import EPGGrid from './components/Dashboard/EPGGrid'
 import VodView from './components/Vod/VodView'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState } from './store/useStore'
+import { requestPersistentStorage } from './utils/idbStorage'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppearance } from './theme'
 import { Loader2 } from 'lucide-react'
@@ -27,17 +29,30 @@ function App() {
         hasChannels: s.channels.length > 0,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
-    const section = useVodStore((s) => s.section);
+    const storedSection = useVodStore((s) => s.section);
+    const hasServers = useVodStore((s) => s.mediaServers.length > 0);
     const vodAvailable = useVodAvailable();
+    // With only a media server (no TV playlist) there's no Live TV to show: open Movies instead
+    const section = !hasChannels && hasServers && storedSection === 'live' ? 'movie' : storedSection;
     const showVod = vodAvailable && section !== 'live';
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
 
+    // Once there's something worth keeping, ask the browser not to clear it automatically
+    React.useEffect(() => {
+        if (ready && hasChannels) requestPersistentStorage();
+    }, [ready, hasChannels]);
+
     // Keyboard shortcut: "[" or Ctrl/Cmd+B toggles the sidebar
     React.useEffect(() => {
         const onKey = (e) => {
             if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+            if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                useStore.getState().requestSearchFocus();
+                return;
+            }
             const bracket = e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey;
             const ctrlB = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b';
             if (!bracket && !ctrlB) return;
@@ -46,6 +61,19 @@ function App() {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
+    // Esc closes the sidebar when it's open over the page (small screens), before the player
+    // treats Esc as "leave this channel". Capture phase, so it runs first.
+    React.useEffect(() => {
+        const onKey = (e) => {
+            if (e.key !== 'Escape' || !isSmallScreen() || !useStore.getState().isSidebarOpen) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            useStore.getState().toggleSidebar();
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
     }, []);
 
     React.useEffect(() => {
@@ -68,19 +96,22 @@ function App() {
     }
 
     return (
-        <div className="flex h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
-            {/* Backdrop for the overlay sidebar on small screens */}
+        <div className="flex flex-col h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
+            <TopBar />
+            <div className="flex flex-1 min-h-0">
+            {/* Backdrop for the overlay sidebar on small screens (below the top bar, so it stays usable) */}
             {isSidebarOpen && (
                 <div
-                    className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+                    className="fixed inset-x-0 bottom-0 top-12 z-40 bg-black/50 lg:hidden"
                     onClick={toggleSidebar}
                     aria-hidden="true"
                 />
             )}
 
             <Sidebar />
-            <main className="flex-1 h-full min-w-0 relative">
-                {(forceShowPlaylistManager || !hasChannels) ? (
+            {/* isolate: nothing inside (e.g. the docked video) can stack above the sidebar overlay */}
+            <main className="flex-1 h-full min-w-0 relative isolate">
+                {(forceShowPlaylistManager || (!hasChannels && !(hasServers && vodAvailable))) ? (
                     <PlaylistManager />
                 ) : showVod ? (
                     <VodView type={section} />
@@ -90,6 +121,7 @@ function App() {
                     <EPGGrid />
                 )}
             </main>
+            </div>
         </div>
     );
 }

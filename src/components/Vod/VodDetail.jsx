@@ -1,26 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
-import { fetchMovieInfo, fetchSeriesInfo, formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
+import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
+import { getSource } from '../../utils/vodSources';
 import { Poster, RatingBadge, posterThumb } from './PosterGrid';
-import SidebarToggle from '../Shared/SidebarToggle';
 import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 /** Loads movie or series details for the open page. */
-const useInfo = (creds, detail) => {
+const useInfo = (detail) => {
     const [state, setState] = useState({ info: null, loading: true, error: null });
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         let cancelled = false;
         setState({ info: null, loading: true, error: null });
-        const load = detail.type === 'movie' ? fetchMovieInfo(creds, detail.id) : fetchSeriesInfo(creds, detail.id);
+        const source = getSource(detail.source);
+        const load = !source
+            ? Promise.reject(new Error('This title\'s source has been removed'))
+            : detail.type === 'movie' ? source.movieInfo(detail.id) : source.seriesInfo(detail.id);
         load.then(
             (info) => { if (!cancelled) setState({ info, loading: false, error: null }); },
             (err) => { if (!cancelled) setState({ info: null, loading: false, error: err.message || 'Network error' }); },
         );
         return () => { cancelled = true; };
-    }, [creds, detail.type, detail.id, attempt]);
+    }, [detail.source, detail.type, detail.id, attempt]);
     return { ...state, retry: () => setAttempt((n) => n + 1) };
 };
 
@@ -55,7 +57,6 @@ const Hero = ({ detail, info, meta, actions }) => {
 
             <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-8">
                 <div className="flex items-center gap-1 mb-6">
-                    <SidebarToggle variant="overlay" />
                     <button onClick={closeDetail} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
                         <ArrowLeft size={20} aria-hidden="true" />
                         <span className="font-medium">Back</span>
@@ -115,8 +116,8 @@ const LoadState = ({ loading, error, retry }) => (
 
 /* ---------- Movie ---------- */
 
-const MovieDetail = ({ detail, creds }) => {
-    const { info, loading, error, retry } = useInfo(creds, detail);
+const MovieDetail = ({ detail }) => {
+    const { info, loading, error, retry } = useInfo(detail);
     const { entry, playVod } = useVodStore(useShallow((s) => ({ entry: s.progress[vodKey('movie', detail.id)], playVod: s.playVod })));
     const fraction = progressFraction(entry);
     const canResume = entry && entry.pos > 30 && fraction < WATCHED_AT;
@@ -125,6 +126,7 @@ const MovieDetail = ({ detail, creds }) => {
         key: vodKey('movie', detail.id),
         type: 'movie',
         id: detail.id,
+        source: detail.source,
         ext: info?.ext || detail.ext,
         title: info?.name || detail.name,
         subtitle: info?.year ? String(info.year) : '',
@@ -134,7 +136,7 @@ const MovieDetail = ({ detail, creds }) => {
         startAt,
     });
 
-    const item = { type: 'movie', id: detail.id, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
+    const item = { type: 'movie', id: detail.id, source: detail.source, ext: info?.ext || detail.ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
@@ -177,19 +179,20 @@ export const episodeItem = (series, ep, startAt = 0) => ({
     poster: series.poster,
     backdrop: ep.image || series.backdrop || '',
     durationSecs: ep.durationSecs,
-    series: { id: series.id, name: series.name, poster: series.poster },
+    source: series.source,
+    series: { id: series.id, name: series.name, poster: series.poster, source: series.source },
     season: ep.season,
     episode: ep.episode,
     startAt,
 });
 
-const SeriesDetail = ({ detail, creds }) => {
-    const { info, loading, error, retry } = useInfo(creds, detail);
+const SeriesDetail = ({ detail }) => {
+    const { info, loading, error, retry } = useInfo(detail);
     const { progress, playVod } = useVodStore(useShallow((s) => ({ progress: s.progress, playVod: s.playVod })));
     const [season, setSeason] = useState(null);
 
     const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
-    const series = { id: detail.id, name: info?.name || detail.name, poster: info?.poster || detail.poster, backdrop: info?.backdrop };
+    const series = { id: detail.id, source: detail.source, name: info?.name || detail.name, poster: info?.poster || detail.poster, backdrop: info?.backdrop };
 
     // Where to pick up: the last episode touched, or the one after it if it was finished
     const upNext = useMemo(() => {
@@ -213,7 +216,7 @@ const SeriesDetail = ({ detail, creds }) => {
     }, [info, upNext, season]);
 
     const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
-    const item = { type: 'series', id: detail.id, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
+    const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
@@ -301,11 +304,8 @@ const SeriesDetail = ({ detail, creds }) => {
     );
 };
 
-const VodDetail = ({ detail }) => {
-    const creds = useStore((s) => s.xtreamCredentials);
-    return detail.type === 'movie'
-        ? <MovieDetail key={detail.id} detail={detail} creds={creds} />
-        : <SeriesDetail key={detail.id} detail={detail} creds={creds} />;
-};
+const VodDetail = ({ detail }) => (detail.type === 'movie'
+    ? <MovieDetail key={`${detail.source}:${detail.id}`} detail={detail} />
+    : <SeriesDetail key={`${detail.source}:${detail.id}`} detail={detail} />);
 
 export default VodDetail;

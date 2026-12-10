@@ -56,6 +56,10 @@ export const useStore = create(
 
             toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
 
+            // Opens the sidebar and asks it to focus its search box (bumped on each request)
+            searchFocusRequest: 0,
+            requestSearchFocus: () => set((state) => ({ isSidebarOpen: true, searchFocusRequest: state.searchFocusRequest + 1 })),
+
             setCurrentGroup: (group) => set({ currentGroup: group, searchQuery: '' }),
 
             setSearchQuery: (query) => set({ searchQuery: query }),
@@ -68,6 +72,23 @@ export const useStore = create(
                     selectedChannel: null,
                     xmltvData: null,
                     xmltvLastRefresh: null
+                });
+                idbDel(EPG_KEY).catch(() => {});
+            },
+
+            // Forget the playlist login, channels and guide. Favorites and appearance stay, so
+            // signing back in to the same playlist brings the favorites back.
+            signOutPlaylist: () => {
+                set({
+                    channels: [],
+                    groups: [],
+                    selectedChannel: null,
+                    currentGroup: 'All',
+                    searchQuery: '',
+                    xtreamCredentials: null,
+                    stalkerCredentials: null,
+                    xmltvData: null,
+                    xmltvLastRefresh: null,
                 });
                 idbDel(EPG_KEY).catch(() => {});
             },

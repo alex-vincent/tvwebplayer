@@ -90,3 +90,27 @@ export const idbPersistStorage = {
         }
     },
 };
+
+/**
+ * Asks the browser to keep this site's storage (channels, favorites, history) instead of
+ * clearing it automatically when space runs low. Chrome/Edge usually grant this silently;
+ * Firefox may ask once. Resolves to true when storage is persistent.
+ */
+export const requestPersistentStorage = async () => {
+    try {
+        if (!navigator.storage?.persist) return false;
+        if (await navigator.storage.persisted()) return true;
+        return await navigator.storage.persist();
+    } catch {
+        return false;
+    }
+};
+
+/** Whether storage is currently persistent (null if the browser can't say). */
+export const isStoragePersistent = async () => {
+    try {
+        return navigator.storage?.persisted ? await navigator.storage.persisted() : null;
+    } catch {
+        return null;
+    }
+};

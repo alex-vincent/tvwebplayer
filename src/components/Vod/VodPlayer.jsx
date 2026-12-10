@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useStore } from '../../store/useStore';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
-import { movieUrl, episodeUrl, fetchSeriesInfo, formatClock } from '../../utils/xtreamVod';
+import { formatClock } from '../../utils/xtreamVod';
+import { getSource } from '../../utils/vodSources';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
@@ -65,9 +65,17 @@ const CopyLinkButton = ({ url }) => {
 
 /** Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support. */
 const VodPlayer = ({ item }) => {
-    const creds = useStore((s) => s.xtreamCredentials);
     const { stopVod, playVod, saveProgress } = useVodStore.getState();
-    const url = item.type === 'movie' ? movieUrl(creds, item.id, item.ext) : episodeUrl(creds, item.id, item.ext);
+    const sourceId = item.source || item.series?.source;
+    const source = useMemo(() => getSource(sourceId), [sourceId]);
+    const [url, setUrl] = useState('');
+    // Some sources (Silo) hand out short-lived links: resolve one now, and again if it expires
+    const resolveUrl = useCallback(
+        () => Promise.resolve(source ? source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id, item.ext) : ''),
+        [source, item.type, item.id, item.ext],
+    );
+    const renewable = !!source?.streamUrlRenewable;
+    const resumeAt = useRef(null); // position to restore after renewing an expired link
 
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -119,17 +127,18 @@ const VodPlayer = ({ item }) => {
         setNext(null);
         if (item.type !== 'episode' || !item.series) return;
         let cancelled = false;
-        fetchSeriesInfo(creds, item.series.id).then((info) => {
+        if (!source) return undefined;
+        source.seriesInfo(item.series.id).then((info) => {
             if (cancelled) return;
             const episodes = info.seasons.flatMap((s) => s.episodes);
             const index = episodes.findIndex((ep) => String(ep.id) === String(item.id));
             const following = index >= 0 ? episodes[index + 1] : null;
             if (following) {
-                setNext(episodeItem({ ...item.series, backdrop: info.backdrop, poster: item.series.poster || info.poster }, following, 0));
+                setNext(episodeItem({ ...item.series, source: source.id, backdrop: info.backdrop, poster: item.series.poster || info.poster }, following, 0));
             }
         }).catch(() => {});
         return () => { cancelled = true; };
-    }, [creds, item]);
+    }, [source, item]);
 
     const playNext = useCallback(() => {
         if (!next) return;
@@ -166,6 +175,16 @@ const VodPlayer = ({ item }) => {
         let engine = null;
         let cancelled = false;
         const begin = async () => {
+            let url;
+            try {
+                url = await resolveUrl();
+                if (!url) throw new Error('This title\'s source has been removed.');
+            } catch (err) {
+                if (!cancelled) { setIsBuffering(false); setError(`The video could not be loaded: ${err.message}`); }
+                return;
+            }
+            if (cancelled) return;
+            setUrl(url);
             if (String(item.ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
@@ -178,7 +197,7 @@ const VodPlayer = ({ item }) => {
                         }));
                         setSubTracks(tracks);
                         setSubtitle(pickSubtitle(tracks, plan.audio.language));
-                        engine = new MkvMsePlayer(video, header, plan, (status, detail) => {
+                        engine = new MkvMsePlayer(video, header, plan, { renewUrl: renewable ? resolveUrl : null }, (status, detail) => {
                             if (cancelled) return;
                             if (status === 'loading') setConverter((c) => c && { ...c, state: 'loading' });
                             else if (status === 'ready') setConverter((c) => c && { ...c, state: 'active' });
@@ -206,7 +225,8 @@ const VodPlayer = ({ item }) => {
 
         let checkedCodecs = false;
         const onLoaded = () => {
-            const start = item.startAt || 0;
+            const start = resumeAt.current ?? (item.startAt || 0);
+            resumeAt.current = null;
             if (start > 0 && start < video.duration - 15) video.currentTime = start;
             video.play().catch(() => { setIsPlaying(false); setIsBuffering(false); });
         };
@@ -237,7 +257,19 @@ const VodPlayer = ({ item }) => {
             save();
             setCountdown((c) => c ?? NEXT_COUNTDOWN);
         };
+        let renewals = 0;
         const onError = () => {
+            // An expired short-lived link: get a new one and carry on from the same spot
+            if (renewable && !engine && renewals < 3 && video.src && !video.src.startsWith('blob:')) {
+                renewals++;
+                resumeAt.current = video.currentTime || resumeAt.current || item.startAt || 0;
+                resolveUrl().then((fresh) => {
+                    if (cancelled || !fresh) return;
+                    setUrl(fresh);
+                    video.src = fresh;
+                }).catch(() => {});
+                return;
+            }
             setIsBuffering(false);
             const code = video.error?.code;
             setError(code === 4
@@ -259,7 +291,7 @@ const VodPlayer = ({ item }) => {
         };
         // item.key covers a new title; reloadKey is "Try again"
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url, item.key, reloadKey]);
+    }, [resolveUrl, item.key, reloadKey]);
 
     // Only offer "Up next" when this episode finished, not when the next one is found mid-play
     useEffect(() => {
