@@ -43,19 +43,31 @@ const WatchPage = ({ channel }) => {
 
     const mini = dockedVideoSize(size.width, size.height, dockShare);
     const maxScroll = Math.max(1, size.height - mini.h);
+    // Phones held upright: stack video, channel info and guide (no letterboxed full-height video)
+    const portrait = size.width > 0 && size.width < 768 && size.height > size.width;
 
     // Size the dock from the scroll position. Written straight to the DOM so scrolling
     // doesn't re-render the player on every frame.
     const applyDock = useCallback(() => {
         const page = pageRef.current;
         if (!page || !size.height) return;
+        if (portrait) {
+            dockRef.current.style.height = '';
+            videoBoxRef.current.style.width = '100%';
+            videoBoxRef.current.style.height = `${Math.round((size.width * 9) / 16)}px`;
+            infoRef.current.style.opacity = '1';
+            infoRef.current.style.pointerEvents = 'auto';
+            setDocked(true);
+            return;
+        }
+        videoBoxRef.current.style.height = '';
         const p = Math.min(1, Math.max(0, page.scrollTop / maxScroll));
         dockRef.current.style.height = `${size.height - p * (size.height - mini.h)}px`;
         videoBoxRef.current.style.width = `${size.width - p * (size.width - mini.w)}px`;
         infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
         infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
         setDocked((was) => (was ? p > 0.4 : p > 0.6));
-    }, [size, mini.w, mini.h, maxScroll]);
+    }, [size, mini.w, mini.h, maxScroll, portrait]);
 
     useLayoutEffect(() => {
         // While resizing, stay pinned to the guide as the page's scroll range changes
@@ -148,38 +160,41 @@ const WatchPage = ({ channel }) => {
     useEffect(() => {
         const onKey = (e) => {
             if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
-            if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+            if (portrait || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'g') return;
             e.preventDefault();
             toggleGuide();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [toggleGuide]);
+    }, [toggleGuide, portrait]);
 
     return (
         <div
             ref={pageRef}
-            onScroll={onScroll}
-            className={`h-full w-full overflow-y-auto overflow-x-hidden ${resizing ? '' : 'snap-y snap-mandatory'} bg-tv-bg no-scrollbar ${resizing ? 'cursor-row-resize select-none' : ''}`}
+            onScroll={portrait ? undefined : onScroll}
+            className={portrait
+                ? 'h-full w-full flex flex-col overflow-hidden bg-tv-bg'
+                : `h-full w-full overflow-y-auto overflow-x-hidden ${resizing ? '' : 'snap-y snap-mandatory'} bg-tv-bg no-scrollbar ${resizing ? 'cursor-row-resize select-none' : ''}`}
         >
-            {/* The dock takes no space in the page; it stays pinned to the top while the page scrolls under it */}
-            <div className="sticky top-0 h-0 z-50">
-                <div ref={dockRef} className="relative flex bg-tv-bg border-b border-tv-border">
+            {/* The dock takes no space in the page; it stays pinned to the top while the page scrolls under it.
+                In portrait it's simply the top of a column: video, then channel info. */}
+            <div className={portrait ? 'relative flex-shrink-0 z-10' : 'sticky top-0 h-0 z-50'}>
+                <div ref={dockRef} className={`relative flex bg-tv-bg border-b border-tv-border ${portrait ? 'flex-col' : ''}`}>
                     <div ref={videoBoxRef} className="relative h-full flex-shrink-0 bg-black">
                         <Player
                             channel={channel}
-                            fullscreenTargetRef={pageRef}
+                            fullscreenTargetRef={portrait ? undefined : pageRef}
                             docked={docked}
-                            onShowGuide={scrollToGuide}
-                            onExpand={scrollToVideo}
+                            onShowGuide={portrait ? undefined : scrollToGuide}
+                            onExpand={portrait ? undefined : scrollToVideo}
                         />
                     </div>
-                    <div ref={infoRef} className="flex-1 min-w-0 h-full" style={{ opacity: 0 }}>
-                        <ChannelInfo channel={channel} onExpand={scrollToVideo} width={size.width - mini.w} />
+                    <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
+                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} width={portrait ? size.width : size.width - mini.w} />
                     </div>
 
                     {/* Drag bar: resizes the docked video (double-click to reset) */}
-                    {docked && (
+                    {docked && !portrait && (
                         <div
                             role="separator"
                             aria-orientation="horizontal"
@@ -204,8 +219,12 @@ const WatchPage = ({ channel }) => {
                 </div>
             </div>
 
-            <div className="h-full snap-start" aria-hidden="true" />
-            <section className="snap-end" style={{ height: size.height ? size.height - mini.h : '100%' }} aria-label="TV guide">
+            <div className={portrait ? 'hidden' : 'h-full snap-start'} aria-hidden="true" />
+            <section
+                className={portrait ? 'flex-1 min-h-0' : 'snap-end'}
+                style={portrait ? undefined : { height: size.height ? size.height - mini.h : '100%' }}
+                aria-label="TV guide"
+            >
                 <EPGGrid activeChannel={channel} onSelect={playChannel} />
             </section>
         </div>

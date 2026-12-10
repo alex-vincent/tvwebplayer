@@ -54,7 +54,7 @@ const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
                 >
                     <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>
-                {!narrow && (
+                {!narrow && onExpand && (
                     <button
                         onClick={onExpand}
                         title="Back to full video (G)"
