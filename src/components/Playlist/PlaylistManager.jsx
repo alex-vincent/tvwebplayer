@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
-import { fetchXtreamChannels, loginXtream, fetchXtreamXMLTV, fetchXMLTVFromUrl } from '../../utils/xtreamClient';
+import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
-import { parseXMLTV } from '../../utils/xmltvParser';
+import { loadEPG } from '../../utils/xmltvParser';
+import { flushPersistStorage } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { Plus, Database, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor } from 'lucide-react';
 
@@ -50,9 +51,10 @@ const PlaylistManager = () => {
         }
     }, [xtreamCredentials, stalkerCredentials]);
 
-    const handleClearCache = () => {
+    const handleClearCache = async () => {
         if (confirm('Are you sure you want to clear the local playlist cache? This will reload data from the server.')) {
             clearCache();
+            await flushPersistStorage(); // Make sure the cleared state is saved before reloading
             window.location.reload(); // Force reload to trigger fresh sync
         }
     };
@@ -150,19 +152,9 @@ const PlaylistManager = () => {
         setEpgError(null);
 
         try {
-            let xmlString;
-            if (customEpgUrl) {
-                console.log("Fetching custom EPG from:", customEpgUrl);
-                xmlString = await fetchXMLTVFromUrl(customEpgUrl);
-            } else {
-                xmlString = await fetchXtreamXMLTV(
-                    xtreamCredentials.url,
-                    xtreamCredentials.user,
-                    xtreamCredentials.pass
-                );
-            }
-
-            const parsedData = parseXMLTV(xmlString);
+            const epgUrl = customEpgUrl ||
+                xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass);
+            const parsedData = await loadEPG(epgUrl, channels);
             setXmltvData(parsedData, Date.now());
             setEpgError(null);
         } catch (err) {

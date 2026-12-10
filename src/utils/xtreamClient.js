@@ -29,8 +29,10 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
         const catResponse = await fetch(catUrl);
         const categories = await catResponse.json();
         const categoryMap = {};
-        categories.forEach(cat => {
+        const categoryOrder = {};
+        categories.forEach((cat, index) => {
             categoryMap[cat.category_id] = cat.category_name;
+            categoryOrder[cat.category_id] = index;
         });
 
         // 2. Fetch streams
@@ -38,7 +40,18 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
         const response = await fetch(url);
         const data = await response.json();
 
-        return data.map(stream => ({
+        // Keep the provider's category order, then its channel numbering within each category
+        const LAST = Number.MAX_SAFE_INTEGER;
+        const ordered = data
+            .map((stream, index) => ({ stream, index }))
+            .sort((a, b) =>
+                (categoryOrder[a.stream.category_id] ?? LAST) - (categoryOrder[b.stream.category_id] ?? LAST) ||
+                (Number(a.stream.num) || LAST) - (Number(b.stream.num) || LAST) ||
+                a.index - b.index
+            )
+            .map(({ stream }) => stream);
+
+        return ordered.map(stream => ({
             id: stream.stream_id,
             name: stream.name,
             logo: stream.stream_icon,
@@ -78,85 +91,7 @@ export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
 };
 
 /**
- * Fetch XMLTV file from Xtream Codes API
- * @param {string} baseUrl - Base URL of the Xtream server
- * @param {string} username - Username
- * @param {string} password - Password
- * @returns {Promise<string>} - XMLTV XML content as string
+ * URL of the Xtream server's full XMLTV guide.
  */
-/**
- * Fetch XMLTV file from any URL
- * @param {string} url - URL of the XMLTV file
- * @returns {Promise<string>} - XMLTV XML content as string
- */
-export const fetchXMLTVFromUrl = async (url) => {
-    requireHttps(url, 'The EPG URL');
-
-    try {
-        // Direct fetch with timeout (large XMLTV files can take a while)
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 120000); // 2 minute timeout
-
-        let response;
-        try {
-            response = await fetch(url, {
-                signal: controller.signal,
-                headers: {
-                    'Accept': 'application/xml, text/xml, */*'
-                }
-            });
-        } catch (fetchError) {
-            if (fetchError.name === 'AbortError') throw fetchError;
-            throw new Error(`Failed to fetch XMLTV: ${fetchError.message || 'Network error'}. The EPG server may not allow requests from this site (CORS).`);
-        } finally {
-            clearTimeout(timeoutId);
-        }
-
-        if (!response.ok) {
-            const errorText = await response.text().catch(() => '');
-            throw new Error(`HTTP error! status: ${response.status}${errorText ? ` - ${errorText.substring(0, 100)}` : ''}`);
-        }
-
-        // Check if response is actually XML
-        const contentType = response.headers.get('content-type') || '';
-        const xmlText = await response.text();
-
-        // Log size for debugging
-        const sizeMB = (xmlText.length / (1024 * 1024)).toFixed(2);
-        console.log(`XMLTV file downloaded: ${sizeMB} MB`);
-
-        // Validate it's XML
-        if (!xmlText.trim().startsWith('<?xml') && !xmlText.trim().startsWith('<tv')) {
-            // Might be an error message
-            if (xmlText.includes('error') || xmlText.includes('Error') || xmlText.includes('401') || xmlText.includes('403')) {
-                throw new Error(`Server returned error: ${xmlText.substring(0, 200)}`);
-            }
-            throw new Error('Response does not appear to be valid XMLTV format');
-        }
-
-        // Check if file is too large (warn but don't fail)
-        if (xmlText.length > 50 * 1024 * 1024) { // 50MB
-            console.warn('XMLTV file is very large, parsing may take a while...');
-        }
-
-        return xmlText;
-    } catch (error) {
-        console.error("XMLTV Fetch Error:", error);
-        if (error.name === 'AbortError') {
-            throw new Error('Request timed out. The XMLTV file may be too large. Please try again.');
-        }
-        throw error;
-    }
-};
-
-/**
- * Fetch XMLTV file from Xtream Codes API
- * @param {string} baseUrl - Base URL of the Xtream server
- * @param {string} username - Username
- * @param {string} password - Password
- * @returns {Promise<string>} - XMLTV XML content as string
- */
-export const fetchXtreamXMLTV = async (baseUrl, username, password) => {
-    const url = `${baseUrl}/xmltv.php?username=${username}&password=${password}`;
-    return fetchXMLTVFromUrl(url);
-};
+export const xtreamXmltvUrl = (baseUrl, username, password) =>
+    `${baseUrl}/xmltv.php?username=${username}&password=${password}`;

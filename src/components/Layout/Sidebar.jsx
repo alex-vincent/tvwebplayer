@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { ChevronLeft, Monitor, List, Settings, Star, Search } from 'lucide-react';
 
@@ -16,17 +17,39 @@ const Sidebar = () => {
         searchQuery,
         setSearchQuery,
         setForceShowPlaylistManager
-    } = useStore();
+    } = useStore(useShallow((s) => ({
+        isSidebarOpen: s.isSidebarOpen,
+        toggleSidebar: s.toggleSidebar,
+        groups: s.groups,
+        currentGroup: s.currentGroup,
+        setCurrentGroup: s.setCurrentGroup,
+        channels: s.channels,
+        setSelectedChannel: s.setSelectedChannel,
+        favorites: s.favorites,
+        toggleFavorite: s.toggleFavorite,
+        searchQuery: s.searchQuery,
+        setSearchQuery: s.setSearchQuery,
+        setForceShowPlaylistManager: s.setForceShowPlaylistManager,
+    })));
 
     const handleOpenSettings = () => {
         setForceShowPlaylistManager(true);
         if (window.innerWidth < 1024) toggleSidebar();
     };
 
+    const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+
+    // Channel count per group, computed in one pass
+    const groupCounts = useMemo(() => {
+        const counts = new Map();
+        for (const c of channels) counts.set(c.group, (counts.get(c.group) || 0) + 1);
+        return counts;
+    }, [channels]);
+
     const filteredChannels = useMemo(() => {
         let base = channels;
         if (currentGroup === 'Favorites') {
-            base = channels.filter(c => favorites.includes(c.name));
+            base = channels.filter(c => favoriteSet.has(c.name));
         } else if (currentGroup !== 'All') {
             base = channels.filter(c => c.group === currentGroup);
         }
@@ -39,7 +62,7 @@ const Sidebar = () => {
             );
         }
         return base;
-    }, [channels, currentGroup, favorites, searchQuery]);
+    }, [channels, currentGroup, favoriteSet, searchQuery]);
 
     const handleToggleFav = (e, channelName) => {
         e.stopPropagation();
@@ -98,7 +121,7 @@ const Sidebar = () => {
                                     </span>
                                     {group !== 'Favorites' && group !== 'All' && (
                                         <span className="text-[10px] bg-gray-900 group-hover:bg-gray-700 px-1.5 py-0.5 rounded text-gray-500 group-hover:text-gray-300">
-                                            {channels.filter(c => c.group === group).length}
+                                            {groupCounts.get(group) || 0}
                                         </span>
                                     )}
                                 </button>
@@ -120,7 +143,7 @@ const Sidebar = () => {
                                 >
                                     <div className="w-8 h-8 bg-gray-900 rounded flex items-center justify-center flex-shrink-0">
                                         {channel.logo ? (
-                                            <img src={channel.logo} alt="" className="w-6 h-6 object-contain rounded" />
+                                            <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-6 h-6 object-contain rounded" />
                                         ) : (
                                             <Monitor size={14} />
                                         )}
@@ -128,9 +151,9 @@ const Sidebar = () => {
                                     <span className="truncate flex-1 text-left">{channel.name}</span>
                                     <button
                                         onClick={(e) => handleToggleFav(e, channel.name)}
-                                        className={`opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:text-yellow-400 ${favorites.includes(channel.name) ? 'opacity-100 text-yellow-400' : ''}`}
+                                        className={`opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:text-yellow-400 ${favoriteSet.has(channel.name) ? 'opacity-100 text-yellow-400' : ''}`}
                                     >
-                                        <Star size={14} fill={favorites.includes(channel.name) ? "currentColor" : "none"} />
+                                        <Star size={14} fill={favoriteSet.has(channel.name) ? "currentColor" : "none"} />
                                     </button>
                                 </button>
                             ))}

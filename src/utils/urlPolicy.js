@@ -13,7 +13,10 @@ export const httpsOnly = !isElectron;
 
 export const defaultScheme = httpsOnly ? 'https://' : 'http://';
 
-export const isInsecureUrl = (url) => /^\s*http:\/\//i.test(String(url || ''));
+// http://localhost is treated as secure by browsers, so it's allowed (handy for local testing)
+export const isInsecureUrl = (url) =>
+    /^\s*http:\/\//i.test(String(url || '')) &&
+    !/^\s*http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(url || ''));
 
 export const insecureUrlMessage = (what = 'This URL') =>
     `${what} uses http://. The web version only supports https:// sources. Use the desktop app for http:// providers.`;
