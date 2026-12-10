@@ -5,6 +5,7 @@ import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPol
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer } from '../../utils/dolbyTranscoder';
 import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
+import SidebarToggle from '../Shared/SidebarToggle';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info
@@ -457,7 +458,8 @@ const Player = ({ channel }) => {
             >
                 {/* Top bar: equal side columns keep the channel name truly centered */}
                 <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
-                    <div className="flex justify-start min-w-0">
+                    <div className="flex justify-start items-center gap-1 min-w-0">
+                        <SidebarToggle variant="overlay" />
                         <button
                             onClick={(e) => { e.stopPropagation(); leave(); }}
                             className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition"
