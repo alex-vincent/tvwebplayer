@@ -5,7 +5,6 @@ import PlaylistManager from './components/Playlist/PlaylistManager'
 import EPGGrid from './components/Dashboard/EPGGrid'
 import { useStore, loadSavedState } from './store/useStore'
 import { useShallow } from 'zustand/react/shallow'
-import DraggableToggle from './components/Shared/DraggableToggle'
 import { useAppearance } from './theme'
 import { Loader2 } from 'lucide-react'
 
@@ -30,6 +29,20 @@ function App() {
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
 
+    // Keyboard shortcut: "[" or Ctrl/Cmd+B toggles the sidebar
+    React.useEffect(() => {
+        const onKey = (e) => {
+            if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+            const bracket = e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey;
+            const ctrlB = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b';
+            if (!bracket && !ctrlB) return;
+            e.preventDefault();
+            useStore.getState().toggleSidebar();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
+
     React.useEffect(() => {
         loadSavedState().finally(() => {
             // On phones and small tablets the sidebar overlays the content, so start closed
@@ -51,8 +64,6 @@ function App() {
 
     return (
         <div className="flex h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
-            {!isSidebarOpen && <DraggableToggle onToggle={toggleSidebar} />}
-
             {/* Backdrop for the overlay sidebar on small screens */}
             {isSidebarOpen && (
                 <div

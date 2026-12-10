@@ -8,6 +8,7 @@ import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
+import SidebarToggle from '../Shared/SidebarToggle';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings
@@ -353,6 +354,7 @@ const PlaylistManager = () => {
                 {/* Header */}
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
+                        <SidebarToggle className="lg:hidden -ml-2" />
                         <div className="p-2.5 bg-tv-accent/15 rounded-xl text-tv-accent-fg">
                             <Settings size={26} aria-hidden="true" />
                         </div>
