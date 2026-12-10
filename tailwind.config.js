@@ -1,4 +1,9 @@
 /** @type {import('tailwindcss').Config} */
+
+// Theme colors come from CSS variables (see src/index.css) so the app can switch
+// between dark, light and OLED themes and different accent colors at runtime.
+const token = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 export default {
     content: [
         "./index.html",
@@ -7,9 +12,18 @@ export default {
     theme: {
         extend: {
             colors: {
-                'tv-accent': '#3b82f6', // Premium Blue
-                'tv-bg': '#0f172a',     // Deep Slate/Navy
-                'tv-surface': '#1e293b', // Lighter Slate
+                'tv-bg': token('bg'),            // App background
+                'tv-surface': token('surface'),  // Panels, cards, sidebar
+                'tv-field': token('field'),      // Inputs and inset areas
+                'tv-hover': token('hover'),      // Hover/selected backgrounds
+                'tv-border': token('border'),    // Borders and dividers
+                'tv-text': token('text'),        // Primary text
+                'tv-muted': token('muted'),      // Secondary text
+                'tv-subtle': token('subtle'),    // Tertiary text, placeholders
+                'tv-accent': token('accent'),    // Accent fills (buttons, selection)
+                'tv-accent-fg': token('accent-fg'), // Accent-colored text on the background
+                'tv-on-accent': token('on-accent'), // Text on accent fills
+                'tv-danger': token('danger'),    // Error text
             },
         },
     },

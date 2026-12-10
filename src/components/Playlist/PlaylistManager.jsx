@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl } from '../../utils/xtreamClient';
@@ -6,13 +7,188 @@ import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
-import { Plus, Database, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor } from 'lucide-react';
+import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
+import {
+    Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
+    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings
+} from 'lucide-react';
+
+/* ---------- Small building blocks ---------- */
+
+const Section = ({ icon: Icon, title, description, children }) => (
+    <section className="bg-tv-surface border border-tv-border rounded-2xl p-5 sm:p-6 shadow-sm">
+        <div className="flex items-start gap-3 mb-5">
+            <div className="p-2 rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0">
+                <Icon size={20} aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-tv-text">{title}</h2>
+                {description && <p className="text-sm text-tv-muted mt-0.5">{description}</p>}
+            </div>
+        </div>
+        {children}
+    </section>
+);
+
+const Field = ({ label, hint, icon: Icon, mono, ...inputProps }) => {
+    const id = useId();
+    return (
+        <div className="space-y-1.5">
+            <label htmlFor={id} className="text-sm font-medium text-tv-muted">{label}</label>
+            <div className="relative">
+                {Icon && <Icon className="absolute left-3.5 top-1/2 -translate-y-1/2 text-tv-subtle pointer-events-none" size={18} aria-hidden="true" />}
+                <input
+                    id={id}
+                    className={`w-full bg-tv-field border border-tv-border rounded-lg py-3 ${Icon ? 'pl-11' : 'pl-4'} pr-4 text-tv-text placeholder:text-tv-subtle focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition ${mono ? 'font-mono' : ''}`}
+                    {...inputProps}
+                />
+            </div>
+            {hint && <p className="text-xs text-tv-subtle">{hint}</p>}
+        </div>
+    );
+};
+
+const ErrorBox = ({ children }) => (
+    <div role="alert" className="flex gap-2 p-3.5 bg-red-500/10 border border-red-500/40 rounded-lg text-tv-danger text-sm">
+        <AlertTriangle size={18} className="flex-shrink-0 mt-px" aria-hidden="true" />
+        <span>{children}</span>
+    </div>
+);
+
+const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, children, ...props }) => (
+    <button
+        type="submit"
+        disabled={loading}
+        className="w-full bg-tv-accent hover:brightness-110 disabled:opacity-60 disabled:cursor-wait text-tv-on-accent font-semibold py-3.5 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.99]"
+        {...props}
+    >
+        {loading ? <Loader2 className="animate-spin" size={20} aria-hidden="true" /> : <Icon size={20} aria-hidden="true" />}
+        {loading ? loadingText : children}
+    </button>
+);
+
+const SOURCE_TABS = [
+    { id: 'm3u', label: 'M3U URL', icon: Globe },
+    { id: 'xtream', label: 'Xtream Codes', icon: Server },
+    { id: 'stalker', label: 'Stalker Portal', icon: Monitor },
+];
+
+/* ---------- Appearance ---------- */
+
+const ThemePreview = ({ id }) => {
+    if (id === 'system') {
+        const d = THEME_PREVIEW.dark, l = THEME_PREVIEW.light;
+        return (
+            <div className="relative h-14 rounded-md overflow-hidden border border-tv-border">
+                <div className="absolute inset-0" style={{ background: l.bg }} />
+                <div className="absolute inset-0" style={{ background: d.bg, clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }} />
+                <div className="absolute left-2 top-2 w-6 h-1.5 rounded-full" style={{ background: l.text }} />
+                <div className="absolute right-2 bottom-2 w-6 h-1.5 rounded-full" style={{ background: d.text }} />
+            </div>
+        );
+    }
+    const c = THEME_PREVIEW[id];
+    return (
+        <div className="h-14 rounded-md overflow-hidden border border-tv-border flex" style={{ background: c.bg }}>
+            <div className="w-1/3 h-full p-1.5 space-y-1" style={{ background: c.surface }}>
+                <div className="h-1.5 rounded-full bg-tv-accent" />
+                <div className="h-1 rounded-full" style={{ background: c.muted }} />
+                <div className="h-1 rounded-full" style={{ background: c.muted }} />
+            </div>
+            <div className="flex-1 p-1.5 space-y-1">
+                <div className="h-1.5 w-3/4 rounded-full" style={{ background: c.text }} />
+                <div className="h-1 w-1/2 rounded-full" style={{ background: c.muted }} />
+            </div>
+        </div>
+    );
+};
+
+const AppearanceSettings = () => {
+    const { theme, accent, uiScale, setAppearance } = useStore(useShallow((s) => ({
+        theme: s.theme, accent: s.accent, uiScale: s.uiScale, setAppearance: s.setAppearance,
+    })));
+
+    return (
+        <div className="space-y-6">
+            <div>
+                <h3 id="theme-label" className="text-sm font-medium text-tv-muted mb-2">Theme</h3>
+                <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {THEMES.map((t) => {
+                        const selected = theme === t.id;
+                        return (
+                            <button
+                                key={t.id}
+                                role="radio"
+                                aria-checked={selected}
+                                aria-label={`${t.label} theme: ${t.description}`}
+                                onClick={() => setAppearance({ theme: t.id })}
+                                className={`text-left p-2.5 rounded-xl border-2 transition ${selected ? 'border-tv-accent bg-tv-accent/10' : 'border-tv-border hover:border-tv-subtle'}`}
+                            >
+                                <ThemePreview id={t.id} />
+                                <div className="flex items-center justify-between mt-2">
+                                    <span className="text-sm font-medium text-tv-text">{t.label}</span>
+                                    {selected && <Check size={16} className="text-tv-accent-fg" aria-hidden="true" />}
+                                </div>
+                                <span className="text-xs text-tv-subtle">{t.description}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div>
+                <h3 id="accent-label" className="text-sm font-medium text-tv-muted mb-2">Accent color</h3>
+                <div role="radiogroup" aria-labelledby="accent-label" className="flex flex-wrap gap-3">
+                    {ACCENTS.map((a) => {
+                        const selected = accent === a.id;
+                        return (
+                            <button
+                                key={a.id}
+                                role="radio"
+                                aria-checked={selected}
+                                aria-label={a.label}
+                                title={a.label}
+                                onClick={() => setAppearance({ accent: a.id })}
+                                className={`w-10 h-10 rounded-full flex items-center justify-center transition ring-offset-2 ring-offset-tv-surface ${selected ? 'ring-2 ring-tv-text' : 'hover:scale-110'}`}
+                                style={{ background: a.swatch }}
+                            >
+                                {selected && <Check size={18} className="text-white" aria-hidden="true" />}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div>
+                <h3 id="size-label" className="text-sm font-medium text-tv-muted mb-2">Interface size</h3>
+                <div role="radiogroup" aria-labelledby="size-label" className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-tv-field border border-tv-border p-1 rounded-lg">
+                    {UI_SCALES.map((s) => {
+                        const selected = uiScale === s.id;
+                        return (
+                            <button
+                                key={s.id}
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => setAppearance({ uiScale: s.id })}
+                                className={`py-2 px-3 rounded-md text-sm font-medium transition ${selected ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                {s.label}
+                            </button>
+                        );
+                    })}
+                </div>
+                <p className="text-xs text-tv-subtle mt-1.5">Larger sizes are easier to read from a distance, e.g. on a TV.</p>
+            </div>
+        </div>
+    );
+};
+
+/* ---------- Settings page ---------- */
 
 const PlaylistManager = () => {
     const {
         setChannels,
         setForceShowPlaylistManager,
-        forceShowPlaylistManager,
         channels,
         clearCache,
         setXtreamCredentials,
@@ -24,8 +200,22 @@ const PlaylistManager = () => {
         setCustomEpgUrl,
         setStalkerCredentials,
         stalkerCredentials
-    } = useStore();
-    const [mode, setMode] = useState('m3u'); // 'm3u', 'xtream', or 'stalker'
+    } = useStore(useShallow((s) => ({
+        setChannels: s.setChannels,
+        setForceShowPlaylistManager: s.setForceShowPlaylistManager,
+        channels: s.channels,
+        clearCache: s.clearCache,
+        setXtreamCredentials: s.setXtreamCredentials,
+        xtreamCredentials: s.xtreamCredentials,
+        xmltvData: s.xmltvData,
+        xmltvLastRefresh: s.xmltvLastRefresh,
+        setXmltvData: s.setXmltvData,
+        customEpgUrl: s.customEpgUrl,
+        setCustomEpgUrl: s.setCustomEpgUrl,
+        setStalkerCredentials: s.setStalkerCredentials,
+        stalkerCredentials: s.stalkerCredentials,
+    })));
+    const [mode, setMode] = useState(() => (stalkerCredentials && !xtreamCredentials ? 'stalker' : xtreamCredentials ? 'xtream' : 'm3u'));
     const [url, setUrl] = useState('');
     const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
     const [stalker, setStalker] = useState({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
@@ -33,6 +223,7 @@ const PlaylistManager = () => {
     const [error, setError] = useState(null);
     const [refreshingEpg, setRefreshingEpg] = useState(false);
     const [epgError, setEpgError] = useState(null);
+    const hasChannels = channels.length > 0;
 
     // Load stored credentials
     useEffect(() => {
@@ -51,34 +242,41 @@ const PlaylistManager = () => {
         }
     }, [xtreamCredentials, stalkerCredentials]);
 
+    const switchMode = (next) => {
+        setMode(next);
+        setError(null);
+    };
+
     const handleClearCache = async () => {
-        if (confirm('Are you sure you want to clear the local playlist cache? This will reload data from the server.')) {
+        if (confirm('Clear saved channels, favorites and guide data from this browser? Your playlist login is kept.')) {
             clearCache();
             await flushPersistStorage(); // Make sure the cleared state is saved before reloading
-            window.location.reload(); // Force reload to trigger fresh sync
+            window.location.reload();
         }
     };
 
-    const handleFetchM3U = async (targetUrl = url) => {
-        if (!targetUrl) return;
-        if (httpsOnly && isInsecureUrl(targetUrl)) {
+    const handleFetchM3U = async () => {
+        if (!url) return;
+        if (httpsOnly && isInsecureUrl(url)) {
             setError(insecureUrlMessage('The playlist URL'));
             return;
         }
         setLoading(true);
         setError(null);
         try {
-            const fetched = await fetchPlaylist(targetUrl);
+            const fetched = await fetchPlaylist(url);
+            if (fetched.length === 0) throw new Error('The playlist has no channels.');
             setChannels(fetched);
             setForceShowPlaylistManager(false);
         } catch (err) {
-            setError('Failed to fetch M3U playlist. Check URL and CORS.');
+            setError(`Couldn't load the playlist: ${err.message || 'network error'}. Check the URL, and that the server allows requests from this site (CORS).`);
         } finally {
             setLoading(false);
         }
     };
 
-    const handleFetchXtream = async (credentials = xtream) => {
+    const handleFetchXtream = async () => {
+        const credentials = xtream;
         if (!credentials.url || !credentials.user || !credentials.pass) return;
         if (httpsOnly && isInsecureUrl(credentials.url)) {
             setError(insecureUrlMessage('The Xtream server URL'));
@@ -93,7 +291,7 @@ const PlaylistManager = () => {
             setChannels(fetched);
             setForceShowPlaylistManager(false);
         } catch (err) {
-            setError('Xtream login failed. Check credentials and server URL.');
+            setError(`Xtream sign-in failed: ${err.message || 'network error'}. Check the server URL and your login.`);
         } finally {
             setLoading(false);
         }
@@ -115,302 +313,241 @@ const PlaylistManager = () => {
             setForceShowPlaylistManager(false);
         } catch (err) {
             console.error(err);
-            setError(`Stalker login failed: ${err.message}. Ensure CORS is enabled if running in browser.`);
+            setError(`Stalker connection failed: ${err.message}. The portal must allow requests from this site (CORS).`);
         } finally {
             setLoading(false);
         }
     };
 
-    const onBack = () => {
-        setForceShowPlaylistManager(false);
-    };
-
-    // Format timestamp to EST
-    const formatESTTime = (timestamp) => {
+    const formatLastUpdated = (timestamp) => {
         if (!timestamp) return 'Never';
-        const date = new Date(timestamp);
-        return date.toLocaleString('en-US', {
-            timeZone: 'America/New_York',
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            timeZoneName: 'short'
+        return new Date(timestamp).toLocaleString([], {
+            month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
         });
     };
 
-    // Handle EPG refresh
     const handleRefreshEPG = async () => {
         if (!xtreamCredentials && !customEpgUrl) {
-            setEpgError("No EPG source configured.");
+            setEpgError('No guide source set. Add a custom EPG URL or sign in with Xtream Codes.');
             return;
         }
 
         setRefreshingEpg(true);
         setEpgError(null);
-
         try {
             const epgUrl = customEpgUrl ||
                 xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass);
             const parsedData = await loadEPG(epgUrl, channels);
             setXmltvData(parsedData, Date.now());
-            setEpgError(null);
         } catch (err) {
             console.error('Failed to refresh EPG:', err);
-            const errorMessage = err.message || 'Unknown error occurred';
-            setEpgError(`Failed to refresh EPG: ${errorMessage}`);
+            setEpgError(`Couldn't refresh the guide: ${err.message || 'Unknown error'}`);
         } finally {
             setRefreshingEpg(false);
         }
     };
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen p-8 bg-tv-bg">
-            <div className="w-full max-w-3xl bg-tv-surface rounded-xl p-8 shadow-2xl border border-gray-800">
-                <div className="flex items-center justify-between mb-8">
-                    <div className="flex items-center gap-4">
-                        <div className="p-3 bg-tv-accent/20 rounded-lg">
-                            <Database className="text-tv-accent" size={32} />
+        <div className="h-full overflow-y-auto custom-scrollbar">
+            <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6">
+                {/* Header */}
+                <header className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2.5 bg-tv-accent/15 rounded-xl text-tv-accent-fg">
+                            <Settings size={26} aria-hidden="true" />
                         </div>
                         <div>
-                            <h1 className="text-2xl font-bold">Playlist Manager</h1>
-                            <p className="text-gray-400">Choose your preferred method to load channels.</p>
+                            <h1 className="text-2xl font-bold text-tv-text">Settings</h1>
+                            <p className="text-sm text-tv-muted">
+                                {hasChannels ? `${channels.length.toLocaleString()} channels loaded` : 'Add a playlist to get started'}
+                            </p>
                         </div>
                     </div>
-                    {forceShowPlaylistManager && channels?.length > 0 && (
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={handleClearCache}
-                                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500 transition active:scale-95 text-xs"
-                                title="Clear local cache"
-                            >
-                                <Trash2 size={16} />
-                                Clear Cache
-                            </button>
-                            <button
-                                onClick={onBack}
-                                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 transition active:scale-95"
-                            >
-                                <ArrowLeft size={18} />
-                                Back to Player
-                            </button>
-                        </div>
+                    {hasChannels && (
+                        <button
+                            onClick={() => setForceShowPlaylistManager(false)}
+                            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
+                        >
+                            <ArrowLeft size={18} aria-hidden="true" />
+                            Back to guide
+                        </button>
                     )}
-                </div>
+                </header>
 
-                {/* Tabs */}
-                <div className="flex gap-2 mb-8 bg-gray-900 p-1 rounded-lg">
-                    <button
-                        onClick={() => setMode('m3u')}
-                        className={`flex-1 py-3 px-4 rounded-md transition font-medium flex items-center justify-center gap-2 ${mode === 'm3u' ? 'bg-tv-accent text-white' : 'text-gray-500 hover:text-white'}`}
-                    >
-                        <Globe size={18} />
-                        M3U URL
-                    </button>
-                    <button
-                        onClick={() => setMode('xtream')}
-                        className={`flex-1 py-3 px-4 rounded-md transition font-medium flex items-center justify-center gap-2 ${mode === 'xtream' ? 'bg-tv-accent text-white' : 'text-gray-500 hover:text-white'}`}
-                    >
-                        <Server size={18} />
-                        Xtream Codes
-                    </button>
-                    <button
-                        onClick={() => setMode('stalker')}
-                        className={`flex-1 py-3 px-4 rounded-md transition font-medium flex items-center justify-center gap-2 ${mode === 'stalker' ? 'bg-tv-accent text-white' : 'text-gray-500 hover:text-white'}`}
-                    >
-                        <Monitor size={18} />
-                        Stalker Portal
-                    </button>
-                </div>
+                {/* Playlist source */}
+                <Section icon={ListVideo} title="Playlist" description="Load channels from an M3U link, Xtream Codes or a Stalker portal.">
+                    <div role="tablist" aria-label="Playlist type" className="grid grid-cols-3 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
+                        {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
+                            <button
+                                key={id}
+                                role="tab"
+                                aria-selected={mode === id}
+                                onClick={() => switchMode(id)}
+                                className={`py-2.5 px-2 rounded-md transition text-sm font-medium flex items-center justify-center gap-2 ${mode === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                <Icon size={16} className="hidden sm:block flex-shrink-0" aria-hidden="true" />
+                                <span className="truncate">{label}</span>
+                            </button>
+                        ))}
+                    </div>
 
-                <div className="min-h-[300px]">
-                    {mode === 'm3u' && (
-                        <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-6 animate-in fade-in duration-300">
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium text-gray-400">M3U Playlist URL</label>
-                                <div className="relative">
-                                    <Globe className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                    <input
-                                        type="text"
-                                        value={url}
-                                        onChange={(e) => setUrl(e.target.value)}
-                                        placeholder="https://example.com/playlist.m3u"
-                                        className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none transition"
+                    <div role="tabpanel">
+                        {mode === 'm3u' && (
+                            <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-5">
+                                <Field
+                                    label="M3U playlist URL"
+                                    icon={Globe}
+                                    type="url"
+                                    inputMode="url"
+                                    autoComplete="off"
+                                    value={url}
+                                    onChange={(e) => setUrl(e.target.value)}
+                                    placeholder="https://example.com/playlist.m3u"
+                                    required
+                                />
+                                {error && <ErrorBox>{error}</ErrorBox>}
+                                <PrimaryButton loading={loading} loadingText="Loading playlist…">Load playlist</PrimaryButton>
+                            </form>
+                        )}
+
+                        {mode === 'xtream' && (
+                            <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-5">
+                                <Field
+                                    label="Server URL"
+                                    icon={Server}
+                                    type="url"
+                                    inputMode="url"
+                                    autoComplete="url"
+                                    value={xtream.url}
+                                    onChange={(e) => setXtream({ ...xtream, url: e.target.value })}
+                                    placeholder={`${defaultScheme}your-provider.com:8080`}
+                                    required
+                                />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <Field
+                                        label="Username"
+                                        icon={User}
+                                        autoComplete="username"
+                                        value={xtream.user}
+                                        onChange={(e) => setXtream({ ...xtream, user: e.target.value })}
+                                        placeholder="Username"
+                                        required
+                                    />
+                                    <Field
+                                        label="Password"
+                                        icon={Lock}
+                                        type="password"
+                                        autoComplete="current-password"
+                                        value={xtream.pass}
+                                        onChange={(e) => setXtream({ ...xtream, pass: e.target.value })}
+                                        placeholder="Password"
+                                        required
                                     />
                                 </div>
-                            </div>
+                                {error && <ErrorBox>{error}</ErrorBox>}
+                                <PrimaryButton loading={loading} loadingText="Signing in…">
+                                    {xtreamCredentials ? 'Sign in and reload channels' : 'Sign in'}
+                                </PrimaryButton>
+                            </form>
+                        )}
 
-                            {error && <div className="p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-sm">{error}</div>}
+                        {mode === 'stalker' && (
+                            <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-5">
+                                <Field
+                                    label="Portal URL"
+                                    hint="Usually ends with /c/"
+                                    icon={Globe}
+                                    type="url"
+                                    inputMode="url"
+                                    value={stalker.url}
+                                    onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
+                                    placeholder={`${defaultScheme}portal.example.com/c/`}
+                                    required
+                                />
+                                <Field
+                                    label="MAC address"
+                                    icon={Monitor}
+                                    mono
+                                    value={stalker.mac}
+                                    onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
+                                    placeholder="00:1A:79:00:00:00"
+                                    required
+                                />
+                                {error && <ErrorBox>{error}</ErrorBox>}
+                                <PrimaryButton loading={loading} loadingText="Connecting…">Connect</PrimaryButton>
+                            </form>
+                        )}
+                    </div>
+                </Section>
 
-                            <button type="submit" disabled={loading} className="w-full bg-tv-accent hover:bg-blue-600 disabled:bg-gray-700 text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
-                                {loading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
-                                {loading ? 'Loading...' : 'Load M3U Playlist'}
-                            </button>
-                        </form>
-                    )}
+                {/* TV guide */}
+                {hasChannels && (
+                    <Section icon={CalendarClock} title="TV guide (EPG)" description="Programme information shown in the guide. Refreshes automatically every 8 hours.">
+                        <div className="space-y-4">
+                            <Field
+                                label="Custom guide URL (XMLTV)"
+                                hint={xtreamCredentials
+                                    ? 'Optional. Replaces your Xtream provider\'s guide. Supports .xml and .xml.gz.'
+                                    : 'Needed for M3U and Stalker playlists. Supports .xml and .xml.gz.'}
+                                icon={Globe}
+                                type="url"
+                                inputMode="url"
+                                value={customEpgUrl}
+                                onChange={(e) => setCustomEpgUrl(e.target.value)}
+                                placeholder="https://example.com/epg.xml"
+                            />
 
-                    {mode === 'xtream' && (
-                        <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-6 animate-in fade-in duration-300">
-                            <div className="space-y-4">
-                                <div className="space-y-2">
-                                    <label className="text-sm font-medium text-gray-400">Server URL</label>
-                                    <div className="relative">
-                                        <Server className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                        <input
-                                            type="text"
-                                            value={xtream.url}
-                                            onChange={(e) => setXtream({ ...xtream, url: e.target.value })}
-                                            placeholder={`${defaultScheme}your-provider.com:8080`}
-                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
-                                        />
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-tv-border">
+                                <div className="text-sm text-tv-muted space-y-0.5">
+                                    <div className="flex items-center gap-2">
+                                        <Clock size={16} aria-hidden="true" />
+                                        <span>Last updated: <span className="text-tv-text font-medium">{formatLastUpdated(xmltvLastRefresh)}</span></span>
                                     </div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                        <label className="text-sm font-medium text-gray-400">Username</label>
-                                        <div className="relative">
-                                            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                            <input
-                                                type="text"
-                                                value={xtream.user}
-                                                onChange={(e) => setXtream({ ...xtream, user: e.target.value })}
-                                                placeholder="Username"
-                                                className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="space-y-2">
-                                        <label className="text-sm font-medium text-gray-400">Password</label>
-                                        <div className="relative">
-                                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                            <input
-                                                type="password"
-                                                value={xtream.pass}
-                                                onChange={(e) => setXtream({ ...xtream, pass: e.target.value })}
-                                                placeholder="Password"
-                                                className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {error && <div className="p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-sm">{error}</div>}
-
-                            <button type="submit" disabled={loading} className="w-full bg-tv-accent hover:bg-blue-600 disabled:bg-gray-700 text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
-                                {loading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
-                                {loading ? 'Logging in...' : 'Sign in to Xtream'}
-                            </button>
-                        </form>
-                    )}
-
-                    {mode === 'stalker' && (
-                        <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-6 animate-in fade-in duration-300">
-                            <div className="space-y-4">
-                                <div className="space-y-2">
-                                    <label className="text-sm font-medium text-gray-400">Portal URL</label>
-                                    <div className="relative">
-                                        <Globe className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                        <input
-                                            type="text"
-                                            value={stalker.url}
-                                            onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
-                                            placeholder={`${defaultScheme}portal.example.com/c/`}
-                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none"
-                                        />
-                                    </div>
-                                    <p className="text-xs text-gray-500">Usually ends with /c/</p>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-sm font-medium text-gray-400">MAC Address</label>
-                                    <div className="relative">
-                                        <Monitor className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={20} />
-                                        <input
-                                            type="text"
-                                            value={stalker.mac}
-                                            onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
-                                            placeholder="00:1A:79:00:00:00"
-                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg py-4 pl-12 pr-4 focus:ring-2 focus:ring-tv-accent outline-none font-mono"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-
-                            {error && <div className="p-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-sm">{error}</div>}
-
-                            <button type="submit" disabled={loading} className="w-full bg-tv-accent hover:bg-blue-600 disabled:bg-gray-700 text-white font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.98]">
-                                {loading ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />}
-                                {loading ? 'Connect...' : 'Connect to Stalker'}
-                            </button>
-                        </form>
-                    )}
-                </div>
-
-                {/* EPG Settings Section - Show if we have Xtream credentials OR if we have channels loaded (implied M3U mode) */}
-                {(xtreamCredentials || channels?.length > 0) && (
-                    <div className="mt-8 pt-8 border-t border-gray-800">
-                        <div className="flex items-center justify-between mb-4">
-                            <div>
-                                <h2 className="text-lg font-bold text-white mb-1">EPG Settings</h2>
-                                <p className="text-sm text-gray-400">Configure Electronic Program Guide data sources</p>
-                            </div>
-                        </div>
-
-                        <div className="bg-gray-900/50 rounded-lg p-4 space-y-4">
-                            {/* Custom EPG URL Input */}
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium text-gray-400">Custom EPG Source URL (XMLTV)</label>
-                                <div className="relative">
-                                    <Globe className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" size={16} />
-                                    <input
-                                        type="text"
-                                        value={customEpgUrl}
-                                        onChange={(e) => setCustomEpgUrl(e.target.value)}
-                                        placeholder="https://example.com/epg.xml"
-                                        className="w-full bg-gray-800 border border-gray-700 rounded-lg py-2 pl-10 pr-4 text-sm focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none transition"
-                                    />
-                                </div>
-                                <p className="text-xs text-gray-500">
-                                    Overrides default Xtream EPG if provided. Supports .xml and .xml.gz (if server handles decompression).
-                                </p>
-                            </div>
-
-                            <div className="flex items-center justify-between pt-2 border-t border-gray-800">
-                                <div className="flex items-center gap-2 text-sm text-gray-400">
-                                    <Clock size={16} />
-                                    <span>Last Updated:</span>
-                                    <span className="text-gray-300 font-medium">
-                                        {formatESTTime(xmltvLastRefresh)}
-                                    </span>
+                                    {xmltvData && (
+                                        <p className="text-xs text-tv-subtle pl-6">
+                                            Guide data for {Object.keys(xmltvData).length.toLocaleString()} channels
+                                        </p>
+                                    )}
                                 </div>
                                 <button
                                     onClick={handleRefreshEPG}
                                     disabled={refreshingEpg}
-                                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-tv-accent/20 hover:bg-tv-accent/30 text-tv-accent transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-accent/15 hover:bg-tv-accent/25 text-tv-accent-fg text-sm font-medium transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"
                                 >
-                                    <RefreshCw size={16} className={refreshingEpg ? 'animate-spin' : ''} />
-                                    {refreshingEpg ? 'Refreshing...' : 'Refresh EPG'}
+                                    <RefreshCw size={16} className={refreshingEpg ? 'animate-spin' : ''} aria-hidden="true" />
+                                    {refreshingEpg ? 'Refreshing…' : 'Refresh guide'}
                                 </button>
                             </div>
 
-                            {epgError && (
-                                <div className="p-3 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-sm">
-                                    {epgError}
-                                </div>
-                            )}
-
-                            {xmltvData && (
-                                <div className="text-xs text-gray-500">
-                                    EPG data loaded for {Object.keys(xmltvData).length} channels
-                                </div>
-                            )}
+                            {epgError && <ErrorBox>{epgError}</ErrorBox>}
                         </div>
-                    </div>
+                    </Section>
+                )}
+
+                {/* Appearance */}
+                <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
+                    <AppearanceSettings />
+                </Section>
+
+                {/* Data */}
+                {hasChannels && (
+                    <Section icon={Database} title="Data" description="Everything is stored only in this browser.">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-sm text-tv-muted max-w-md">
+                                Clear saved channels, favorites and guide data. Use this if the channel list looks out of date.
+                            </p>
+                            <button
+                                onClick={handleClearCache}
+                                className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-tv-danger text-sm font-medium transition active:scale-95"
+                            >
+                                <Trash2 size={16} aria-hidden="true" />
+                                Clear saved data
+                            </button>
+                        </div>
+                    </Section>
                 )}
             </div>
-        </div >
+        </div>
     );
 };
 

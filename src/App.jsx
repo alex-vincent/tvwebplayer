@@ -6,6 +6,10 @@ import EPGGrid from './components/Dashboard/EPGGrid'
 import { useStore, loadSavedState } from './store/useStore'
 import { useShallow } from 'zustand/react/shallow'
 import DraggableToggle from './components/Shared/DraggableToggle'
+import { useAppearance } from './theme'
+import { Loader2 } from 'lucide-react'
+
+const isSmallScreen = () => window.innerWidth < 1024;
 
 function App() {
     const [ready, setReady] = React.useState(false);
@@ -23,33 +27,51 @@ function App() {
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
 
+    // Apply theme/accent/size once saved settings have loaded
+    useAppearance(ready);
+
     React.useEffect(() => {
-        loadSavedState().finally(() => setReady(true));
+        loadSavedState().finally(() => {
+            // On phones and small tablets the sidebar overlays the content, so start closed
+            if (isSmallScreen() && useStore.getState().isSidebarOpen) {
+                useStore.setState({ isSidebarOpen: false });
+            }
+            setReady(true);
+        });
     }, []);
 
     if (!ready) {
         return (
-            <div className="flex h-screen w-screen items-center justify-center bg-tv-bg text-gray-500 text-sm">
-                Loading…
+            <div className="flex h-screen w-screen items-center justify-center gap-3 bg-tv-bg text-tv-muted text-sm" role="status">
+                <Loader2 className="animate-spin text-tv-accent-fg" size={20} aria-hidden="true" />
+                Loading your channels…
             </div>
         );
     }
 
     return (
-        <div className="flex h-screen w-screen bg-tv-bg overflow-hidden text-white flex-col">
-            <div className="flex flex-1 overflow-hidden">
-                {!isSidebarOpen && <DraggableToggle onToggle={toggleSidebar} />}
-                <Sidebar />
-                <main className="flex-1 h-full min-w-0 relative">
-                    {selectedChannel ? (
-                        <Player streamUrl={selectedChannel.url} title={selectedChannel.name} />
-                    ) : (forceShowPlaylistManager || !hasChannels) ? (
-                        <PlaylistManager />
-                    ) : (
-                        <EPGGrid />
-                    )}
-                </main>
-            </div>
+        <div className="flex h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
+            {!isSidebarOpen && <DraggableToggle onToggle={toggleSidebar} />}
+
+            {/* Backdrop for the overlay sidebar on small screens */}
+            {isSidebarOpen && (
+                <div
+                    className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+                    onClick={toggleSidebar}
+                    aria-hidden="true"
+                />
+            )}
+
+            <Sidebar />
+            <main className="flex-1 h-full min-w-0 relative">
+                {selectedChannel ? (
+                    <Player channel={selectedChannel} />
+                ) : (forceShowPlaylistManager || !hasChannels) ? (
+                    <PlaylistManager />
+                ) : (
+                    <EPGGrid />
+                )}
+            </main>
         </div>
     );
 }
