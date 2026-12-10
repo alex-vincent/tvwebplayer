@@ -4,7 +4,9 @@ import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodSto
 import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
 import { getSource } from '../../utils/vodSources';
 import { Poster, RatingBadge, posterThumb } from './PosterGrid';
-import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Download, Subtitles, ChevronDown } from 'lucide-react';
+import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
+import { languageLabel } from '../../utils/mkvSubtitles';
 
 /** Loads movie or series details for the open page. */
 const useInfo = (detail) => {
@@ -39,7 +41,7 @@ const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
 );
 
 /** Backdrop, poster, title and facts shared by movie and series pages. */
-const Hero = ({ detail, info, meta, actions }) => {
+const Hero = ({ detail, info, meta, actions, extra }) => {
     const closeDetail = useVodStore((s) => s.closeDetail);
     const backdrop = info?.backdrop || '';
     const poster = info?.poster || detail.poster;
@@ -77,6 +79,7 @@ const Hero = ({ detail, info, meta, actions }) => {
                             {info?.director && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Director</dt><dd className="text-white/80">{info.director}</dd></div>}
                             {info?.cast && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Cast</dt><dd className="text-white/80 line-clamp-2">{info.cast}</dd></div>}
                         </dl>
+                        {extra}
                     </div>
                 </div>
             </div>
@@ -114,6 +117,148 @@ const LoadState = ({ loading, error, retry }) => (
     </div>
 );
 
+/* ---------- File details & download ---------- */
+
+/** Loads the file's details (size, tracks…) once the page is open. */
+const useFileInfo = (detail, type, id, ext) => {
+    const [state, setState] = useState({ info: null, loading: true });
+    useEffect(() => {
+        let cancelled = false;
+        const source = getSource(detail.source);
+        if (!source?.fileInfo || !id) { setState({ info: null, loading: false }); return undefined; }
+        setState({ info: null, loading: true });
+        source.fileInfo(type, id, ext).then(
+            (info) => { if (!cancelled) setState({ info, loading: false }); },
+            () => { if (!cancelled) setState({ info: null, loading: false }); },
+        );
+        return () => { cancelled = true; };
+    }, [detail.source, type, id, ext]);
+    return state;
+};
+
+/** Opens the original file so the browser downloads it (links may be short-lived: fetched on click). */
+const startDownload = async (detail, type, id, ext) => {
+    const source = getSource(detail.source);
+    const url = await source?.downloadUrl?.(type, id, ext);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+};
+
+/** Small quality badges for the title area: 4K, Dolby Vision, DTS-HD MA 5.1… */
+const qualityBadges = (info) => {
+    if (!info) return [];
+    const badge = (text) => <span className="px-1.5 py-px rounded border border-white/30 text-[0.6875rem] font-semibold tracking-wide text-white/85">{text}</span>;
+    const res = info.video && resolutionLabel(info.video.width, info.video.height);
+    return [res && badge(res), info.video?.hdr && badge(info.video.hdr), info.audio[0]?.label && badge(info.audio[0].label)].filter(Boolean);
+};
+
+const MoreList = ({ items, shown = 3 }) => {
+    const [all, setAll] = useState(false);
+    const visible = all ? items : items.slice(0, shown);
+    return (
+        <span>
+            {visible.join(', ')}
+            {items.length > shown && (
+                <button onClick={() => setAll(!all)} className="ml-1.5 text-white font-medium underline-offset-2 hover:underline">
+                    {all ? 'less' : `+${items.length - shown} more`}
+                </button>
+            )}
+        </span>
+    );
+};
+
+/** What the file is, in the title column (no card): video, audio, and the file with a Download button. */
+const FileFacts = ({ detail, type, id, ext, fileInfo }) => {
+    const { info, loading } = fileInfo;
+    const [busy, setBusy] = useState(false);
+    const v = info?.video;
+    const videoLine = v && [resolutionLabel(v.width, v.height), v.width && v.height ? `${v.width}×${v.height}` : '', v.codec, v.hdr || (v.width ? 'SDR' : '')]
+        .filter(Boolean).join(' · ');
+    const fileLine = info && [info.container, formatBytes(info.size), formatBitrate(info.bitrateKbps)].filter(Boolean).join(' · ');
+    const audio = info?.audio.map((a) => [a.label, languageLabel(a.language)].filter(Boolean).join(' · ')) || [];
+
+    return (
+        <div className="mt-4 max-w-3xl text-sm">
+            {loading ? (
+                <p className="flex items-center gap-2 text-white/50"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Reading file details…</p>
+            ) : (
+                <dl className="space-y-1">
+                    {videoLine && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Video</dt><dd className="text-white/80">{videoLine}</dd></div>}
+                    {audio.length > 0 && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Audio</dt><dd className="text-white/80"><MoreList items={audio} /></dd></div>}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <dt className="text-white/50">File</dt>
+                        {fileLine && <dd className="text-white/80">{fileLine}</dd>}
+                        <dd>
+                            <button
+                                onClick={async () => { setBusy(true); try { await startDownload(detail, type, id, ext); } finally { setBusy(false); } }}
+                                disabled={busy}
+                                className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-1 rounded-md text-white/90 bg-white/10 hover:bg-white/20 text-xs font-semibold transition disabled:opacity-60"
+                            >
+                                {busy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
+                                Download
+                            </button>
+                        </dd>
+                    </div>
+                </dl>
+            )}
+        </div>
+    );
+};
+
+/** "Subtitles: Off ▾" next to Play: pick a language before playing (off by default). */
+const SubtitlePicker = ({ subtitles, value, onChange }) => {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (!open) return undefined;
+        const close = () => setOpen(false);
+        window.addEventListener('click', close);
+        return () => window.removeEventListener('click', close);
+    }, [open]);
+    if (!subtitles?.length) return null;
+    const current = value && subtitles.includes(value) ? value : null;
+    return (
+        <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+                onClick={() => setOpen(!open)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98]"
+            >
+                <Subtitles size={18} aria-hidden="true" />
+                <span className="max-w-[12rem] truncate">{current ? current.label : 'Subtitles: Off'}</span>
+                <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+            {open && (
+                <ul role="menu" className="absolute z-30 left-0 top-full mt-2 w-72 max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                    {[null, ...subtitles].map((s, i) => {
+                        const selected = s ? current === s : !current;
+                        return (
+                            <li key={i} role="none">
+                                <button
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                    onClick={() => { onChange(s); setOpen(false); }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
+                                >
+                                    <Check size={15} className={selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'} aria-hidden="true" />
+                                    <span className="truncate">{s ? s.label : 'Off'}</span>
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </div>
+    );
+};
+
 /* ---------- Movie ---------- */
 
 const MovieDetail = ({ detail }) => {
@@ -134,8 +279,11 @@ const MovieDetail = ({ detail }) => {
         backdrop: info?.backdrop || '',
         durationSecs: info?.durationSecs || null,
         startAt,
+        subtitleChoice: subtitle, // subtitles picked on this page (null = off)
     });
 
+    const fileInfo = useFileInfo(detail, 'movie', detail.id, info?.ext || detail.ext);
+    const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
     const item = { type: 'movie', id: detail.id, source: detail.source, ext: info?.ext || detail.ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
 
     return (
@@ -143,7 +291,8 @@ const MovieDetail = ({ detail }) => {
             <Hero
                 detail={detail}
                 info={info}
-                meta={[info?.year, formatDuration(info?.durationSecs), info?.rating && <RatingBadge rating={info.rating} />,
+                meta={[info?.year, formatDuration(info?.durationSecs || fileInfo.info?.durationSecs), info?.rating && <RatingBadge rating={info.rating} />,
+                    ...qualityBadges(fileInfo.info),
                     fraction >= WATCHED_AT && <span className="inline-flex items-center gap-1 text-emerald-400"><CheckCircle2 size={14} aria-hidden="true" />Watched</span>]}
                 actions={(
                     <>
@@ -151,10 +300,12 @@ const MovieDetail = ({ detail }) => {
                             {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
                         </ActionButton>
                         {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
+                        <SubtitlePicker subtitles={fileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
+                extra={!error && <FileFacts detail={detail} type="movie" id={detail.id} ext={info?.ext || detail.ext} fileInfo={fileInfo} />}
             />
             {canResume && (
                 <div className="px-4 sm:px-8 -mt-4 mb-6 max-w-md">
@@ -169,7 +320,7 @@ const MovieDetail = ({ detail }) => {
 
 /* ---------- Series ---------- */
 
-export const episodeItem = (series, ep, startAt = 0) => ({
+export const episodeItem = (series, ep, startAt = 0, subtitle = null) => ({
     key: vodKey('episode', ep.id),
     type: 'episode',
     id: ep.id,
@@ -184,6 +335,7 @@ export const episodeItem = (series, ep, startAt = 0) => ({
     season: ep.season,
     episode: ep.episode,
     startAt,
+    subtitleChoice: subtitle,
 });
 
 const SeriesDetail = ({ detail }) => {
@@ -216,6 +368,9 @@ const SeriesDetail = ({ detail }) => {
     }, [info, upNext, season]);
 
     const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
+    // Subtitle languages from the episode "Play/Continue" would start; the choice applies to any episode played from here
+    const epFileInfo = useFileInfo(detail, 'episode', upNext?.ep.id, upNext?.ep.ext);
+    const [subtitle, setSubtitle] = useState(null);
     const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
 
     return (
@@ -227,10 +382,11 @@ const SeriesDetail = ({ detail }) => {
                 actions={(
                     <>
                         {upNext && (
-                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt))}>
+                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt, subtitle))}>
                                 {upNext.resume ? 'Continue' : 'Play'} S{upNext.ep.season}:E{upNext.ep.episode}
                             </ActionButton>
                         )}
+                        <SubtitlePicker subtitles={epFileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
                     </>
@@ -265,10 +421,10 @@ const SeriesDetail = ({ detail }) => {
                             const resumeAt = entry && fraction < WATCHED_AT ? entry.pos : 0;
                             const isNext = upNext?.ep.id === ep.id && upNext.resume;
                             return (
-                                <li key={ep.id}>
+                                <li key={ep.id} className="relative">
                                     <button
-                                        onClick={() => playVod(episodeItem(series, ep, resumeAt))}
-                                        className={`group w-full flex gap-4 p-3 rounded-xl text-left transition ${isNext ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
+                                        onClick={() => playVod(episodeItem(series, ep, resumeAt, subtitle))}
+                                        className={`group w-full flex gap-4 p-3 pr-12 rounded-xl text-left transition ${isNext ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
                                     >
                                         <div className="relative w-32 sm:w-44 aspect-video flex-shrink-0 rounded-lg overflow-hidden ring-1 ring-tv-border">
                                             <Poster src={posterThumb(ep.image || series.backdrop || series.poster, 'w300')} className="absolute inset-0" iconSize={20} />
@@ -292,6 +448,14 @@ const SeriesDetail = ({ detail }) => {
                                             </div>
                                             {ep.plot && <p className="mt-1 text-xs sm:text-sm text-tv-muted line-clamp-2">{ep.plot}</p>}
                                         </div>
+                                    </button>
+                                    <button
+                                        onClick={() => startDownload(detail, 'episode', ep.id, ep.ext)}
+                                        aria-label={`Download episode ${ep.episode}`}
+                                        title="Download this episode"
+                                        className="absolute right-2 bottom-3 w-9 h-9 flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                                    >
+                                        <Download size={16} />
                                     </button>
                                 </li>
                             );

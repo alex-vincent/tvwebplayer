@@ -22,7 +22,7 @@ const ISO_639_2 = {
 
 export const languageLabel = (code) => {
     if (!code || code === 'und') return '';
-    const short = ISO_639_2[code] || code;
+    const short = ISO_639_2[code] || code.split('-')[0];
     try { return languageNames?.of(short) || code; } catch { return code; }
 };
 

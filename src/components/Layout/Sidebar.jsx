@@ -5,6 +5,7 @@ import { Monitor, List, Star, Search, X, LayoutGrid, Home, Bookmark, Loader2 } f
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { useVodCategories, MY_LIST } from '../Vod/VodBrowser';
 import { categoryKey, parseCategoryKey } from '../../utils/vodSources';
+import { focusSearchInput } from './SearchScreen';
 
 const CHANNEL_PREVIEW_LIMIT = 50;
 const WIDTH_KEY = 'iptv-sidebar-width';
@@ -220,7 +221,7 @@ const Sidebar = () => {
         closeOnSmallScreen();
     };
 
-    const openAndSearch = () => useStore.getState().requestSearchFocus();
+    const openAndSearch = () => { useStore.getState().openSearch(); focusSearchInput(); };
 
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 

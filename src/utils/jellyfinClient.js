@@ -257,3 +257,12 @@ export const seriesInfo = async (server, id) => {
 /** The original file, streamed as-is (supports seeking). */
 export const streamUrl = (server, id) =>
     `${server.url}/Videos/${id}/stream?${new URLSearchParams({ static: 'true', mediaSourceId: id, api_key: server.token, deviceId })}`;
+
+/** File details (size, tracks…) from the item's first media source. */
+export const fileInfo = async (server, id) => {
+    const item = await request(server, `/Users/${server.userId}/Items/${id}`, { params: { Fields: 'MediaSources,MediaStreams' } });
+    return item?.MediaSources?.[0] || null;
+};
+
+/** Jellyfin's own download endpoint for the original file. */
+export const downloadUrl = (server, id) => `${server.url}/Items/${id}/Download?${new URLSearchParams({ api_key: server.token })}`;

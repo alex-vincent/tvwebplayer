@@ -5,7 +5,7 @@ import { getSource } from '../../utils/vodSources';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
-import { subtitleLabel, PGS_SUBTITLES } from '../../utils/mkvSubtitles';
+import { subtitleLabel, languageLabel, PGS_SUBTITLES } from '../../utils/mkvSubtitles';
 import SubtitleOverlay from './SubtitleOverlay';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
@@ -23,16 +23,18 @@ const savedSubtitleLanguage = () => {
     try { return localStorage.getItem(SUBTITLE_KEY); } catch { return null; }
 };
 
-/** Subtitles to start with: the language you last picked, or forced subtitles in the film's language. */
-const pickSubtitle = (tracks, audioLanguage) => {
-    const saved = savedSubtitleLanguage();
-    if (saved && saved !== 'off') {
-        const match = tracks.filter((t) => (t.language || 'und') === saved);
-        const full = match.find((t) => !t.forced) || match[0];
-        if (full) return full.number;
-    }
-    const forced = tracks.find((t) => t.forced && (t.language || 'und') === (audioLanguage || 'und'));
-    return forced ? forced.number : null;
+/**
+ * Subtitles to start with: the choice made on the title's page ({ language, label, forced,
+ * hearingImpaired }), matched to this file's tracks by language. Off when nothing was chosen.
+ */
+const matchSubtitle = (tracks, choice) => {
+    if (!choice) return null;
+    const want = languageLabel(choice.language) || choice.label;
+    const sameLanguage = tracks.filter((t) => (languageLabel(t.language) || t.label) === want);
+    const pick = sameLanguage.find((t) => t.forced === !!choice.forced && /sdh/i.test(t.label) === !!choice.hearingImpaired)
+        || sameLanguage.find((t) => t.forced === !!choice.forced)
+        || sameLanguage[0];
+    return pick ? pick.number : null;
 };
 
 const IconButton = ({ label, onClick, children, className = '' }) => (
@@ -144,8 +146,10 @@ const VodPlayer = ({ item }) => {
         if (!next) return;
         save();
         setCountdown(null);
-        playVod(next);
-    }, [next, playVod, save]);
+        // Keep the subtitles you're watching with for the next episode
+        const track = subTracks.find((t) => t.number === subtitle);
+        playVod({ ...next, subtitleChoice: track ? { language: track.language, label: track.label, forced: track.forced, hearingImpaired: /sdh/i.test(track.label) } : null });
+    }, [next, playVod, save, subTracks, subtitle]);
 
     // Count down to the next episode once this one ends
     useEffect(() => {
@@ -196,7 +200,7 @@ const VodPlayer = ({ item }) => {
                             number: t.number, label: subtitleLabel(t), language: t.language, forced: !!t.forced, image: t.codec === PGS_SUBTITLES,
                         }));
                         setSubTracks(tracks);
-                        setSubtitle(pickSubtitle(tracks, plan.audio.language));
+                        setSubtitle(matchSubtitle(tracks, item.subtitleChoice));
                         engine = new MkvMsePlayer(video, header, plan, { renewUrl: renewable ? resolveUrl : null }, (status, detail) => {
                             if (cancelled) return;
                             if (status === 'loading') setConverter((c) => c && { ...c, state: 'loading' });
