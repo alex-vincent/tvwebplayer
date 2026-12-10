@@ -3,6 +3,7 @@ import Player from '../Player/Player';
 import EPGGrid from '../Dashboard/EPGGrid';
 import ChannelInfo from './ChannelInfo';
 import { useStore } from '../../store/useStore';
+import { X as XIcon } from 'lucide-react';
 
 const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
 const MIN_DOCK_H = 120;
@@ -40,11 +41,14 @@ const WatchPage = ({ channel }) => {
     const [resizing, setResizing] = useState(false);
     const dragFrame = useRef(0);
     const setSelectedChannel = useStore((s) => s.setSelectedChannel);
+    const [minimized, setMinimized] = useState(false); // phone mini player (bottom right)
+    const swipe = useRef(null);
 
     const mini = dockedVideoSize(size.width, size.height, dockShare);
     const maxScroll = Math.max(1, size.height - mini.h);
     // Phones held upright: stack video, channel info and guide (no letterboxed full-height video)
     const portrait = size.width > 0 && size.width < 768 && size.height > size.width;
+    const miniMode = portrait && minimized;
 
     // Size the dock from the scroll position. Written straight to the DOM so scrolling
     // doesn't re-render the player on every frame.
@@ -53,13 +57,16 @@ const WatchPage = ({ channel }) => {
         if (!page || !size.height) return;
         if (portrait) {
             dockRef.current.style.height = '';
-            videoBoxRef.current.style.width = '100%';
-            videoBoxRef.current.style.height = `${Math.round((size.width * 9) / 16)}px`;
+            const w = minimized ? Math.min(Math.round(size.width * 0.5), 260) : size.width;
+            videoBoxRef.current.style.width = minimized ? `${w}px` : '100%';
+            videoBoxRef.current.style.height = `${Math.round((w * 9) / 16)}px`;
             infoRef.current.style.opacity = '1';
             infoRef.current.style.pointerEvents = 'auto';
+            infoRef.current.style.display = minimized ? 'none' : '';
             setDocked(true);
             return;
         }
+        infoRef.current.style.display = '';
         videoBoxRef.current.style.height = '';
         const p = Math.min(1, Math.max(0, page.scrollTop / maxScroll));
         dockRef.current.style.height = `${size.height - p * (size.height - mini.h)}px`;
@@ -67,7 +74,7 @@ const WatchPage = ({ channel }) => {
         infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
         infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
         setDocked((was) => (was ? p > 0.4 : p > 0.6));
-    }, [size, mini.w, mini.h, maxScroll, portrait]);
+    }, [size, mini.w, mini.h, maxScroll, portrait, minimized]);
 
     useLayoutEffect(() => {
         // While resizing, stay pinned to the guide as the page's scroll range changes
@@ -154,7 +161,65 @@ const WatchPage = ({ channel }) => {
     // Picking a channel in the guide plays it and keeps you in the guide
     const playChannel = useCallback((next) => {
         setSelectedChannel(next);
+        setMinimized(false);
     }, [setSelectedChannel]);
+
+    /* ---------- Phone swipes: up = fullscreen sideways, down = mini player ---------- */
+
+    const enterFullscreen = useCallback(() => {
+        const box = videoBoxRef.current;
+        if (box?.requestFullscreen) {
+            box.requestFullscreen()
+                .then(() => screen.orientation?.lock?.('landscape').catch(() => {}))
+                .catch(() => {});
+        } else {
+            box?.querySelector('video')?.webkitEnterFullscreen?.(); // iPhone Safari
+        }
+    }, []);
+
+    useEffect(() => {
+        const onChange = () => { if (!document.fullscreenElement) screen.orientation?.unlock?.(); };
+        document.addEventListener('fullscreenchange', onChange);
+        return () => document.removeEventListener('fullscreenchange', onChange);
+    }, []);
+
+    useEffect(() => { if (!portrait) setMinimized(false); }, [portrait]);
+
+    const SWIPE = 50; // px
+    const onTouchStart = (e) => {
+        if (!portrait || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        swipe.current = { x: t.clientX, y: t.clientY, dy: 0, vertical: null };
+        videoBoxRef.current.style.transition = 'none';
+    };
+    const onTouchMove = (e) => {
+        const g = swipe.current;
+        if (!g) return;
+        const t = e.touches[0];
+        const dx = t.clientX - g.x;
+        const dy = t.clientY - g.y;
+        if (g.vertical == null && Math.abs(dx) + Math.abs(dy) > 8) g.vertical = Math.abs(dy) > Math.abs(dx);
+        if (!g.vertical) return;
+        g.dy = dy;
+        // Follow the finger a little: down when full size, up when mini
+        const follow = minimized ? Math.min(0, dy) : dy;
+        videoBoxRef.current.style.transform = `translateY(${follow * 0.4}px)`;
+    };
+    const onTouchEnd = () => {
+        const g = swipe.current;
+        swipe.current = null;
+        const box = videoBoxRef.current;
+        box.style.transition = 'transform 0.2s ease';
+        box.style.transform = '';
+        if (!g?.vertical) return;
+        if (minimized) {
+            if (g.dy < -SWIPE) setMinimized(false);
+        } else if (g.dy < -SWIPE) {
+            enterFullscreen();
+        } else if (g.dy > SWIPE) {
+            setMinimized(true);
+        }
+    };
 
     // G toggles between the full video and the guide
     useEffect(() => {
@@ -180,14 +245,36 @@ const WatchPage = ({ channel }) => {
                 In portrait it's simply the top of a column: video, then channel info. */}
             <div className={portrait ? 'relative flex-shrink-0 z-10' : 'sticky top-0 h-0 z-50'}>
                 <div ref={dockRef} className={`relative flex bg-tv-bg border-b border-tv-border ${portrait ? 'flex-col' : ''}`}>
-                    <div ref={videoBoxRef} className="relative h-full flex-shrink-0 bg-black">
+                    <div
+                        ref={videoBoxRef}
+                        onTouchStart={onTouchStart}
+                        onTouchMove={onTouchMove}
+                        onTouchEnd={onTouchEnd}
+                        onTouchCancel={onTouchEnd}
+                        className={`h-full flex-shrink-0 bg-black ${portrait ? 'touch-none' : ''} ${miniMode
+                            ? 'fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
+                            : 'relative'}`}
+                    >
                         <Player
                             channel={channel}
                             fullscreenTargetRef={portrait ? undefined : pageRef}
                             docked={docked}
+                            bare={miniMode}
                             onShowGuide={portrait ? undefined : scrollToGuide}
                             onExpand={portrait ? undefined : scrollToVideo}
                         />
+                        {miniMode && (
+                            <div className="absolute inset-0 z-30">
+                                <button onClick={() => setMinimized(false)} aria-label="Expand video" className="absolute inset-0" />
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); setSelectedChannel(null); }}
+                                    aria-label="Close video"
+                                    className="absolute top-1 right-1 w-7 h-7 flex items-center justify-center rounded-full bg-black/60 text-white/90 hover:bg-black/80"
+                                >
+                                    <XIcon size={15} />
+                                </button>
+                            </div>
+                        )}
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
                         <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} width={portrait ? size.width : size.width - mini.w} />
