@@ -7,6 +7,8 @@ import { Poster, RatingBadge, posterThumb } from './PosterGrid';
 import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Download, Subtitles, ChevronDown } from 'lucide-react';
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
+import { checkPlayability } from '../../utils/playability';
+import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
 /** Loads movie or series details for the open page. */
 const useInfo = (detail) => {
@@ -41,7 +43,7 @@ const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
 );
 
 /** Backdrop, poster, title and facts shared by movie and series pages. */
-const Hero = ({ detail, info, meta, actions, extra }) => {
+const Hero = ({ detail, info, meta, actions, notice, extra }) => {
     const closeDetail = useVodStore((s) => s.closeDetail);
     const backdrop = info?.backdrop || '';
     const poster = info?.poster || detail.poster;
@@ -74,6 +76,7 @@ const Hero = ({ detail, info, meta, actions, extra }) => {
                         </div>
                         {info?.genre && <p className="mt-2 text-sm text-white/60">{info.genre}</p>}
                         <div className="flex flex-wrap gap-3 mt-6">{actions}</div>
+                        {notice}
                         {info?.plot && <p className="mt-6 max-w-3xl text-[0.9375rem] leading-relaxed text-white/85">{info.plot}</p>}
                         <dl className="mt-4 max-w-3xl space-y-1 text-sm">
                             {info?.director && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Director</dt><dd className="text-white/80">{info.director}</dd></div>}
@@ -149,6 +152,27 @@ const startDownload = async (detail, type, id, ext) => {
     document.body.appendChild(a);
     a.click();
     a.remove();
+};
+
+/**
+ * Shown under Play when the file's details say this browser can't play it (or only without
+ * sound), with ways to watch it in VLC instead. Play stays available: the check can be wrong.
+ */
+const PlayNotice = ({ check, detail, type, id, ext, title }) => {
+    if (!check) return null;
+    const source = getSource(detail.source);
+    return (
+        <div role="status" className="mt-4 max-w-2xl flex items-start gap-3 p-3.5 rounded-xl bg-black/55 border border-amber-400/30 backdrop-blur-sm">
+            <AlertTriangle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-2.5">
+                <p className="text-sm text-white/90">
+                    <span className="font-semibold">{check.level === 'none' ? 'This probably won\'t play in this browser.' : 'This will probably play without sound here.'}</span>{' '}
+                    {check.reason}. Watch it in VLC instead (Microsoft Edge or Safari may also manage).
+                </p>
+                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext)} title={title} className="!items-start" />
+            </div>
+        </div>
+    );
 };
 
 /** Small quality badges for the title area: 4K, Dolby Vision, DTS-HD MA 5.1… */
@@ -283,6 +307,7 @@ const MovieDetail = ({ detail }) => {
     });
 
     const fileInfo = useFileInfo(detail, 'movie', detail.id, info?.ext || detail.ext);
+    const playCheck = useMemo(() => checkPlayability(fileInfo.info, info?.ext || detail.ext), [fileInfo.info, info?.ext, detail.ext]);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
     const item = { type: 'movie', id: detail.id, source: detail.source, ext: info?.ext || detail.ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
 
@@ -305,6 +330,7 @@ const MovieDetail = ({ detail }) => {
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
+                notice={!error && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={info?.ext || detail.ext} title={info?.name || detail.name} />}
                 extra={!error && <FileFacts detail={detail} type="movie" id={detail.id} ext={info?.ext || detail.ext} fileInfo={fileInfo} />}
             />
             {canResume && (
@@ -370,6 +396,7 @@ const SeriesDetail = ({ detail }) => {
     const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
     // Subtitle languages from the episode "Play/Continue" would start; the choice applies to any episode played from here
     const epFileInfo = useFileInfo(detail, 'episode', upNext?.ep.id, upNext?.ep.ext);
+    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, upNext?.ep.ext), [epFileInfo.info, upNext?.ep.ext]);
     const [subtitle, setSubtitle] = useState(null);
     const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
 
@@ -390,6 +417,16 @@ const SeriesDetail = ({ detail }) => {
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
                     </>
+                )}
+                notice={upNext && (
+                    <PlayNotice
+                        check={playCheck}
+                        detail={detail}
+                        type="episode"
+                        id={upNext.ep.id}
+                        ext={upNext.ep.ext}
+                        title={`${series.name} S${upNext.ep.season}:E${upNext.ep.episode}`}
+                    />
                 )}
             />
 
