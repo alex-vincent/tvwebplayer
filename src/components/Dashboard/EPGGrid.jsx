@@ -1,6 +1,6 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, selectVisibleChannels } from '../../store/useStore';
+import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
 import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
@@ -152,23 +152,10 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact), [uiScale, compact]);
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
-    const filteredChannels = useMemo(() => {
-        let base = channels;
-        if (currentGroup === 'Favorites') {
-            base = channels.filter(c => favoriteSet.has(c.name));
-        } else if (currentGroup !== 'All') {
-            base = channels.filter(c => c.group === currentGroup);
-        }
-
-        if (searchQuery) {
-            const q = searchQuery.toLowerCase();
-            base = base.filter(c =>
-                c.name.toLowerCase().includes(q) ||
-                (c.group && c.group.toLowerCase().includes(q))
-            );
-        }
-        return base;
-    }, [channels, currentGroup, favoriteSet, searchQuery]);
+    const filteredChannels = useMemo(
+        () => filterGuideChannels(channels, currentGroup, favoriteSet, searchQuery),
+        [channels, currentGroup, favoriteSet, searchQuery]
+    );
 
     // Custom EPG URL wins over the Xtream server's guide
     const epgUrl = useMemo(() => {
