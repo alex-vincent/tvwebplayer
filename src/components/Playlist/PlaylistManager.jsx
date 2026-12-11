@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectRadioStations } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } from '../../utils/xtreamClient';
 import { clearVodCache } from '../../utils/xtreamVod';
@@ -10,13 +10,14 @@ import { SERVER_KINDS } from '../../utils/vodSources';
 import { useVodStore } from '../../store/useVodStore';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
+import { IDENTIFY_SECONDS } from '../../utils/radioTrack';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, Radio, KeyRound
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -724,6 +725,32 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
     );
 };
 
+/** Radio: the AudD API token that Identify uses. */
+const RadioSettings = () => {
+    const { token, setToken } = useStore(useShallow((s) => ({ token: s.radioIdentifyToken, setToken: s.setRadioIdentifyToken })));
+    return (
+        <div className="space-y-3">
+            <Field
+                compact
+                label="AudD API token, for Identify song"
+                icon={KeyRound}
+                mono
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Paste your token"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+            />
+            <p className="text-xs text-tv-subtle">
+                Identify sends {IDENTIFY_SECONDS} seconds of the station's audio to AudD to name the song. Get a token at{' '}
+                <a href="https://dashboard.audd.io/" target="_blank" rel="noreferrer noopener" className="font-semibold text-tv-accent-fg hover:underline">dashboard.audd.io</a>.
+                Song names that stations send, lyrics (LRCLIB) and album art (Apple) work without one.
+            </p>
+        </div>
+    );
+};
+
 /* ---------- Settings page ---------- */
 
 const PlaylistManager = () => {
@@ -770,6 +797,7 @@ const PlaylistManager = () => {
     const [epgError, setEpgError] = useState(null);
     const [changingSource, setChangingSource] = useState(false); // signed in, but showing the forms to switch playlist
     const hasChannels = channels.length > 0;
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
 
     // What's signed in, for the Playlist section's header row
     const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
@@ -1122,6 +1150,15 @@ const PlaylistManager = () => {
                 <Section compact icon={Clapperboard} title="Sports, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
                     <SectionSettings hasXtream={!!xtreamCredentials} hasChannels={hasChannels} />
                 </Section>
+
+                {/* Radio */}
+                {hasRadio && (
+                    <div id="radio-settings" className="scroll-mt-4">
+                        <Section compact icon={Radio} title="Radio" description="Song identify for the Radio tab. Saved on this device.">
+                            <RadioSettings />
+                        </Section>
+                    </div>
+                )}
 
                 {/* Appearance */}
                 <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">

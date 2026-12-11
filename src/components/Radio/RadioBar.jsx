@@ -4,7 +4,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
 import { StationLogo, EqBars } from './RadioView';
-import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle } from 'lucide-react';
+import RadioLyrics from './RadioLyrics';
+import { useStreamMetadata, useSongDetails, useIdentify } from './useRadioTrack';
+import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, ScanLine, Mic2 } from 'lucide-react';
 
 const VOLUME_KEY = 'iptv-radio-volume';
 const isHls = (url) => /\.m3u8?(\?|$)/i.test(url);
@@ -77,7 +79,10 @@ const startPlayback = (audio, station, { onStatus }) => {
  * other tabs; stops when a TV channel or a movie starts.
  */
 const RadioBar = () => {
-    const { playing, paused, favorite, playRadio, setPaused, stopRadio, toggleFavorite } = useStore(useShallow((s) => ({
+    const { playing, paused, favorite, playRadio, setPaused, stopRadio, toggleFavorite, track, lyricsOpen, setLyricsOpen } = useStore(useShallow((s) => ({
+        track: s.radioTrack,
+        lyricsOpen: s.radioLyricsOpen,
+        setLyricsOpen: s.setRadioLyricsOpen,
         playing: s.radioPlaying,
         paused: s.radioPaused,
         favorite: !!s.radioPlaying && s.radioFavorites.includes(s.radioPlaying.station.url),
@@ -95,6 +100,16 @@ const RadioBar = () => {
     });
     const [muted, setMuted] = useState(false);
     const [attempt, setAttempt] = useState(0); // bumped to retry a station that failed
+
+    // The song on now: named by the stream, or found with Identify; then its art and links
+    useStreamMetadata(audioRef, station);
+    useSongDetails(track);
+    const identify = useIdentify(audioRef, station);
+    const runIdentify = () => {
+        // Without a key there's nothing to do here: the lyrics panel says where to add one
+        if (!useStore.getState().radioIdentifyToken) setLyricsOpen(true);
+        identify.identify();
+    };
 
     // Only one thing plays at a time: radio stops a TV channel or movie, and they stop radio
     useEffect(() => {
@@ -153,7 +168,12 @@ const RadioBar = () => {
     // Lock screen, headphone buttons and media keys
     useEffect(() => {
         if (!('mediaSession' in navigator) || !station) return;
-        navigator.mediaSession.metadata = new MediaMetadata({
+        navigator.mediaSession.metadata = new MediaMetadata(track ? {
+            title: track.title,
+            artist: track.artist || station.name,
+            album: station.name,
+            artwork: track.art ? [{ src: track.art, sizes: '600x600' }] : station.logo ? [{ src: station.logo }] : [],
+        } : {
             title: station.name,
             artist: station.group || 'Radio',
             artwork: station.logo ? [{ src: station.logo }] : [],
@@ -173,7 +193,7 @@ const RadioBar = () => {
                 try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
             }
         };
-    }, [station, queue, index]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [station, queue, index, track]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = !station ? 'none' : paused ? 'paused' : 'playing';
@@ -188,8 +208,11 @@ const RadioBar = () => {
         <div
             role="region"
             aria-label="Radio player"
-            className="flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
+            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
         >
+            {lyricsOpen && (
+                <RadioLyrics station={station} track={track} paused={isPaused} identify={identify} onClose={() => setLyricsOpen(false)} />
+            )}
             <audio
                 ref={audioRef}
                 preload="none"
@@ -198,23 +221,43 @@ const RadioBar = () => {
                 onPause={() => setStatus((s) => (s === 'error' || s === 'loading' ? s : 'paused'))}
             />
             <div className="max-w-[1600px] mx-auto h-16 px-2 sm:px-4 flex items-center gap-2 sm:gap-3">
-                <StationLogo station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
-                <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-tv-text truncate" title={station.name}>{station.name}</p>
-                    <p className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
-                        {status === 'error' ? (
-                            <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
-                        ) : status === 'loading' && !paused ? (
-                            <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
-                        ) : (
-                            <>
-                                {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
-                                <span className="truncate">{station.group}</span>
-                            </>
-                        )}
-                    </p>
-                </div>
+                {/* Station and song: opens the song and lyrics panel */}
+                <button
+                    onClick={() => setLyricsOpen(!lyricsOpen)}
+                    aria-expanded={lyricsOpen}
+                    title={track ? `${track.title} by ${track.artist}. Show lyrics` : 'Song and lyrics'}
+                    className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
+                >
+                    {track?.art
+                        ? <img src={track.art} alt="" className="w-11 h-11 rounded-lg object-cover flex-shrink-0 bg-tv-field" />
+                        : <StationLogo station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />}
+                    <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : station.name}</span>
+                        <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
+                            {status === 'error' ? (
+                                <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
+                            ) : status === 'loading' && !paused ? (
+                                <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
+                            ) : identify.busy ? (
+                                <><ScanLine size={12} className="text-tv-accent-fg animate-pulse flex-shrink-0" aria-hidden="true" /><span className="truncate">{identify.state === 'listening' ? 'Listening…' : 'Looking it up…'}</span></>
+                            ) : (
+                                <>
+                                    {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
+                                    <span className="truncate">{track ? [track.artist, station.name].filter(Boolean).join(' · ') : station.group}</span>
+                                </>
+                            )}
+                        </span>
+                    </span>
+                </button>
 
+                <button onClick={runIdentify} disabled={identify.busy || status === 'error'} aria-label="Identify song" title="Identify song"
+                    className={`${iconBtn} hidden sm:flex ${identify.busy ? '!text-tv-accent-fg' : ''}`}>
+                    <ScanLine size={17} className={identify.busy ? 'animate-pulse' : ''} />
+                </button>
+                <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
+                    className={`${iconBtn} ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
+                    <Mic2 size={17} />
+                </button>
                 <button onClick={() => toggleFavorite(station.url)} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
                     className={`${iconBtn} hidden sm:flex ${favorite ? '!text-yellow-400' : ''}`}>
                     <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
