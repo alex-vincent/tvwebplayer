@@ -630,7 +630,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                                     video.volume = parseFloat(e.target.value);
                                     video.muted = video.volume === 0;
                                 }}
-                                className={`w-20 sm:w-28 h-1 cursor-pointer accent-white ${docked ? 'hidden' : 'hidden sm:block'}`}
+                                className={`${docked ? 'w-16' : 'w-20 sm:w-28'} h-1 cursor-pointer accent-white`}
                             />
                         </div>
                     </div>
