@@ -1,13 +1,14 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectRadioStations } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { focusSearchInput } from './SearchScreen';
-import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe, Trophy } from 'lucide-react';
+import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe, Trophy, Radio } from 'lucide-react';
 
 const SECTIONS = [
     { id: 'live', label: 'Live TV', icon: Tv, needs: 'channels' },
     { id: 'sports', label: 'Sports', icon: Trophy, needs: 'channels' },
+    { id: 'radio', label: 'Radio', icon: Radio, needs: 'radio' },
     { id: 'movie', label: 'Movies', icon: Film, needs: 'vod' },
     { id: 'series', label: 'Series', icon: Clapperboard, needs: 'vod' },
 ];
@@ -36,7 +37,7 @@ const useSource = () => useStore(useShallow((s) => {
 }));
 
 /**
- * Always-visible bar across the top: sidebar toggle and name; Live TV / Movies / Series;
+ * Always-visible bar across the top: sidebar toggle and name; Live TV / Sports / Radio / Movies / Series;
  * the account in use, search and settings.
  */
 const TopBar = () => {
@@ -49,7 +50,10 @@ const TopBar = () => {
     const vodAvailable = useVodAvailable();
     const hasChannels = useStore((s) => s.channels.length > 0);
     const sportsEnabled = useVodStore((s) => s.sportsEnabled);
-    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable : hasChannels && (s.id !== 'sports' || sportsEnabled)));
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
+    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable
+        : s.needs === 'radio' ? hasRadio
+            : hasChannels && (s.id !== 'sports' || sportsEnabled)));
     const source = useSource();
 
     const openSettings = () => {
