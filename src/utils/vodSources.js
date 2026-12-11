@@ -16,7 +16,7 @@ import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
 
 export const XTREAM = 'xtream';
-export const SERVER_KINDS = { jellyfin: 'Jellyfin', silo: 'Silo Server' };
+export const SERVER_KINDS = { silo: 'Silo Server', jellyfin: 'Jellyfin' };
 
 const normalizeText = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const matches = (query) => {
