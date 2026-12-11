@@ -3,12 +3,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { focusSearchInput } from './SearchScreen';
-import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe } from 'lucide-react';
+import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe, Trophy } from 'lucide-react';
 
 const SECTIONS = [
-    { id: 'live', label: 'Live TV', icon: Tv },
-    { id: 'movie', label: 'Movies', icon: Film },
-    { id: 'series', label: 'Series', icon: Clapperboard },
+    { id: 'live', label: 'Live TV', icon: Tv, needs: 'channels' },
+    { id: 'sports', label: 'Sports', icon: Trophy, needs: 'channels' },
+    { id: 'movie', label: 'Movies', icon: Film, needs: 'vod' },
+    { id: 'series', label: 'Series', icon: Clapperboard, needs: 'vod' },
 ];
 
 const IconButton = ({ label, onClick, active, children }) => (
@@ -46,6 +47,8 @@ const TopBar = () => {
     })));
     const { section, setSection } = useVodStore(useShallow((s) => ({ section: s.section, setSection: s.setSection })));
     const vodAvailable = useVodAvailable();
+    const hasChannels = useStore((s) => s.channels.length > 0);
+    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable : hasChannels));
     const source = useSource();
 
     const openSettings = () => {
@@ -68,9 +71,9 @@ const TopBar = () => {
             </div>
 
             {/* Center: sections */}
-            {vodAvailable && (
+            {sections.length > 1 && (
                 <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
-                    {SECTIONS.map(({ id, label, icon: Icon }) => {
+                    {sections.map(({ id, label, icon: Icon }) => {
                         const active = section === id && !forceShowPlaylistManager;
                         return (
                             <button

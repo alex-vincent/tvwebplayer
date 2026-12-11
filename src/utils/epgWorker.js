@@ -12,6 +12,7 @@
 const PROGRAMME_RE = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/g;
 const TITLE_RE = /<title\b[^>]*>([\s\S]*?)<\/title>/;
 const DESC_RE = /<desc\b[^>]*>([\s\S]*?)<\/desc>/;
+const SUB_TITLE_RE = /<sub-title\b[^>]*>([\s\S]*?)<\/sub-title>/;
 const TIME_RE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*(?:([+-])(\d{2}):?(\d{2}))?/;
 const MAX_DESC = 300;
 
@@ -80,7 +81,11 @@ const parse = (xml, keys, from, to) => {
         let description = decode(body.match(DESC_RE)?.[1]);
         if (description.length > MAX_DESC) description = description.slice(0, MAX_DESC) + '…';
 
-        (data[channel] ||= []).push({ title, description, startMs, endMs: end });
+        // Sub-titles often name the teams ("Vikings at Patriots"): the sports page uses them
+        const subTitle = decode(body.match(SUB_TITLE_RE)?.[1]);
+        const programme = { title, description, startMs, endMs: end };
+        if (subTitle && subTitle !== title) programme.subTitle = subTitle;
+        (data[channel] ||= []).push(programme);
         programmes++;
     }
 

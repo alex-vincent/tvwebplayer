@@ -6,6 +6,7 @@ import SearchScreen from './components/Layout/SearchScreen'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import EPGGrid from './components/Dashboard/EPGGrid'
 import VodView from './components/Vod/VodView'
+import SportsView from './components/Sports/SportsView'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState } from './store/useStore'
 import { requestPersistentStorage } from './utils/idbStorage'
@@ -33,9 +34,11 @@ function App() {
     const storedSection = useVodStore((s) => s.section);
     const hasServers = useVodStore((s) => s.mediaServers.length > 0);
     const vodAvailable = useVodAvailable();
-    // With only a media server (no TV playlist) there's no Live TV to show: open Movies instead
-    const section = !hasChannels && hasServers && storedSection === 'live' ? 'movie' : storedSection;
-    const showVod = vodAvailable && section !== 'live';
+    // With only a media server (no TV playlist) there's no Live TV or Sports to show: open Movies instead
+    const isVodSection = (s) => s === 'movie' || s === 'series';
+    const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
+    const showVod = vodAvailable && isVodSection(section);
+    const showSports = hasChannels && section === 'sports';
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
@@ -117,6 +120,8 @@ function App() {
                     <PlaylistManager />
                 ) : showVod ? (
                     <VodView type={section} />
+                ) : showSports ? (
+                    <SportsView />
                 ) : selectedChannel ? (
                     <WatchPage channel={selectedChannel} />
                 ) : (

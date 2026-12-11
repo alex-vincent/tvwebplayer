@@ -29,8 +29,8 @@
   --c-hover: 52 52 49;
   --c-border: 60 60 56;
   --c-text: 236 234 228;
-  --c-muted: 168 165 157;
-  --c-subtle: 122 119 112;
+  --c-muted: 236 234 228;
+  --c-subtle: 196 193 186;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a400);
   --c-on-accent: 255 255 255;
@@ -46,8 +46,8 @@
   --c-hover: 45 58 79;
   --c-border: 51 65 85;
   --c-text: 241 245 249;
-  --c-muted: 148 163 184;
-  --c-subtle: 100 116 139;
+  --c-muted: 241 245 249;
+  --c-subtle: 186 196 210;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a400);
   --c-on-accent: 255 255 255;
@@ -62,8 +62,8 @@
   --c-hover: 32 32 32;
   --c-border: 40 40 40;
   --c-text: 245 245 245;
-  --c-muted: 163 163 163;
-  --c-subtle: 115 115 115;
+  --c-muted: 245 245 245;
+  --c-subtle: 200 200 200;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a400);
   --c-on-accent: 255 255 255;
@@ -78,8 +78,8 @@
   --c-hover: 232 230 223;
   --c-border: 217 214 206;
   --c-text: 33 32 30;
-  --c-muted: 94 91 85;
-  --c-subtle: 128 124 117;
+  --c-muted: 33 32 30;
+  --c-subtle: 74 71 66;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a700);
   --c-on-accent: 255 255 255;
