@@ -76,8 +76,7 @@ const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, children, ...p
 const SOURCE_TABS = [
     { id: 'xtream', label: 'Xtream Codes', icon: Server },
     { id: 'm3u', label: 'M3U URL', icon: Globe },
-    { id: 'stalker', label: 'Stalker Portal', icon: Monitor },
-];
+]; // Stalker portals are rare: they get their own section at the bottom of Settings
 
 /* ---------- Appearance ---------- */
 
@@ -728,7 +727,9 @@ const PlaylistManager = () => {
         setStalkerCredentials: s.setStalkerCredentials,
         stalkerCredentials: s.stalkerCredentials,
     })));
-    const [mode, setMode] = useState(() => (stalkerCredentials && !xtreamCredentials ? 'stalker' : xtreamCredentials ? 'xtream' : channels.length ? 'm3u' : 'xtream'));
+    const [mode, setMode] = useState(() => (xtreamCredentials ? 'xtream' : channels.length && !stalkerCredentials ? 'm3u' : 'xtream'));
+    const [stalkerOpen, setStalkerOpen] = useState(false);
+    const [stalkerError, setStalkerError] = useState(null);
     const [url, setUrl] = useState('');
     const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
     const [stalker, setStalker] = useState({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
@@ -836,14 +837,15 @@ const PlaylistManager = () => {
         }
     };
 
-    const handleFetchStalker = async () => {
+    // Errors show under the Stalker form, or beside "Reload channels" when reloading
+    const handleFetchStalker = async (report = setStalkerError) => {
         if (!stalker.url || !stalker.mac) return;
         if (httpsOnly && isInsecureUrl(stalker.url)) {
-            setError(insecureUrlMessage('The Stalker portal URL'));
+            report(insecureUrlMessage('The Stalker portal URL'));
             return;
         }
         setLoading(true);
-        setError(null);
+        report(null);
         try {
             setStalkerCredentials(stalker);
             const { token } = await loginStalker(stalker.url, stalker.mac);
@@ -853,7 +855,7 @@ const PlaylistManager = () => {
             setForceShowPlaylistManager(false);
         } catch (err) {
             console.error(err);
-            setError(`Stalker connection failed: ${err.message}. The portal must allow requests from this site (CORS).`);
+            report(`Stalker connection failed: ${err.message}. The portal must allow requests from this site (CORS).`);
         } finally {
             setLoading(false);
         }
@@ -861,7 +863,7 @@ const PlaylistManager = () => {
 
     // Reload channels with the saved login
     const canReload = !!(xtreamCredentials?.url || stalkerCredentials?.url);
-    const handleReload = () => (xtreamCredentials?.url ? handleFetchXtream() : handleFetchStalker());
+    const handleReload = () => (xtreamCredentials?.url ? handleFetchXtream() : handleFetchStalker(setError));
 
     const formatLastUpdated = (timestamp) => {
         if (!timestamp) return 'Never';
@@ -924,7 +926,7 @@ const PlaylistManager = () => {
                     title="Playlist"
                     description={connected && !changingSource
                         ? 'Where your channels come from.'
-                        : 'Load channels from Xtream Codes, an M3U link or a Stalker portal.'}
+                        : 'Load channels from Xtream Codes or an M3U link.'}
                 >
                     {connected && (
                         <div className={`flex flex-wrap items-start gap-3 p-3.5 rounded-xl bg-tv-field border border-tv-border ${changingSource ? 'mb-5' : ''}`}>
@@ -974,7 +976,7 @@ const PlaylistManager = () => {
                     {connected && !changingSource && error && <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>}
 
                     {(!connected || changingSource) && (<>
-                    <div role="tablist" aria-label="Playlist type" className="grid grid-cols-3 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
+                    <div role="tablist" aria-label="Playlist type" className="grid grid-cols-2 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
                         {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
                             <button
                                 key={id}
@@ -1049,32 +1051,6 @@ const PlaylistManager = () => {
                             </form>
                         )}
 
-                        {mode === 'stalker' && (
-                            <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-5">
-                                <Field
-                                    label="Portal URL"
-                                    hint="Usually ends with /c/"
-                                    icon={Globe}
-                                    type="url"
-                                    inputMode="url"
-                                    value={stalker.url}
-                                    onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
-                                    placeholder={`${defaultScheme}portal.example.com/c/`}
-                                    required
-                                />
-                                <Field
-                                    label="MAC address"
-                                    icon={Monitor}
-                                    mono
-                                    value={stalker.mac}
-                                    onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
-                                    placeholder="00:1A:79:00:00:00"
-                                    required
-                                />
-                                {error && <ErrorBox>{error}</ErrorBox>}
-                                <PrimaryButton loading={loading} loadingText="Connecting…">Connect</PrimaryButton>
-                            </form>
-                        )}
                     </div>
                     </>)}
                 </Section>
@@ -1166,6 +1142,43 @@ const PlaylistManager = () => {
                         </div>
                     </Section>
                 )}
+
+                {/* Stalker portal: rarely used, so tucked away at the very bottom */}
+                <Section icon={Monitor} title="Stalker portal" description="For portals that sign in with a MAC address. Most providers use Xtream Codes or M3U instead.">
+                    {!stalkerOpen ? (
+                        <button
+                            onClick={() => setStalkerOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-tv-border bg-tv-field hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
+                        >
+                            {stalkerCredentials ? 'Change Stalker portal' : 'Connect a Stalker portal'}
+                        </button>
+                    ) : (
+                        <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-5">
+                            <Field
+                                label="Portal URL"
+                                hint="Usually ends with /c/"
+                                icon={Globe}
+                                type="url"
+                                inputMode="url"
+                                value={stalker.url}
+                                onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
+                                placeholder={`${defaultScheme}portal.example.com/c/`}
+                                required
+                            />
+                            <Field
+                                label="MAC address"
+                                icon={Monitor}
+                                mono
+                                value={stalker.mac}
+                                onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
+                                placeholder="00:1A:79:00:00:00"
+                                required
+                            />
+                            {stalkerError && <ErrorBox>{stalkerError}</ErrorBox>}
+                            <PrimaryButton loading={loading} loadingText="Connecting…">Connect</PrimaryButton>
+                        </form>
+                    )}
+                </Section>
             </div>
         </div>
     );
