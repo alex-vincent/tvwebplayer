@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { useVodSources, searchAll } from '../../utils/vodSources';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
@@ -87,7 +87,7 @@ const TitleRow = ({ item, sourceLabel, onPick }) => (
 
 const SearchScreen = () => {
     const { open, closeSearch, channels, xmltvData } = useStore(useShallow((s) => ({
-        open: s.searchOpen, closeSearch: s.closeSearch, channels: s.channels, xmltvData: s.xmltvData,
+        open: s.searchOpen, closeSearch: s.closeSearch, channels: selectVisibleChannels(s), xmltvData: s.xmltvData,
     })));
     const section = useVodStore((s) => s.section);
     const vodAvailable = useVodAvailable();

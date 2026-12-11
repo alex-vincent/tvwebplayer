@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
@@ -15,7 +15,8 @@ import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
-    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle, ShieldCheck, HardDrive, X as XIcon, LogOut
+    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle, ShieldCheck, HardDrive, X as XIcon, LogOut,
+    Eye, EyeOff, Search
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -464,6 +465,83 @@ const MediaServers = () => {
 
 /* ---------- Movies & series ---------- */
 
+/** Live TV categories: hide the ones you never watch (their channels leave the guide, search and Sports). */
+const HiddenCategories = () => {
+    const { groups, channels, hiddenGroups, setGroupsHidden } = useStore(useShallow((s) => ({
+        groups: s.groups, channels: s.channels, hiddenGroups: s.hiddenGroups, setGroupsHidden: s.setGroupsHidden,
+    })));
+    const [filter, setFilter] = useState('');
+    const counts = useMemo(() => {
+        const map = new Map();
+        for (const c of channels) map.set(c.group, (map.get(c.group) || 0) + 1);
+        return map;
+    }, [channels]);
+    const hidden = useMemo(() => new Set(hiddenGroups), [hiddenGroups]);
+    const all = groups.filter((g) => g !== 'All');
+    const q = filter.trim().toLowerCase();
+    const matching = q ? all.filter((g) => g.toLowerCase().includes(q)) : all;
+    const hiddenCount = all.filter((g) => hidden.has(g)).length;
+    const bulk = q ? `${matching.length} matching` : 'all';
+
+    return (
+        <div className="space-y-3">
+            <p className="text-sm text-tv-muted">
+                {hiddenCount ? `${hiddenCount} of ${all.length} hidden.` : `All ${all.length} shown.`}{' '}
+                Hidden categories leave the sidebar, guide, search and Sports. Favorites always stay.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[12rem]">
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle pointer-events-none" aria-hidden="true" />
+                    <input
+                        type="search"
+                        value={filter}
+                        onChange={(e) => setFilter(e.target.value)}
+                        placeholder="Filter categories, e.g. “UK” or “Spanish”"
+                        aria-label="Filter categories"
+                        className="w-full pl-9 pr-3 py-2 rounded-lg bg-tv-field border border-tv-border text-sm text-tv-text placeholder:text-tv-subtle focus:outline-none focus:border-tv-accent"
+                    />
+                </div>
+                <button
+                    onClick={() => setGroupsHidden(matching, true)}
+                    disabled={!matching.length}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-tv-field border border-tv-border text-xs font-semibold text-tv-text hover:bg-tv-hover disabled:opacity-50"
+                >
+                    <EyeOff size={14} aria-hidden="true" /> Hide {bulk}
+                </button>
+                <button
+                    onClick={() => setGroupsHidden(matching, false)}
+                    disabled={!matching.length}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-tv-field border border-tv-border text-xs font-semibold text-tv-text hover:bg-tv-hover disabled:opacity-50"
+                >
+                    <Eye size={14} aria-hidden="true" /> Show {bulk}
+                </button>
+            </div>
+            <ul className="max-h-80 overflow-y-auto thin-scrollbar rounded-lg border border-tv-border divide-y divide-tv-border/60">
+                {matching.map((g) => {
+                    const isHidden = hidden.has(g);
+                    return (
+                        <li key={g}>
+                            <button
+                                role="switch"
+                                aria-checked={!isHidden}
+                                onClick={() => setGroupsHidden([g], !isHidden)}
+                                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-tv-hover transition"
+                            >
+                                {isHidden
+                                    ? <EyeOff size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
+                                    : <Eye size={15} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />}
+                                <span className={`flex-1 min-w-0 truncate text-sm ${isHidden ? 'text-tv-subtle line-through' : 'text-tv-text'}`}>{g}</span>
+                                <span className="text-xs tabular-nums text-tv-subtle flex-shrink-0">{(counts.get(g) || 0).toLocaleString()}</span>
+                            </button>
+                        </li>
+                    );
+                })}
+                {!matching.length && <li className="px-3 py-6 text-center text-sm text-tv-subtle">No categories match “{filter}”.</li>}
+            </ul>
+        </div>
+    );
+};
+
 const Switch = ({ checked, onChange, label, description, disabled }) => {
     const id = useId();
     return (
@@ -903,6 +981,15 @@ const PlaylistManager = () => {
                             {epgError && <ErrorBox>{epgError}</ErrorBox>}
                         </div>
                     </Section>
+                )}
+
+                {/* Hidden categories */}
+                {hasChannels && (
+                    <div id="hidden-categories" className="scroll-mt-4">
+                        <Section icon={EyeOff} title="Hidden categories" description="Choose which Live TV categories to show. Saved on this device.">
+                            <HiddenCategories />
+                        </Section>
+                    </div>
                 )}
 
                 {/* Account */}

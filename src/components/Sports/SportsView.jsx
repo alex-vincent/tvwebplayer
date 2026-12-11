@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
 import { fetchDay, matchChannels, DAY } from '../../utils/sports';
 import { loadEPG } from '../../utils/xmltvParser';
@@ -190,7 +190,7 @@ const useGuide = () => {
 
 const SportsView = () => {
     const { channels, xmltvData, favorites } = useStore(useShallow((s) => ({
-        channels: s.channels, xmltvData: s.xmltvData, favorites: s.favorites,
+        channels: selectVisibleChannels(s), xmltvData: s.xmltvData, favorites: s.favorites,
     })));
     const guide = useGuide();
     const [now, setNow] = useState(() => Date.now());

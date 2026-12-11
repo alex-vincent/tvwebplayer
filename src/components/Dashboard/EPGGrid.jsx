@@ -1,6 +1,6 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
@@ -126,7 +126,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         setXmltvData,
         uiScale,
     } = useStore(useShallow((s) => ({
-        channels: s.channels,
+        channels: selectVisibleChannels(s),
         currentGroup: s.currentGroup,
         setSelectedChannel: s.setSelectedChannel,
         searchQuery: s.searchQuery,
