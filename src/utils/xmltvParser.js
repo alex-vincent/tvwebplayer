@@ -11,6 +11,7 @@ const channelKeys = (channel) => {
     const keys = [];
     if (channel.epgId) keys.push(String(channel.epgId));
     if (channel.id != null && channel.id !== '') keys.push(String(channel.id));
+    if (channel.tvgName) keys.push(channel.tvgName); // M3U tvg-name
     if (channel.name) keys.push(channel.name, channel.name.toLowerCase(), channel.name.toUpperCase());
     return keys;
 };

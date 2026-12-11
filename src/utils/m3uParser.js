@@ -19,12 +19,17 @@ export const parseM3U = (m3uString) => {
             const nameMatch = info.match(/,(.*)$/);
             const logoMatch = info.match(/tvg-logo="(.*?)"/);
             const groupMatch = info.match(/group-title="(.*?)"/);
+            // How the channel is listed in the guide (XMLTV): most guides use tvg-id, some tvg-name
+            const epgId = info.match(/\btvg-id="(.*?)"/)?.[1].trim();
+            const tvgName = info.match(/\btvg-name="(.*?)"/)?.[1].trim();
 
             currentChannel = {
                 name: nameMatch ? nameMatch[1].trim() : 'Unknown Channel',
                 logo: logoMatch ? logoMatch[1] : null,
                 group: groupMatch ? groupMatch[1] : 'Uncategorized',
             };
+            if (epgId) currentChannel.epgId = epgId;
+            if (tvgName) currentChannel.tvgName = tvgName;
         } else if (line.startsWith('http') && currentChannel) {
             // Add URL to current channel and push to list
             currentChannel.url = line;
