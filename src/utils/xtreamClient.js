@@ -51,14 +51,24 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
             )
             .map(({ stream }) => stream);
 
-        return ordered.map(stream => ({
-            id: stream.stream_id,
-            name: stream.name,
-            logo: stream.stream_icon,
-            group: categoryMap[stream.category_id] || 'Uncategorized',
-            url: `${baseUrl}/live/${username}/${password}/${stream.stream_id}.m3u8`,
-            epgId: stream.epg_channel_id
-        }));
+        return ordered.map(stream => {
+            // Radio stations come in the same list, marked by their stream type
+            const radio = stream.stream_type === 'radio_streams';
+            const channel = {
+                id: stream.stream_id,
+                name: stream.name,
+                logo: stream.stream_icon,
+                group: categoryMap[stream.category_id] || (radio ? 'Radio' : 'Uncategorized'),
+                url: `${baseUrl}/live/${username}/${password}/${stream.stream_id}.m3u8`,
+                epgId: stream.epg_channel_id
+            };
+            if (radio) {
+                channel.radio = true;
+                // Many radio stations are relays of an internet stream; the original is a fallback
+                if (/^https?:\/\//i.test(stream.direct_source || '')) channel.direct = stream.direct_source.trim();
+            }
+            return channel;
+        });
     } catch (error) {
         console.error("Xtream Fetch Error:", error);
         throw error;

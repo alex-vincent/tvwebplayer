@@ -6,8 +6,10 @@ import SearchScreen from './components/Layout/SearchScreen'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import VodView from './components/Vod/VodView'
 import SportsView from './components/Sports/SportsView'
+import RadioView from './components/Radio/RadioView'
+import RadioBar from './components/Radio/RadioBar'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
-import { useStore, loadSavedState } from './store/useStore'
+import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
 import { requestPersistentStorage } from './utils/idbStorage'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppearance } from './theme'
@@ -34,11 +36,13 @@ function App() {
     const hasServers = useVodStore((s) => s.mediaServers.length > 0);
     const sportsEnabled = useVodStore((s) => s.sportsEnabled);
     const vodAvailable = useVodAvailable();
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
     // With only a media server (no TV playlist) there's no Live TV or Sports to show: open Movies instead
     const isVodSection = (s) => s === 'movie' || s === 'series';
     const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
     const showVod = vodAvailable && isVodSection(section);
     const showSports = hasChannels && sportsEnabled && section === 'sports';
+    const showRadio = hasRadio && section === 'radio';
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
@@ -118,18 +122,22 @@ function App() {
             <Sidebar />
             {/* isolate: nothing inside (e.g. the docked video) can stack above the sidebar overlay */}
             <main className="flex-1 h-full min-w-0 relative isolate">
-                {(forceShowPlaylistManager || (!hasChannels && !(hasServers && vodAvailable))) ? (
+                {(forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable))) ? (
                     <PlaylistManager />
                 ) : showVod ? (
                     <VodView type={section} />
                 ) : showSports ? (
                     <SportsView />
+                ) : showRadio ? (
+                    <RadioView />
                 ) : (
                     // Live TV: the docked video above the guide, empty until a channel is picked
                     <WatchPage channel={selectedChannel} />
                 )}
             </main>
             </div>
+            {/* Keeps playing while you browse the other tabs */}
+            <RadioBar />
         </div>
     );
 }

@@ -42,6 +42,10 @@ export const useStore = create(
             xmltvData: null, // Parsed EPG data: { channelKey: [{ title, description, startMs, endMs }] }
             xmltvLastRefresh: null, // Timestamp of last EPG refresh
             customEpgUrl: '', // Custom EPG URL provided by user
+            radioStations: [], // stations the playlist marks as radio (kept out of Live TV)
+            radioFavorites: [], // station URLs
+            radioPlaying: null, // { station, queue } while the radio bar is open
+            radioPaused: false,
             theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
             accent: 'neutral', // see ACCENTS in theme.js
             uiScale: 'compact', // see UI_SCALES in theme.js
@@ -58,10 +62,26 @@ export const useStore = create(
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
             setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
 
-            setChannels: (channels) => set((state) => {
+            // Radio stations go to the Radio tab; everything else is Live TV
+            setChannels: (all) => set((state) => {
+                const channels = all.filter((c) => !c.radio);
+                const radioStations = all.filter((c) => c.radio);
                 const providerGroups = groupsIn(channels);
-                return { ...orderByGroups(channels, state.groupOrder, providerGroups), providerGroups };
+                return { ...orderByGroups(channels, state.groupOrder, providerGroups), providerGroups, radioStations };
             }),
+
+            // Starts a station; queue is the list it was picked from, for next/previous
+            playRadio: (station, queue) => set((state) => ({
+                radioPlaying: { station, queue: queue || state.radioPlaying?.queue || [station] },
+                radioPaused: false,
+            })),
+            setRadioPaused: (radioPaused) => set({ radioPaused }),
+            stopRadio: () => set({ radioPlaying: null, radioPaused: false }),
+            toggleRadioFavorite: (url) => set((state) => ({
+                radioFavorites: state.radioFavorites.includes(url)
+                    ? state.radioFavorites.filter((u) => u !== url)
+                    : [...state.radioFavorites, url],
+            })),
 
             // Reorder categories (and their channels); [] goes back to the playlist's order
             setGroupOrder: (groupOrder) => set((state) => {
@@ -112,6 +132,8 @@ export const useStore = create(
                     channels: [],
                     groups: [],
                     favorites: [],
+                    radioStations: [],
+                    radioPlaying: null,
                     selectedChannel: null,
                     xmltvData: null,
                     xmltvLastRefresh: null
@@ -125,6 +147,8 @@ export const useStore = create(
                 set({
                     channels: [],
                     groups: [],
+                    radioStations: [],
+                    radioPlaying: null,
                     selectedChannel: null,
                     currentGroup: 'All',
                     searchQuery: '',
@@ -139,6 +163,8 @@ export const useStore = create(
             resetStore: () => set({
                 channels: [],
                 groups: [],
+                radioStations: [],
+                radioPlaying: null,
                 favorites: [],
                 selectedChannel: null,
                 currentGroup: 'All',
@@ -162,6 +188,8 @@ export const useStore = create(
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,
                 customEpgUrl: state.customEpgUrl,
+                radioStations: state.radioStations,
+                radioFavorites: state.radioFavorites,
                 theme: state.theme,
                 accent: state.accent,
                 uiScale: state.uiScale,
@@ -185,6 +213,31 @@ export const selectVisibleChannels = (s) => {
     const favorites = new Set(s.favorites);
     const result = s.channels.filter((c) => !hidden.has(c.group) || favorites.has(c.name));
     visibleMemo = { channels: s.channels, hidden: s.hiddenGroups, favorites: s.favorites, result };
+    return result;
+};
+
+// Live TV categories that are really audio: radio, satellite radio and cable music services
+const RADIO_GROUP = /\bradio\b|sirius\s?xm|\bsxm\b|music choice|stingray music|\bdmx\b/i;
+export const isRadioGroup = (group) => RADIO_GROUP.test(group || '');
+
+/**
+ * Everything the Radio tab lists: stations the playlist marks as radio, then Live TV channels
+ * in radio and music categories (many providers put radio there). Same array until either changes.
+ */
+let radioMemo = { stations: null, channels: null, hidden: null, result: [] };
+export const selectRadioStations = (s) => {
+    if (radioMemo.stations === s.radioStations && radioMemo.channels === s.channels && radioMemo.hidden === s.hiddenGroups) {
+        return radioMemo.result;
+    }
+    const hidden = new Set(s.hiddenGroups || []);
+    const seen = new Set();
+    const result = [];
+    for (const c of [...(s.radioStations || []), ...s.channels.filter((c) => isRadioGroup(c.group) && !hidden.has(c.group))]) {
+        if (!c.url || seen.has(c.url)) continue;
+        seen.add(c.url);
+        result.push(c);
+    }
+    radioMemo = { stations: s.radioStations, channels: s.channels, hidden: s.hiddenGroups, result };
     return result;
 };
 

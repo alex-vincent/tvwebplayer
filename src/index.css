@@ -184,3 +184,12 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* Radio: the "now playing" bars */
+@keyframes radio-eq {
+    from { transform: scaleY(0.3); }
+    to { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    [style*="radio-eq"] { animation: none !important; transform: scaleY(0.6); }
+}

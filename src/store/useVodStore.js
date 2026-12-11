@@ -17,7 +17,7 @@ export const useVodStore = create(
         (set, get) => ({
             vodEnabled: true, // Settings toggle: show Movies and Series
             sportsEnabled: true, // Settings toggle: show the Sports tab
-            section: 'live', // 'live' | 'sports' | 'movie' | 'series'
+            section: 'live', // 'live' | 'sports' | 'radio' | 'movie' | 'series'
             category: { movie: null, series: null }, // selected category id per type; null = home
             search: '',
             sort: 'default',

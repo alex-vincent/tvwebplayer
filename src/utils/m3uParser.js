@@ -30,6 +30,8 @@ export const parseM3U = (m3uString) => {
             };
             if (epgId) currentChannel.epgId = epgId;
             if (tvgName) currentChannel.tvgName = tvgName;
+            // Playlists mark radio stations with radio="true"
+            if (/\bradio="(true|1)"/i.test(info)) currentChannel.radio = true;
         } else if (line.startsWith('http') && currentChannel) {
             // Add URL to current channel and push to list
             currentChannel.url = line;
