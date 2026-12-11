@@ -197,8 +197,7 @@ const SearchScreen = () => {
         useVodStore.getState().setSection('live');
         const store = useStore.getState();
         store.setForceShowPlaylistManager(false);
-        store.setSelectedChannel(null);
-        store.setCurrentGroup(group);
+        store.setCurrentGroup(group); // a channel that's playing keeps playing, docked above the guide
     };
 
     /** "Search for …": the full results — the filtered guide, or the movies/series results page. */
@@ -210,7 +209,6 @@ const SearchScreen = () => {
         store.setForceShowPlaylistManager(false);
         if (scope === 'live') {
             useVodStore.getState().setSection('live');
-            store.setSelectedChannel(null);
             store.setCurrentGroup('All');
             store.setSearchQuery(q);
         } else {

@@ -46,6 +46,8 @@ const WatchPage = ({ channel }) => {
     const [resizing, setResizing] = useState(false);
     const dragFrame = useRef(0);
     const setSelectedChannel = useStore((s) => s.setSelectedChannel);
+    const currentGroup = useStore((s) => s.currentGroup);
+    const searchQuery = useStore((s) => s.searchQuery);
     const [minimized, setMinimized] = useState(false); // phone mini player (bottom right)
     const swipe = useRef(null);
     const hasVideo = !!channel;
@@ -170,6 +172,16 @@ const WatchPage = ({ channel }) => {
         if (page && page.scrollTop > maxScroll / 2) scrollToVideo();
         else scrollToGuide();
     }, [maxScroll, scrollToVideo, scrollToGuide]);
+
+    // Browsing to another category (or searching the guide) keeps the video playing, docked so
+    // the guide shows. Not on the first render: a channel opened full-size stays full-size.
+    const browsed = useRef({ currentGroup, searchQuery });
+    useEffect(() => {
+        const was = browsed.current;
+        if (was.currentGroup === currentGroup && was.searchQuery === searchQuery) return;
+        browsed.current = { currentGroup, searchQuery };
+        if (hasVideo && !portrait) scrollToGuide();
+    }, [currentGroup, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Picking a channel in the guide plays it and keeps you in the guide
     const playChannel = useCallback((next) => {

@@ -213,8 +213,7 @@ const Sidebar = () => {
 
     const handleSelectGroup = (group) => {
         if (section !== 'live') setSection('live');
-        setCurrentGroup(group);
-        setSelectedChannel(null);
+        setCurrentGroup(group); // a channel that's playing keeps playing, docked above the guide
         setForceShowPlaylistManager(false);
     };
 
