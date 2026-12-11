@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 1500;
+// Last measured download speed, so a new channel's quality can step up as soon as it has started
+let lastBandwidthEstimate = null;
 const isDolbyCodec = (codec) => /^(ac-3|ec-3|ac3|eac3)$/i.test(codec || '');
 
 /**
@@ -101,7 +103,27 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
     const [streamInfo, setStreamInfo] = useState({ format: null, audio: [], convertMs: null, error: null });
     const [infoOpen, setInfoOpen] = useState(false);
     const controlsTimeout = useRef(null);
+    // Channel switching: the previous channel's last frame stays up until the new one is playing,
+    // instead of a black screen
+    const frameRef = useRef(null); // canvas holding the held frame
+    const frameHeld = useRef(false);
+    const [switching, setSwitching] = useState(true); // loading a channel, until it plays
+    const [holdFrame, setHoldFrame] = useState(false);
+    const captureFrame = () => {
+        const video = videoRef.current;
+        const canvas = frameRef.current;
+        if (!video || !canvas || !video.videoWidth || video.readyState < 2) return false;
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        try {
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            return true;
+        } catch {
+            return false;
+        }
+    };
     const blocked = httpsOnly && isInsecureUrl(streamUrl);
+    const showHeldFrame = holdFrame && switching && !error && !blocked;
     // Before handing the stream to VLC: providers often allow only one stream at a time
     const stopForExternal = () => {
         videoRef.current?.pause();
@@ -126,6 +148,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
     useEffect(() => {
         const video = videoRef.current;
         if (blocked || !video) return;
+        setSwitching(true);
+        setHoldFrame(frameHeld.current);
+        frameHeld.current = false;
         setError(null);
         setIsBuffering(true);
         setAudioIssue(null);
@@ -139,6 +164,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 // Autoplay blocked (e.g. with sound): leave paused and let the user press play
                 setIsPlaying(false);
                 setIsBuffering(false);
+                setSwitching(false);
             });
         };
 
@@ -211,6 +237,10 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
 
             hls = new Hls({
                 lowLatencyMode: true,
+                // Start at the lowest quality so the first picture arrives sooner, then step up
+                startLevel: 0,
+                startFragPrefetch: true,
+                ...(lastBandwidthEstimate ? { abrEwmaDefaultEstimate: lastBandwidthEstimate } : {}),
                 debug: logger,
                 // Always on: even browsers with Dolby support need it, since hls.js can't play E-AC-3 from MPEG-TS
                 fLoader: createDolbyLoader(Hls.DefaultConfig.loader, onDolbyStatus),
@@ -268,6 +298,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 hls.destroy();
             });
             return () => {
+                frameHeld.current = captureFrame(); // before the picture goes
+                if (Number.isFinite(hls.bandwidthEstimate) && hls.bandwidthEstimate > 0) lastBandwidthEstimate = hls.bandwidthEstimate;
                 hls.destroy();
                 hlsRef.current = null;
             };
@@ -283,6 +315,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
             video.addEventListener('loadedmetadata', tryPlay);
             video.addEventListener('error', onError);
             return () => {
+                frameHeld.current = captureFrame();
                 video.removeEventListener('loadedmetadata', tryPlay);
                 video.removeEventListener('error', onError);
                 video.removeAttribute('src');
@@ -301,7 +334,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
         const onPlay = () => setIsPlaying(true);
         const onPause = () => setIsPlaying(false);
         const onWaiting = () => setIsBuffering(true);
-        const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); };
+        const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); setSwitching(false); };
         const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); };
         video.addEventListener('play', onPlay);
         video.addEventListener('pause', onPause);
@@ -435,6 +468,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 playsInline
             />
 
+            {/* The previous channel's last frame, held while the new one loads (appears at once, fades out) */}
+            <div className={`absolute inset-0 pointer-events-none ${showHeldFrame ? 'opacity-100' : 'opacity-0 transition-opacity duration-300'}`} aria-hidden="true">
+                <canvas ref={frameRef} className="w-full h-full object-contain" />
+            </div>
+
             {/* Center status: buffering, blocked or error */}
             {(blocked || error || (isBuffering && !error)) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
@@ -455,7 +493,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                             <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} light={blocked} />
                         </div>
                     ) : (
-                        <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading stream" />
+                        // Over a held frame, only if the switch is taking a while
+                        <Loader2 className={`animate-spin text-white/80 ${showHeldFrame ? 'delayed-appear' : ''}`} size={48} aria-label="Loading stream" />
                     )}
                 </div>
             )}
