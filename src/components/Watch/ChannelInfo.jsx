@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
-import { Monitor, Star, Maximize2, X as XIcon } from 'lucide-react';
+import { Monitor, Star, Maximize2, Play, X as XIcon } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
 /** Channel details shown beside the docked video: logo, name, what's on and what's next. */
 const MIN_WIDTH = 200; // narrower than this (the video was dragged almost full width): show nothing
 
-/** width: the panel's width in px, so it can drop extras when it's narrow. */
-const ChannelInfo = ({ channel, onExpand, onClose, width = 600 }) => {
+/**
+ * width: the panel's width in px, so it can drop extras when it's narrow.
+ * onPlay: set when the channel isn't playing yet (a preview beside the empty video panel);
+ * shows a Watch button in place of close.
+ */
+const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
     const narrow = width < 360;
     const wide = width >= 560;
     const { name, group, logo } = channel;
@@ -58,6 +62,17 @@ const ChannelInfo = ({ channel, onExpand, onClose, width = 600 }) => {
                 >
                     <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>
+                {onPlay && (
+                    <button
+                        onClick={onPlay}
+                        title={`Watch ${name}`}
+                        aria-label={`Watch ${name}`}
+                        className="flex-shrink-0 flex items-center gap-1.5 p-2 rounded-full text-sm font-medium bg-tv-accent text-tv-on-accent hover:opacity-90 transition"
+                    >
+                        <Play size={14} fill="currentColor" aria-hidden="true" />
+                        {!narrow && <span className="pr-1">Watch</span>}
+                    </button>
+                )}
                 {onClose && (
                     <button
                         onClick={onClose}
@@ -86,7 +101,7 @@ const ChannelInfo = ({ channel, onExpand, onClose, width = 600 }) => {
                 <div className="flex-1 min-w-0">
                     {current ? (
                         <>
-                            <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">Now playing</p>
+                            <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">{onPlay ? 'On now' : 'Now playing'}</p>
                             <h3 className="text-sm lg:text-base font-semibold mt-0.5 truncate">{current.title || 'Untitled'}</h3>
                             <div className="flex items-center gap-2 mt-1.5 text-xs text-tv-muted tabular-nums">
                                 <span>{formatProgramTime(current.startMs)}</span>

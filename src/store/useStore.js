@@ -188,6 +188,24 @@ export const selectVisibleChannels = (s) => {
     return result;
 };
 
+/** The channels the TV guide lists for a category and search, in guide order. */
+export const filterGuideChannels = (channels, currentGroup, favoriteSet, searchQuery) => {
+    let base = channels;
+    if (currentGroup === 'Favorites') {
+        base = channels.filter(c => favoriteSet.has(c.name));
+    } else if (currentGroup !== 'All') {
+        base = channels.filter(c => c.group === currentGroup);
+    }
+    if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        base = base.filter(c =>
+            c.name.toLowerCase().includes(q) ||
+            (c.group && c.group.toLowerCase().includes(q))
+        );
+    }
+    return base;
+};
+
 /** Resolves once saved state (channels, settings and EPG) has been loaded from IndexedDB. */
 export const loadSavedState = async () => {
     await new Promise((resolve) => {

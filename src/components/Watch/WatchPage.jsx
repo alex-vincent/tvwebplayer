@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Player from '../Player/Player';
 import EPGGrid from '../Dashboard/EPGGrid';
 import ChannelInfo from './ChannelInfo';
-import { useStore } from '../../store/useStore';
+import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
 import { Tv, X as XIcon } from 'lucide-react';
 
 const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
@@ -31,8 +31,9 @@ const readDockShare = () => {
  * shrinks it into a panel at the top left, with channel info beside it and the TV guide below.
  * The video element is never remounted, so playback carries on while it moves.
  * Fullscreen applies to this whole page, so the guide stays reachable in fullscreen too.
- * With no channel picked yet, the dock shows an empty video panel above the guide; the first
- * channel picked plays there, still docked.
+ * With no channel picked yet, the dock shows an empty video panel above the guide, with the
+ * guide's first channel (and what's on it now) beside it; the first channel picked plays there,
+ * still docked.
  */
 const WatchPage = ({ channel }) => {
     const pageRef = useRef(null);
@@ -48,10 +49,18 @@ const WatchPage = ({ channel }) => {
     const setSelectedChannel = useStore((s) => s.setSelectedChannel);
     const currentGroup = useStore((s) => s.currentGroup);
     const searchQuery = useStore((s) => s.searchQuery);
+    const visibleChannels = useStore(selectVisibleChannels);
+    const favorites = useStore((s) => s.favorites);
     const [minimized, setMinimized] = useState(false); // phone mini player (bottom right)
     const swipe = useRef(null);
     const hasVideo = !!channel;
     const hadVideo = useRef(hasVideo);
+
+    // Nothing playing: preview the guide's first channel beside the empty video panel
+    const previewChannel = useMemo(() => {
+        if (hasVideo) return null;
+        return filterGuideChannels(visibleChannels, currentGroup, new Set(favorites), searchQuery)[0] || null;
+    }, [hasVideo, visibleChannels, currentGroup, favorites, searchQuery]);
 
     const mini = dockedVideoSize(size.width, size.height, dockShare);
     const maxScroll = Math.max(1, size.height - mini.h);
@@ -326,7 +335,9 @@ const WatchPage = ({ channel }) => {
                         )}
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
-                        {hasVideo && <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />}
+                        {hasVideo
+                            ? <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />
+                            : previewChannel && <ChannelInfo channel={previewChannel} onPlay={() => playChannel(previewChannel)} width={portrait ? size.width : size.width - mini.w} />}
                     </div>
 
                     {/* Drag bar: resizes the docked video (double-click to reset) */}
