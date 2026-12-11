@@ -13,6 +13,13 @@ export const httpsOnly = !isElectron;
 
 export const defaultScheme = httpsOnly ? 'https://' : 'http://';
 
+/** Adds https:// to an address typed without a scheme: "provider.com" -> "https://provider.com". */
+export const withScheme = (url) => {
+    const u = String(url || '').trim();
+    if (!u || /^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return u;
+    return `https://${u.replace(/^\/+/, '')}`;
+};
+
 // http://localhost is treated as secure by browsers, so it's allowed (handy for local testing)
 export const isInsecureUrl = (url) =>
     /^\s*http:\/\//i.test(String(url || '')) &&

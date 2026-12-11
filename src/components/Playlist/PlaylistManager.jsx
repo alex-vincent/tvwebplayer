@@ -11,7 +11,7 @@ import { useVodStore } from '../../store/useVodStore';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
-import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
+import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
@@ -38,6 +38,11 @@ const Section = ({ icon: Icon, title, description, children }) => (
 
 const Field = ({ label, hint, icon: Icon, mono, ...inputProps }) => {
     const id = useId();
+    // Address fields are plain text, so the browser doesn't reject "provider.com" for lacking
+    // https://; the forms add it themselves (withScheme)
+    if (inputProps.type === 'url') {
+        inputProps = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, ...inputProps, type: 'text' };
+    }
     return (
         <div className="space-y-1.5">
             <label htmlFor={id} className="text-sm font-medium text-tv-muted">{label}</label>
@@ -335,8 +340,10 @@ const MediaServers = () => {
     const [open, setOpen] = useState(false);
 
     const add = async () => {
-        if (!form.url || !form.user) return;
-        if (httpsOnly && isInsecureUrl(form.url)) {
+        const serverUrl = withScheme(form.url);
+        if (!serverUrl || !form.user) return;
+        if (serverUrl !== form.url) setForm({ ...form, url: serverUrl });
+        if (httpsOnly && isInsecureUrl(serverUrl)) {
             setError(insecureUrlMessage('The server address'));
             return;
         }
@@ -344,8 +351,8 @@ const MediaServers = () => {
         setError(null);
         try {
             const result = kind === 'silo'
-                ? await signInSilo(form.url, form.user, form.pass)
-                : await signInJellyfin(form.url, form.user, form.pass);
+                ? await signInSilo(serverUrl, form.user, form.pass)
+                : await signInJellyfin(serverUrl, form.user, form.pass);
             const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
             addMediaServer({ id, kind, ...result });
             setForm({ url: '', user: '', pass: '' });
@@ -793,15 +800,17 @@ const PlaylistManager = () => {
     };
 
     const handleFetchM3U = async () => {
-        if (!url) return;
-        if (httpsOnly && isInsecureUrl(url)) {
+        const playlistUrl = withScheme(url);
+        if (!playlistUrl) return;
+        if (playlistUrl !== url) setUrl(playlistUrl);
+        if (httpsOnly && isInsecureUrl(playlistUrl)) {
             setError(insecureUrlMessage('The playlist URL'));
             return;
         }
         setLoading(true);
         setError(null);
         try {
-            const fetched = await fetchPlaylist(url);
+            const fetched = await fetchPlaylist(playlistUrl);
             if (fetched.length === 0) throw new Error('The playlist has no channels.');
             setChannels(fetched);
             setChangingSource(false);
@@ -814,8 +823,9 @@ const PlaylistManager = () => {
     };
 
     const handleFetchXtream = async () => {
-        const credentials = xtream;
+        const credentials = { ...xtream, url: withScheme(xtream.url) };
         if (!credentials.url || !credentials.user || !credentials.pass) return;
+        if (credentials.url !== xtream.url) setXtream(credentials);
         if (httpsOnly && isInsecureUrl(credentials.url)) {
             setError(insecureUrlMessage('The Xtream server URL'));
             return;
@@ -839,17 +849,19 @@ const PlaylistManager = () => {
 
     // Errors show under the Stalker form, or beside "Reload channels" when reloading
     const handleFetchStalker = async (report = setStalkerError) => {
-        if (!stalker.url || !stalker.mac) return;
-        if (httpsOnly && isInsecureUrl(stalker.url)) {
+        const portal = { ...stalker, url: withScheme(stalker.url) };
+        if (!portal.url || !portal.mac) return;
+        if (portal.url !== stalker.url) setStalker(portal);
+        if (httpsOnly && isInsecureUrl(portal.url)) {
             report(insecureUrlMessage('The Stalker portal URL'));
             return;
         }
         setLoading(true);
         report(null);
         try {
-            setStalkerCredentials(stalker);
-            const { token } = await loginStalker(stalker.url, stalker.mac);
-            const fetched = await fetchStalkerChannels(stalker.url, stalker.mac, token);
+            setStalkerCredentials(portal);
+            const { token } = await loginStalker(portal.url, portal.mac);
+            const fetched = await fetchStalkerChannels(portal.url, portal.mac, token);
             setChannels(fetched);
             setChangingSource(false);
             setForceShowPlaylistManager(false);
@@ -881,7 +893,7 @@ const PlaylistManager = () => {
         setRefreshingEpg(true);
         setEpgError(null);
         try {
-            const epgUrl = customEpgUrl ||
+            const epgUrl = withScheme(customEpgUrl) ||
                 xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass);
             const parsedData = await loadEPG(epgUrl, channels);
             setXmltvData(parsedData, Date.now());
@@ -1020,7 +1032,7 @@ const PlaylistManager = () => {
                                     autoComplete="url"
                                     value={xtream.url}
                                     onChange={(e) => setXtream({ ...xtream, url: e.target.value })}
-                                    placeholder={`${defaultScheme}your-provider.com:8080`}
+                                    placeholder={`${defaultScheme}your-provider.com`}
                                     required
                                 />
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1094,6 +1106,7 @@ const PlaylistManager = () => {
                                 inputMode="url"
                                 value={customEpgUrl}
                                 onChange={(e) => setCustomEpgUrl(e.target.value)}
+                                onBlur={(e) => { const v = withScheme(e.target.value); if (v !== e.target.value) setCustomEpgUrl(v); }}
                                 placeholder="https://example.com/epg.xml"
                             />
 
