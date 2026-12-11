@@ -469,6 +469,7 @@ const HiddenCategories = () => {
         groups: s.groups, channels: s.channels, hiddenGroups: s.hiddenGroups, setGroupsHidden: s.setGroupsHidden,
     })));
     const [filter, setFilter] = useState('');
+    const [view, setView] = useState('all'); // 'all' | 'shown' | 'hidden'
     const counts = useMemo(() => {
         const map = new Map();
         for (const c of channels) map.set(c.group, (map.get(c.group) || 0) + 1);
@@ -477,9 +478,18 @@ const HiddenCategories = () => {
     const hidden = useMemo(() => new Set(hiddenGroups), [hiddenGroups]);
     const all = groups.filter((g) => g !== 'All');
     const q = filter.trim().toLowerCase();
-    const matching = q ? all.filter((g) => g.toLowerCase().includes(q)) : all;
     const hiddenCount = all.filter((g) => hidden.has(g)).length;
-    const bulk = q ? `${matching.length} matching` : 'all';
+    const matching = all.filter((g) => (!q || g.toLowerCase().includes(q)) &&
+        (view === 'all' || (view === 'hidden') === hidden.has(g)));
+    const bulk = q || view !== 'all' ? `${matching.length} listed` : 'all';
+    const views = [
+        { id: 'all', label: 'All', count: all.length },
+        { id: 'shown', label: 'Shown', count: all.length - hiddenCount },
+        { id: 'hidden', label: 'Hidden', count: hiddenCount },
+    ];
+    const emptyText = view === 'hidden' ? (q ? `No hidden categories match “${filter}”.` : 'No hidden categories.')
+        : view === 'shown' ? (q ? `No shown categories match “${filter}”.` : 'Every category is hidden.')
+        : `No categories match “${filter}”.`;
 
     return (
         <div className="space-y-3">
@@ -514,6 +524,19 @@ const HiddenCategories = () => {
                     <Eye size={14} aria-hidden="true" /> Show {bulk}
                 </button>
             </div>
+            <div role="radiogroup" aria-label="Show in the list" className="inline-flex gap-1 p-1 rounded-lg bg-tv-field border border-tv-border">
+                {views.map(({ id, label, count }) => (
+                    <button
+                        key={id}
+                        role="radio"
+                        aria-checked={view === id}
+                        onClick={() => setView(id)}
+                        className={`px-3 py-1 rounded-md text-xs font-semibold transition ${view === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                    >
+                        {label} <span className="tabular-nums opacity-70">{count.toLocaleString()}</span>
+                    </button>
+                ))}
+            </div>
             <ul className="max-h-80 overflow-y-auto thin-scrollbar rounded-lg border border-tv-border divide-y divide-tv-border/60">
                 {matching.map((g) => {
                     const isHidden = hidden.has(g);
@@ -534,7 +557,7 @@ const HiddenCategories = () => {
                         </li>
                     );
                 })}
-                {!matching.length && <li className="px-3 py-6 text-center text-sm text-tv-subtle">No categories match “{filter}”.</li>}
+                {!matching.length && <li className="px-3 py-6 text-center text-sm text-tv-subtle">{emptyText}</li>}
             </ul>
         </div>
     );
