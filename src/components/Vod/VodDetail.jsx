@@ -155,12 +155,23 @@ const startDownload = async (detail, type, id, ext) => {
 };
 
 /**
- * Shown under Play when the file's details say this browser can't play it (or only without
- * sound), with ways to watch it in VLC instead. Play stays available: the check can be wrong.
+ * Ways to watch it in VLC or a new tab, under Play. Shown straight away: they only need the
+ * file's link, not its details (which can take a while to read from the provider).
+ * Once the details say this browser can't play it (or only without sound), it becomes a
+ * warning. Play stays available: the check can be wrong.
  */
 const PlayNotice = ({ check, detail, type, id, ext, title }) => {
-    if (!check) return null;
     const source = getSource(detail.source);
+    if (!check) {
+        // Xtream links need the file type, which may only arrive with the title's info
+        if (!ext && source?.kind === 'xtream') return null;
+        return (
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="text-xs text-white/60">Or watch outside the browser:</span>
+                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext)} title={title} className="!items-start" />
+            </div>
+        );
+    }
     return (
         <div role="status" className="mt-4 max-w-2xl flex items-start gap-3 p-3.5 rounded-xl bg-black/55 border border-amber-400/30 backdrop-blur-sm">
             <AlertTriangle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
