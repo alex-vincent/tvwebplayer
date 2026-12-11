@@ -276,7 +276,7 @@ const Sidebar = () => {
             aria-label="Channel navigation"
             style={isSidebarOpen ? { width } : undefined}
             className={`lg:h-full bg-tv-bg border-r border-tv-border lg:border-transparent flex flex-col flex-shrink-0 ${resizing ? '' : 'transition-[width,transform] duration-300'}
-                fixed top-12 bottom-0 left-0 z-50 lg:relative lg:top-auto lg:bottom-auto ${sizeClasses}`}
+                fixed top-[calc(3rem+env(safe-area-inset-top))] bottom-0 left-[env(safe-area-inset-left)] z-50 lg:relative lg:top-auto lg:bottom-auto lg:left-auto ${sizeClasses}`}
         >
             {isSidebarOpen ? (
                 <div className="relative flex flex-col h-full w-full">
