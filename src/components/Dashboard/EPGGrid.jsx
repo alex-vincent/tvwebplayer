@@ -44,9 +44,14 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowSta
         >
             {/* Channel cell - sticky to the left */}
             <div
-                className={`flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} transition-colors ${isActive ? 'bg-tv-hover' : 'bg-tv-surface group-hover:bg-tv-field'}`}
+                className={`flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} bg-tv-surface`}
                 style={{ width: layout.channelWidth }}
             >
+                {/* Hover/selected highlight: an inset rounded block, the same shape as the programme blocks beside it */}
+                <span
+                    className={`absolute inset-y-1 left-1 right-0.5 rounded-lg transition-colors ${isActive ? 'bg-tv-hover' : 'group-hover:bg-tv-field'}`}
+                    aria-hidden="true"
+                />
                 <div className={`${layout.compact ? 'w-7 h-7 rounded-md' : 'w-10 h-10 rounded-lg'} flex-shrink-0 bg-tv-field flex items-center justify-center relative`}>
                     {channel.logo ? (
                         <img src={channel.logo} alt="" loading="lazy" decoding="async" className={`${layout.compact ? 'w-6 h-6' : 'w-8 h-8'} object-contain`} />
@@ -54,7 +59,7 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowSta
                         <Monitor size={layout.compact ? 13 : 16} className="text-tv-subtle" aria-hidden="true" />
                     )}
                 </div>
-                <span className="flex-1 min-w-0" title={channel.name}>
+                <span className="relative flex-1 min-w-0" title={channel.name}>
                     {/* Phones: the name may wrap to a second line rather than cut off early */}
                     <span className={`block ${layout.compact ? 'text-[0.8125rem] leading-tight line-clamp-2 break-words' : 'text-sm truncate'} ${isActive ? 'font-semibold text-tv-text' : 'text-tv-muted'}`}>{channel.name}</span>
                     {isActive && <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Watching</span>}
@@ -64,7 +69,7 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowSta
                     onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
                     aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
                     aria-pressed={isFavorite}
-                    className={`${layout.compact ? 'p-1 -mr-1' : 'p-1.5'} flex-shrink-0 rounded-full hover:bg-tv-field transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
+                    className={`relative ${layout.compact ? 'p-1 -mr-1' : 'p-1.5'} flex-shrink-0 rounded-full hover:bg-tv-hover transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
                 >
                     <Star size={layout.compact ? 13 : 15} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>}
