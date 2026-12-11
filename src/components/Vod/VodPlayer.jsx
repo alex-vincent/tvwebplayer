@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
-const CONTROLS_HIDE_DELAY = 3000;
+const CONTROLS_HIDE_DELAY = 1500;
 const SAVE_EVERY_SECS = 10;
 const SKIP_SECS = 10;
 const NEXT_COUNTDOWN = 10;

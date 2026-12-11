@@ -11,7 +11,7 @@ import {
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2
 } from 'lucide-react';
 
-const CONTROLS_HIDE_DELAY = 3000;
+const CONTROLS_HIDE_DELAY = 1500;
 const isDolbyCodec = (codec) => /^(ac-3|ec-3|ac3|eac3)$/i.test(codec || '');
 
 /**
