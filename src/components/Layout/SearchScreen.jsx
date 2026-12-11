@@ -410,7 +410,7 @@ const SearchScreen = () => {
             aria-modal="true"
             aria-label="Search"
             aria-hidden={!open}
-            className={`fixed inset-0 z-[80] flex flex-col bg-tv-bg transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+            className={`fixed inset-0 z-[80] flex flex-col bg-tv-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
         >
             {/* Search box */}
             <div className="flex items-center gap-1.5 px-2 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 border-b border-tv-border bg-tv-surface">

@@ -99,15 +99,17 @@ function App() {
         );
     }
 
+    // Padded for the notch and status bar: the page draws behind them (viewport-fit=cover),
+    // so the strip above the top bar is always the app's own colour, not one Safari guesses.
     return (
-        <div className="flex flex-col h-screen w-screen bg-tv-bg overflow-hidden text-tv-text">
+        <div className="flex flex-col h-screen w-screen bg-tv-bg overflow-hidden text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
             <TopBar />
             <SearchScreen />
             <div className="flex flex-1 min-h-0">
             {/* Backdrop for the overlay sidebar on small screens (below the top bar, so it stays usable) */}
             {isSidebarOpen && (
                 <div
-                    className="fixed inset-x-0 bottom-0 top-12 z-40 bg-black/50 lg:hidden"
+                    className="fixed inset-x-0 bottom-0 top-[calc(3rem+env(safe-area-inset-top))] z-40 bg-black/50 lg:hidden"
                     onClick={toggleSidebar}
                     aria-hidden="true"
                 />
