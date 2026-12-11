@@ -3,7 +3,7 @@ import Player from '../Player/Player';
 import EPGGrid from '../Dashboard/EPGGrid';
 import ChannelInfo from './ChannelInfo';
 import { useStore } from '../../store/useStore';
-import { X as XIcon } from 'lucide-react';
+import { Tv, X as XIcon } from 'lucide-react';
 
 const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
 const MIN_DOCK_H = 120;
@@ -31,6 +31,8 @@ const readDockShare = () => {
  * shrinks it into a panel at the top left, with channel info beside it and the TV guide below.
  * The video element is never remounted, so playback carries on while it moves.
  * Fullscreen applies to this whole page, so the guide stays reachable in fullscreen too.
+ * With no channel picked yet, the dock shows an empty video panel above the guide; the first
+ * channel picked plays there, still docked.
  */
 const WatchPage = ({ channel }) => {
     const pageRef = useRef(null);
@@ -46,6 +48,8 @@ const WatchPage = ({ channel }) => {
     const setSelectedChannel = useStore((s) => s.setSelectedChannel);
     const [minimized, setMinimized] = useState(false); // phone mini player (bottom right)
     const swipe = useRef(null);
+    const hasVideo = !!channel;
+    const hadVideo = useRef(hasVideo);
 
     const mini = dockedVideoSize(size.width, size.height, dockShare);
     const maxScroll = Math.max(1, size.height - mini.h);
@@ -71,13 +75,19 @@ const WatchPage = ({ channel }) => {
         }
         infoRef.current.style.display = '';
         videoBoxRef.current.style.height = '';
-        const p = Math.min(1, Math.max(0, page.scrollTop / maxScroll));
+        const p = hasVideo ? Math.min(1, Math.max(0, page.scrollTop / maxScroll)) : 1;
         dockRef.current.style.height = `${size.height - p * (size.height - mini.h)}px`;
         videoBoxRef.current.style.width = `${size.width - p * (size.width - mini.w)}px`;
         infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
         infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
         setDocked((was) => (was ? p > 0.4 : p > 0.6));
-    }, [size, mini.w, mini.h, maxScroll, portrait, minimized]);
+    }, [size, mini.w, mini.h, maxScroll, portrait, minimized, hasVideo]);
+
+    // The first channel picked from the empty dock plays docked: start scrolled down to the guide
+    useLayoutEffect(() => {
+        if (hasVideo && !hadVideo.current && pageRef.current) pageRef.current.scrollTop = maxScroll;
+        hadVideo.current = hasVideo;
+    }, [hasVideo, maxScroll]);
 
     useLayoutEffect(() => {
         // While resizing, stay pinned to the guide as the page's scroll range changes
@@ -190,7 +200,7 @@ const WatchPage = ({ channel }) => {
 
     const SWIPE = 50; // px
     const onTouchStart = (e) => {
-        if (!portrait || e.touches.length !== 1) return;
+        if (!portrait || !hasVideo || e.touches.length !== 1) return;
         const t = e.touches[0];
         swipe.current = { x: t.clientX, y: t.clientY, dy: 0, vertical: null };
         videoBoxRef.current.style.transition = 'none';
@@ -245,13 +255,13 @@ const WatchPage = ({ channel }) => {
     useEffect(() => {
         const onKey = (e) => {
             if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
-            if (portrait || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+            if (portrait || !hasVideo || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'g') return;
             e.preventDefault();
             toggleGuide();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [toggleGuide, portrait]);
+    }, [toggleGuide, portrait, hasVideo]);
 
     return (
         <div
@@ -259,7 +269,7 @@ const WatchPage = ({ channel }) => {
             onScroll={portrait ? undefined : onScroll}
             className={portrait
                 ? 'h-full w-full flex flex-col overflow-hidden bg-tv-bg'
-                : `h-full w-full overflow-y-auto overflow-x-hidden ${resizing ? '' : 'snap-y snap-mandatory'} bg-tv-bg no-scrollbar ${resizing ? 'cursor-row-resize select-none' : ''}`}
+                : `h-full w-full overflow-y-auto overflow-x-hidden ${resizing || !hasVideo ? '' : 'snap-y snap-mandatory'} bg-tv-bg no-scrollbar ${resizing ? 'cursor-row-resize select-none' : ''}`}
         >
             {/* The dock takes no space in the page; it stays pinned to the top while the page scrolls under it.
                 In portrait it's simply the top of a column: video, then channel info. */}
@@ -275,14 +285,21 @@ const WatchPage = ({ channel }) => {
                             ? 'fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
                             : 'relative'}`}
                     >
-                        <Player
-                            channel={channel}
-                            fullscreenTargetRef={portrait ? undefined : pageRef}
-                            docked={docked}
-                            bare={miniMode}
-                            onShowGuide={portrait ? undefined : scrollToGuide}
-                            onExpand={portrait ? undefined : scrollToVideo}
-                        />
+                        {hasVideo ? (
+                            <Player
+                                channel={channel}
+                                fullscreenTargetRef={portrait ? undefined : pageRef}
+                                docked={docked}
+                                bare={miniMode}
+                                onShowGuide={portrait ? undefined : scrollToGuide}
+                                onExpand={portrait ? undefined : scrollToVideo}
+                            />
+                        ) : (
+                            <div className="h-full w-full flex flex-col items-center justify-center gap-2 px-4 text-center text-white/60 text-sm">
+                                <Tv size={28} aria-hidden="true" />
+                                <p>Pick a channel from the guide below to start watching</p>
+                            </div>
+                        )}
                         {miniMode && (
                             <div className="absolute inset-0 z-30">
                                 <button onClick={() => setMinimized(false)} aria-label="Expand video" className="absolute inset-0" />
@@ -297,7 +314,7 @@ const WatchPage = ({ channel }) => {
                         )}
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
-                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />
+                        {hasVideo && <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />}
                     </div>
 
                     {/* Drag bar: resizes the docked video (double-click to reset) */}
@@ -326,7 +343,12 @@ const WatchPage = ({ channel }) => {
                 </div>
             </div>
 
-            <div className={portrait ? 'hidden' : 'h-full snap-start'} aria-hidden="true" />
+            {/* Room for the full-size video to scroll up into; with nothing playing, just the dock's height */}
+            <div
+                className={portrait ? 'hidden' : hasVideo ? 'h-full snap-start' : ''}
+                style={!portrait && !hasVideo ? { height: mini.h } : undefined}
+                aria-hidden="true"
+            />
             <section
                 className={portrait ? 'flex-1 min-h-0' : 'snap-end'}
                 style={portrait ? undefined : { height: size.height ? size.height - mini.h : '100%' }}

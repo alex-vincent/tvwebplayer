@@ -4,7 +4,6 @@ import Sidebar from './components/Layout/Sidebar'
 import TopBar from './components/Layout/TopBar'
 import SearchScreen from './components/Layout/SearchScreen'
 import PlaylistManager from './components/Playlist/PlaylistManager'
-import EPGGrid from './components/Dashboard/EPGGrid'
 import VodView from './components/Vod/VodView'
 import SportsView from './components/Sports/SportsView'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
@@ -122,10 +121,9 @@ function App() {
                     <VodView type={section} />
                 ) : showSports ? (
                     <SportsView />
-                ) : selectedChannel ? (
-                    <WatchPage channel={selectedChannel} />
                 ) : (
-                    <EPGGrid />
+                    // Live TV: the docked video above the guide, empty until a channel is picked
+                    <WatchPage channel={selectedChannel} />
                 )}
             </main>
             </div>
