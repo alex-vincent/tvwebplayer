@@ -10,6 +10,7 @@ export const useStore = create(
             channels: [],
             groups: [],
             favorites: [],
+            hiddenGroups: [], // Live TV categories hidden from the sidebar, guide, search and Sports
             selectedChannel: null,
             isSidebarOpen: true,
             currentGroup: 'All',
@@ -43,6 +44,16 @@ export const useStore = create(
             },
 
             setFavorites: (favorites) => set({ favorites }),
+
+            // Hide or show categories; leaving one you're viewing goes back to All
+            setGroupsHidden: (groupList, hidden) => set((state) => {
+                const next = new Set(state.hiddenGroups);
+                for (const g of groupList) (hidden ? next.add(g) : next.delete(g));
+                return {
+                    hiddenGroups: [...next],
+                    currentGroup: hidden && next.has(state.currentGroup) ? 'All' : state.currentGroup,
+                };
+            }),
 
             toggleFavorite: (channelName) => set((state) => {
                 const isFav = state.favorites.includes(channelName);
@@ -117,6 +128,7 @@ export const useStore = create(
                 channels: state.channels,
                 groups: state.groups,
                 favorites: state.favorites,
+                hiddenGroups: state.hiddenGroups,
                 isSidebarOpen: state.isSidebarOpen,
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,
@@ -129,6 +141,23 @@ export const useStore = create(
         }
     )
 );
+
+/**
+ * Channels outside hidden categories (favorites always stay). Returns the same array until
+ * channels, hidden categories or favorites change, so it's safe as a store selector.
+ */
+let visibleMemo = { channels: null, hidden: null, favorites: null, result: [] };
+export const selectVisibleChannels = (s) => {
+    if (!s.hiddenGroups?.length) return s.channels;
+    if (visibleMemo.channels === s.channels && visibleMemo.hidden === s.hiddenGroups && visibleMemo.favorites === s.favorites) {
+        return visibleMemo.result;
+    }
+    const hidden = new Set(s.hiddenGroups);
+    const favorites = new Set(s.favorites);
+    const result = s.channels.filter((c) => !hidden.has(c.group) || favorites.has(c.name));
+    visibleMemo = { channels: s.channels, hidden: s.hiddenGroups, favorites: s.favorites, result };
+    return result;
+};
 
 /** Resolves once saved state (channels, settings and EPG) has been loaded from IndexedDB. */
 export const loadSavedState = async () => {
