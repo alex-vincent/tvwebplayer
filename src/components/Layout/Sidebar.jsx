@@ -1,7 +1,7 @@
-import React, { useMemo, useRef, useEffect, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
-import { Monitor, List, Star, Search, X, LayoutGrid, Home, Bookmark, Loader2, EyeOff } from 'lucide-react';
+import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, Loader2, EyeOff } from 'lucide-react';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { useVodCategories, MY_LIST } from '../Vod/VodBrowser';
 import { categoryKey, parseCategoryKey } from '../../utils/vodSources';
@@ -124,7 +124,6 @@ const Sidebar = () => {
         favorites,
         toggleFavorite,
         searchQuery,
-        setSearchQuery,
         setForceShowPlaylistManager,
         forceShowPlaylistManager,
     } = useStore(useShallow((s) => ({
@@ -140,11 +139,9 @@ const Sidebar = () => {
         favorites: s.favorites,
         toggleFavorite: s.toggleFavorite,
         searchQuery: s.searchQuery,
-        setSearchQuery: s.setSearchQuery,
         setForceShowPlaylistManager: s.setForceShowPlaylistManager,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
-    const searchRef = useRef(null);
     const asideRef = useRef(null);
     const [width, setWidth] = useState(savedWidth);
     const [resizing, setResizing] = useState(false);
@@ -183,24 +180,14 @@ const Sidebar = () => {
         e.stopPropagation();
     };
     const vodAvailable = useVodAvailable();
-    const { section, setSection, vodSearch, setVodSearch, setVodCategory, vodPlaying, vodCategoryOpen } = useVodStore(useShallow((s) => ({
+    const { section, setSection, setVodCategory, vodPlaying, vodCategoryOpen } = useVodStore(useShallow((s) => ({
         section: s.section,
         setSection: s.setSection,
-        vodSearch: s.search,
-        setVodSearch: s.setSearch,
         setVodCategory: s.setCategory,
         vodPlaying: !!s.playing,
         vodCategoryOpen: (s.section === 'movie' || s.section === 'series') && !!s.category[s.section],
     })));
     const inVod = vodAvailable && (section === 'movie' || section === 'series');
-
-    // Focus the search box when asked (top bar search button, rail, or the / key)
-    const searchFocusRequest = useStore((s) => s.searchFocusRequest);
-    useEffect(() => {
-        if (!searchFocusRequest) return;
-        const t = setTimeout(() => searchRef.current?.focus(), 50); // after the panel opens
-        return () => clearTimeout(t);
-    }, [searchFocusRequest]);
 
     const closeOnSmallScreen = () => {
         if (isSmallScreen()) toggleSidebar();
@@ -313,33 +300,7 @@ const Sidebar = () => {
                     >
                         <span className={`absolute top-0 right-0 h-full w-0.5 transition-colors ${resizing ? 'bg-tv-accent' : 'bg-transparent group-hover/resize:bg-tv-accent/70 group-focus-visible/resize:bg-tv-accent/70'}`} aria-hidden="true" />
                     </div>
-                    {/* Header: search (the top bar has the name, sections and settings) */}
-                    <div className="px-1 pt-2 pb-2">
-                        {/* Search */}
-                        <div className="relative group px-0.5">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg transition-colors pointer-events-none" size={16} aria-hidden="true" />
-                            <input
-                                ref={searchRef}
-                                type="search"
-                                value={inVod ? vodSearch : searchQuery}
-                                onChange={(e) => (inVod ? setVodSearch : setSearchQuery)(e.target.value)}
-                                placeholder={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}…` : 'Search channels…'}
-                                aria-label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'}
-                                className="w-full bg-tv-field border border-transparent rounded-lg py-2 pl-9 pr-8 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
-                            />
-                            {(inVod ? vodSearch : searchQuery) && (
-                                <button
-                                    onClick={() => (inVod ? setVodSearch : setSearchQuery)('')}
-                                    aria-label="Clear search"
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded text-tv-subtle hover:text-tv-text"
-                                >
-                                    <X size={16} />
-                                </button>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto pl-1 pr-0.5 space-y-4 pb-4 thin-scrollbar">
+                    <div className="flex-1 overflow-y-auto pl-1 pr-0.5 pt-3 space-y-4 pb-4 thin-scrollbar">
                         {inVod && <VodCategoryNav key={section} type={section} onPick={handlePickVodCategory} />}
 
                         {!inVod && <>

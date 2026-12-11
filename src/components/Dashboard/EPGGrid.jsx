@@ -1,7 +1,7 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
-import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX } from 'lucide-react';
+import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
 import { uiScaleFactor } from '../../theme';
@@ -125,6 +125,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         currentGroup,
         setSelectedChannel,
         searchQuery,
+        setSearchQuery,
         favorites,
         toggleFavorite,
         xtreamCredentials,
@@ -137,6 +138,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         currentGroup: s.currentGroup,
         setSelectedChannel: s.setSelectedChannel,
         searchQuery: s.searchQuery,
+        setSearchQuery: s.setSearchQuery,
         favorites: s.favorites,
         toggleFavorite: s.toggleFavorite,
         xtreamCredentials: s.xtreamCredentials,
@@ -294,16 +296,27 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                 ? <Loader2 className="animate-spin text-tv-subtle" size={16} aria-hidden="true" />
                                 : <Clock size={16} className="text-tv-subtle flex-shrink-0 hidden sm:block" aria-hidden="true" />}
                             <div className="min-w-0">
-                                <p className="font-semibold text-sm text-tv-text truncate">{searchQuery ? 'Search' : currentGroup}</p>
+                                <p className="font-semibold text-sm text-tv-text truncate" title={searchQuery || currentGroup}>{searchQuery ? `“${searchQuery}”` : currentGroup}</p>
                                 <p className="text-xs text-tv-subtle truncate">
                                     {loadingEpg ? 'Updating guide…' : `${total.toLocaleString()} channels`}
                                 </p>
                             </div>
+                            {/* A search from the top bar filters the guide; this is where it's cleared */}
+                            {searchQuery && (
+                                <button
+                                    onClick={() => setSearchQuery('')}
+                                    className={`ml-auto p-1.5 rounded-md text-tv-muted hover:text-tv-text hover:bg-tv-hover transition-colors`}
+                                    aria-label="Clear search"
+                                    title="Clear search"
+                                >
+                                    <X size={14} />
+                                </button>
+                            )}
                             {epgUrl && (
                                 <button
                                     onClick={() => fetchEPG(true)}
                                     disabled={loadingEpg}
-                                    className="ml-auto p-1.5 rounded-md text-tv-muted hover:text-tv-text hover:bg-tv-hover transition-colors disabled:opacity-50"
+                                    className={`${searchQuery ? '' : 'ml-auto '}p-1.5 rounded-md text-tv-muted hover:text-tv-text hover:bg-tv-hover transition-colors disabled:opacity-50`}
                                     aria-label="Refresh guide"
                                     title="Refresh guide"
                                 >
