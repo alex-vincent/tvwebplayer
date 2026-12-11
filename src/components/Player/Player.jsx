@@ -635,11 +635,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                         </div>
                     </div>
 
-                    {docked && onExpand ? (
-                        <IconButton label="Full video (G)" onClick={onExpand}>
-                            <Maximize2 size={18} />
-                        </IconButton>
-                    ) : onShowGuide ? (
+                    {docked ? <span /> : onShowGuide ? (
                         <button
                             onClick={(e) => { e.stopPropagation(); onShowGuide(); }}
                             title="TV guide (G)"
@@ -731,6 +727,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                         {pipSupported && (
                             <IconButton label="Picture in picture" onClick={togglePip}>
                                 <PictureInPicture size={22} />
+                            </IconButton>
+                        )}
+                        {docked && onExpand && (
+                            <IconButton label="Full video (G)" onClick={onExpand}>
+                                <Maximize2 size={22} />
                             </IconButton>
                         )}
                         <IconButton label={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'} onClick={toggleFullscreen}>
