@@ -15,7 +15,7 @@ import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
-    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle, ShieldCheck, HardDrive, X as XIcon, LogOut,
+    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
     Eye, EyeOff, Search
 } from 'lucide-react';
 
@@ -74,8 +74,8 @@ const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, children, ...p
 );
 
 const SOURCE_TABS = [
-    { id: 'm3u', label: 'M3U URL', icon: Globe },
     { id: 'xtream', label: 'Xtream Codes', icon: Server },
+    { id: 'm3u', label: 'M3U URL', icon: Globe },
     { id: 'stalker', label: 'Stalker Portal', icon: Monitor },
 ];
 
@@ -246,83 +246,81 @@ const relativeDays = (ms) => {
     return days === -1 ? '1 day ago' : `${(-days).toLocaleString()} days ago`;
 };
 
-/** Compact account summary: status, expiry and connections on two lines, the rest under "More". */
-const AccountDetails = ({ credentials }) => {
-    const [state, setState] = useState({ account: null, loading: true, error: null, checkedAt: null });
+/** The Xtream account's status, expiry and connections (credentials null: nothing to load). */
+const useXtreamAccount = (credentials) => {
+    const [state, setState] = useState({ account: null, loading: false, error: null, checkedAt: null });
+    const { url, user, pass } = credentials || {};
 
     const load = React.useCallback(async () => {
+        if (!url) return;
         setState((s) => ({ ...s, loading: true, error: null }));
         try {
-            const account = await fetchXtreamAccount(credentials.url, credentials.user, credentials.pass);
+            const account = await fetchXtreamAccount(url, user, pass);
             setState({ account, loading: false, error: null, checkedAt: Date.now() });
         } catch (err) {
             setState((s) => ({ ...s, loading: false, error: err.message || 'Network error' }));
         }
-    }, [credentials.url, credentials.user, credentials.pass]);
+    }, [url, user, pass]);
 
-    useEffect(() => { load(); }, [load]);
+    useEffect(() => {
+        if (url) load();
+        else setState({ account: null, loading: false, error: null, checkedAt: null });
+    }, [url, load]);
 
-    const { account, loading, error, checkedAt } = state;
-    let host = credentials.url;
-    try { host = new URL(credentials.url).host; } catch { /* keep as typed */ }
+    return { ...state, reload: load };
+};
 
-    const statusKey = !account ? null : /^active$/i.test(account.status) ? 'active' : /expired/i.test(account.status) ? 'expired' : 'other';
-    const expired = account?.expiresAt && account.expiresAt < Date.now();
-    const expiringSoon = account?.expiresAt && !expired && account.expiresAt - Date.now() < 7 * 86400000;
-    const full = account?.maxConnections && account.activeConnections >= account.maxConnections;
+const accountStatusKey = (account) => (/^active$/i.test(account.status) ? 'active' : /expired/i.test(account.status) ? 'expired' : 'other');
 
+/** "Active", "Expired"…, with a refresh button that checks the account again. */
+const AccountBadge = ({ state }) => {
+    const { account, loading, checkedAt, reload } = state;
     return (
-        <section className="bg-tv-surface border border-tv-border rounded-2xl px-4 sm:px-5 py-3.5 shadow-sm text-sm">
-            <div className="flex items-center gap-2.5">
-                <UserCircle size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
-                <h2 className="font-semibold text-tv-text">Account</h2>
-                {account && (
-                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[0.6875rem] font-semibold ${STATUS_STYLES[statusKey]}`}>
-                        <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
-                        {account.status}{account.isTrial ? ' · Trial' : ''}
-                    </span>
-                )}
-                <button
-                    onClick={load}
-                    disabled={loading}
-                    aria-label="Refresh account details"
-                    title={checkedAt ? `Checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Click to check again.` : 'Refresh'}
-                    className="ml-auto p-1.5 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-60"
-                >
-                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-                </button>
-            </div>
-
-            {!account ? (
-                <p className={`mt-1.5 text-xs ${error ? 'text-tv-danger' : 'text-tv-muted'}`}>
-                    {error ? `Couldn't load account details: ${error}` : 'Loading…'}
-                </p>
-            ) : (
-                <>
-                    <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-tv-muted">
-                        <span className="text-tv-text font-medium truncate max-w-[12rem]" title={host}>{account.username} @ {host}</span>
-                        <span className={expired ? 'text-tv-danger' : expiringSoon ? 'text-amber-500' : ''}>
-                            {account.expiresAt
-                                ? `${expired ? 'Expired' : 'Expires'} ${formatDate(account.expiresAt)} (${relativeDays(account.expiresAt)})`
-                                : 'Never expires'}
-                        </span>
-                        <span className={`tabular-nums ${full ? 'text-tv-danger' : ''}`} title="Each device or tab playing a stream uses one connection">
-                            {account.activeConnections}/{account.maxConnections || '?'} connections
-                        </span>
-                    </p>
-                    {account.message && <p className="mt-1.5 text-xs text-tv-accent-fg">Provider: {account.message}</p>}
-                    <details className="mt-1.5 group">
-                        <summary className="text-xs text-tv-subtle hover:text-tv-muted cursor-pointer select-none w-fit">More</summary>
-                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-tv-muted">
-                            {account.createdAt && <span>Member since {formatDate(account.createdAt)}</span>}
-                            {account.formats.length > 0 && <span>Formats: {account.formats.map((f) => f.toUpperCase()).join(', ')}</span>}
-                            {account.serverTime && <span>Server time {account.serverTime}{account.timezone ? ` ${account.timezone}` : ''}</span>}
-                        </p>
-                    </details>
-                </>
+        <span className="inline-flex items-center gap-1">
+            {account && (
+                <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[0.6875rem] font-semibold ${STATUS_STYLES[accountStatusKey(account)]}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
+                    {account.status}{account.isTrial ? ' · Trial' : ''}
+                </span>
             )}
-        </section>
+            <button
+                onClick={reload}
+                disabled={loading}
+                aria-label="Check account again"
+                title={checkedAt ? `Account checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Click to check again.` : 'Check account'}
+                className="p-1 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-60"
+            >
+                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            </button>
+        </span>
     );
+};
+
+/** Expiry, connections and member since, for the playlist card's second line. */
+const accountFacts = (account) => {
+    if (!account) return [];
+    const expired = account.expiresAt && account.expiresAt < Date.now();
+    const expiringSoon = account.expiresAt && !expired && account.expiresAt - Date.now() < 7 * 86400000;
+    const full = account.maxConnections && account.activeConnections >= account.maxConnections;
+    return [
+        <span key="expiry" className={expired ? 'text-tv-danger' : expiringSoon ? 'text-amber-500' : ''}>
+            {account.expiresAt
+                ? `${expired ? 'Expired' : 'Expires'} ${formatDate(account.expiresAt)} (${relativeDays(account.expiresAt)})`
+                : 'Never expires'}
+        </span>,
+        <span key="connections" className={`tabular-nums ${full ? 'text-tv-danger' : ''}`} title="Each device or tab playing a stream uses one connection">
+            {account.activeConnections}/{account.maxConnections || '?'} connections
+        </span>,
+        account.createdAt && <span key="since">Member since {formatDate(account.createdAt)}</span>,
+    ].filter(Boolean);
+};
+
+/** Provider message or load errors, under the playlist card's first lines. */
+const AccountExtras = ({ state }) => {
+    const { account, error, loading } = state;
+    if (account) return account.message ? <p className="mt-1.5 text-xs text-tv-accent-fg">Provider: {account.message}</p> : null;
+    if (!error && !loading) return null;
+    return <p className={`mt-1.5 text-xs ${error ? 'text-tv-danger' : 'text-tv-subtle'}`}>{error ? `Couldn't load account details: ${error}` : 'Checking account…'}</p>;
 };
 
 /* ---------- Media servers ---------- */
@@ -331,7 +329,7 @@ const MediaServers = () => {
     const { servers, addMediaServer, removeMediaServer } = useVodStore(useShallow((s) => ({
         servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer,
     })));
-    const [kind, setKind] = useState('jellyfin');
+    const [kind, setKind] = useState('silo');
     const [form, setForm] = useState({ url: '', user: '', pass: '' });
     const [adding, setAdding] = useState(false);
     const [error, setError] = useState(null);
@@ -636,7 +634,7 @@ const PlaylistManager = () => {
         setStalkerCredentials: s.setStalkerCredentials,
         stalkerCredentials: s.stalkerCredentials,
     })));
-    const [mode, setMode] = useState(() => (stalkerCredentials && !xtreamCredentials ? 'stalker' : xtreamCredentials ? 'xtream' : 'm3u'));
+    const [mode, setMode] = useState(() => (stalkerCredentials && !xtreamCredentials ? 'stalker' : xtreamCredentials ? 'xtream' : channels.length ? 'm3u' : 'xtream'));
     const [url, setUrl] = useState('');
     const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
     const [stalker, setStalker] = useState({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
@@ -644,6 +642,7 @@ const PlaylistManager = () => {
     const [error, setError] = useState(null);
     const [refreshingEpg, setRefreshingEpg] = useState(false);
     const [epgError, setEpgError] = useState(null);
+    const [changingSource, setChangingSource] = useState(false); // signed in, but showing the forms to switch playlist
     const hasChannels = channels.length > 0;
 
     // What's signed in, for the Playlist section's header row
@@ -653,10 +652,13 @@ const PlaylistManager = () => {
         : stalkerCredentials?.url ? { kind: 'Stalker portal', name: hostOf(stalkerCredentials.url) }
         : { kind: 'M3U playlist', name: 'Playlist link' };
 
+    const account = useXtreamAccount(connected && xtreamCredentials?.url ? xtreamCredentials : null);
+
     const handleSignOut = async () => {
         if (!confirm('Sign out of this playlist? Its channels and TV guide are removed from this browser. Favorites, settings, watch history and media servers stay.')) return;
         signOutPlaylist();
         clearVodCache();
+        setChangingSource(false);
         setXtream({ url: '', user: '', pass: '' });
         setStalker({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
         setUrl('');
@@ -707,6 +709,7 @@ const PlaylistManager = () => {
             const fetched = await fetchPlaylist(url);
             if (fetched.length === 0) throw new Error('The playlist has no channels.');
             setChannels(fetched);
+            setChangingSource(false);
             setForceShowPlaylistManager(false);
         } catch (err) {
             setError(`Couldn't load the playlist: ${err.message || 'network error'}. Check the URL, and that the server allows requests from this site (CORS).`);
@@ -730,6 +733,7 @@ const PlaylistManager = () => {
             await loginXtream(credentials.url, credentials.user, credentials.pass);
             const fetched = await fetchXtreamChannels(credentials.url, credentials.user, credentials.pass);
             setChannels(fetched);
+            setChangingSource(false);
             setForceShowPlaylistManager(false);
         } catch (err) {
             setError(`Xtream sign-in failed: ${err.message || 'network error'}. Check the server URL and your login.`);
@@ -751,6 +755,7 @@ const PlaylistManager = () => {
             const { token } = await loginStalker(stalker.url, stalker.mac);
             const fetched = await fetchStalkerChannels(stalker.url, stalker.mac, token);
             setChannels(fetched);
+            setChangingSource(false);
             setForceShowPlaylistManager(false);
         } catch (err) {
             console.error(err);
@@ -759,6 +764,10 @@ const PlaylistManager = () => {
             setLoading(false);
         }
     };
+
+    // Reload channels with the saved login
+    const canReload = !!(xtreamCredentials?.url || stalkerCredentials?.url);
+    const handleReload = () => (xtreamCredentials?.url ? handleFetchXtream() : handleFetchStalker());
 
     const formatLastUpdated = (timestamp) => {
         if (!timestamp) return 'Never';
@@ -816,25 +825,61 @@ const PlaylistManager = () => {
                 </header>
 
                 {/* Playlist source */}
-                <Section icon={ListVideo} title="Playlist" description="Load channels from an M3U link, Xtream Codes or a Stalker portal.">
+                <Section
+                    icon={ListVideo}
+                    title="Playlist"
+                    description={connected && !changingSource
+                        ? 'Where your channels come from.'
+                        : 'Load channels from Xtream Codes, an M3U link or a Stalker portal.'}
+                >
                     {connected && (
-                        <div className="flex flex-wrap items-center gap-3 p-3 mb-5 rounded-xl bg-tv-field border border-tv-border">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true" />
-                            <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium text-tv-text truncate">
-                                    {connected.user ? `${connected.user} @ ` : ''}{connected.name}
+                        <div className={`flex flex-wrap items-start gap-3 p-3.5 rounded-xl bg-tv-field border border-tv-border ${changingSource ? 'mb-5' : ''}`}>
+                            <div className="min-w-0 flex-1 basis-64">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    {!account.account && <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true" />}
+                                    <p className="text-sm font-semibold text-tv-text truncate">
+                                        {connected.user ? `${connected.user} @ ` : ''}{connected.name}
+                                    </p>
+                                    {xtreamCredentials?.url && <AccountBadge state={account} />}
+                                </div>
+                                <p className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs text-tv-muted">
+                                    {[`${connected.kind}`, `${channels.length.toLocaleString()} channels`, ...accountFacts(account.account)]
+                                        .map((fact, i) => <React.Fragment key={i}>{i > 0 && <span className="text-tv-subtle" aria-hidden="true">·</span>}{fact}</React.Fragment>)}
                                 </p>
-                                <p className="text-xs text-tv-subtle">{connected.kind} · {channels.length.toLocaleString()} channels</p>
+                                {xtreamCredentials?.url && <AccountExtras state={account} />}
                             </div>
-                            <button
-                                onClick={handleSignOut}
-                                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-tv-danger text-sm font-medium transition active:scale-95"
-                            >
-                                <LogOut size={15} aria-hidden="true" />
-                                Sign out
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {canReload && !changingSource && (
+                                    <button
+                                        onClick={handleReload}
+                                        disabled={loading}
+                                        title="Fetch the channel list again with your saved login"
+                                        className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-tv-border bg-tv-surface hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95 disabled:opacity-60"
+                                    >
+                                        <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+                                        {loading ? 'Reloading…' : 'Reload channels'}
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => { setChangingSource(!changingSource); setError(null); }}
+                                    aria-expanded={changingSource}
+                                    className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-tv-border bg-tv-surface hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
+                                >
+                                    {changingSource ? 'Cancel' : 'Change'}
+                                </button>
+                                <button
+                                    onClick={handleSignOut}
+                                    className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-tv-danger text-sm font-medium transition active:scale-95"
+                                >
+                                    <LogOut size={15} aria-hidden="true" />
+                                    Sign out
+                                </button>
+                            </div>
                         </div>
                     )}
+                    {connected && !changingSource && error && <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>}
+
+                    {(!connected || changingSource) && (<>
                     <div role="tablist" aria-label="Playlist type" className="grid grid-cols-3 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
                         {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
                             <button
@@ -937,6 +982,32 @@ const PlaylistManager = () => {
                             </form>
                         )}
                     </div>
+                    </>)}
+                </Section>
+
+
+                {/* Hidden categories */}
+                {hasChannels && (
+                    <div id="hidden-categories" className="scroll-mt-4">
+                        <Section icon={EyeOff} title="Hidden categories" description="Choose which Live TV categories to show. Saved on this device.">
+                            <HiddenCategories />
+                        </Section>
+                    </div>
+                )}
+
+                {/* Media servers */}
+                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too.">
+                    <MediaServers />
+                </Section>
+
+                {/* Movies & series */}
+                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider and media servers.">
+                    <VodSettings hasXtream={!!xtreamCredentials} />
+                </Section>
+
+                {/* Appearance */}
+                <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
+                    <AppearanceSettings />
                 </Section>
 
                 {/* TV guide */}
@@ -982,33 +1053,6 @@ const PlaylistManager = () => {
                         </div>
                     </Section>
                 )}
-
-                {/* Hidden categories */}
-                {hasChannels && (
-                    <div id="hidden-categories" className="scroll-mt-4">
-                        <Section icon={EyeOff} title="Hidden categories" description="Choose which Live TV categories to show. Saved on this device.">
-                            <HiddenCategories />
-                        </Section>
-                    </div>
-                )}
-
-                {/* Account */}
-                {xtreamCredentials?.url && <AccountDetails credentials={xtreamCredentials} />}
-
-                {/* Media servers */}
-                <Section icon={HardDrive} title="Media servers" description="Add your Jellyfin or Silo Server to browse its movies and series here too.">
-                    <MediaServers />
-                </Section>
-
-                {/* Movies & series */}
-                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider and media servers.">
-                    <VodSettings hasXtream={!!xtreamCredentials} />
-                </Section>
-
-                {/* Appearance */}
-                <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
-                    <AppearanceSettings />
-                </Section>
 
                 {/* Data */}
                 {hasChannels && (
