@@ -336,7 +336,8 @@ const WatchPage = ({ channel }) => {
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
                         {hasVideo
-                            ? <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />
+                            // Close only on phones: on desktop the player has Full video and Esc closes it
+                            ? <ChannelInfo channel={channel} onClose={portrait ? () => setSelectedChannel(null) : undefined} width={portrait ? size.width : size.width - mini.w} />
                             : previewChannel && <ChannelInfo channel={previewChannel} onPlay={() => playChannel(previewChannel)} width={portrait ? size.width : size.width - mini.w} />}
                     </div>
 

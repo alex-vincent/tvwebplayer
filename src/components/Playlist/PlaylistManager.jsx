@@ -36,7 +36,7 @@ const Section = ({ icon: Icon, title, description, children }) => (
     </section>
 );
 
-const Field = ({ label, hint, icon: Icon, mono, ...inputProps }) => {
+const Field = ({ label, hint, icon: Icon, mono, compact, ...inputProps }) => {
     const id = useId();
     // Address fields are plain text, so the browser doesn't reject "provider.com" for lacking
     // https://; the forms add it themselves (withScheme)
@@ -44,13 +44,13 @@ const Field = ({ label, hint, icon: Icon, mono, ...inputProps }) => {
         inputProps = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, ...inputProps, type: 'text' };
     }
     return (
-        <div className="space-y-1.5">
-            <label htmlFor={id} className="text-sm font-medium text-tv-muted">{label}</label>
+        <div className={compact ? 'min-w-0 space-y-1' : 'space-y-1.5'}>
+            <label htmlFor={id} className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-tv-muted`}>{label}</label>
             <div className="relative">
-                {Icon && <Icon className="absolute left-3.5 top-1/2 -translate-y-1/2 text-tv-subtle pointer-events-none" size={18} aria-hidden="true" />}
+                {Icon && <Icon className={`absolute ${compact ? 'left-3' : 'left-3.5'} top-1/2 -translate-y-1/2 text-tv-subtle pointer-events-none`} size={compact ? 16 : 18} aria-hidden="true" />}
                 <input
                     id={id}
-                    className={`w-full bg-tv-field border border-tv-border rounded-lg py-3 ${Icon ? 'pl-11' : 'pl-4'} pr-4 text-tv-text placeholder:text-tv-subtle focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition ${mono ? 'font-mono' : ''}`}
+                    className={`w-full bg-tv-field border border-tv-border rounded-lg ${compact ? `py-2 text-sm ${Icon ? 'pl-9' : 'pl-3'} pr-3` : `py-3 ${Icon ? 'pl-11' : 'pl-4'} pr-4`} text-tv-text placeholder:text-tv-subtle focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition ${mono ? 'font-mono' : ''}`}
                     {...inputProps}
                 />
             </div>
@@ -66,14 +66,14 @@ const ErrorBox = ({ children }) => (
     </div>
 );
 
-const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, children, ...props }) => (
+const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, compact, children, ...props }) => (
     <button
         type="submit"
         disabled={loading}
-        className="w-full bg-tv-accent hover:brightness-110 disabled:opacity-60 disabled:cursor-wait text-tv-on-accent font-semibold py-3.5 rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.99]"
+        className={`${compact ? 'w-full sm:w-auto px-5 py-2.5 text-sm' : 'w-full py-3.5'} bg-tv-accent hover:brightness-110 disabled:opacity-60 disabled:cursor-wait text-tv-on-accent font-semibold rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.99]`}
         {...props}
     >
-        {loading ? <Loader2 className="animate-spin" size={20} aria-hidden="true" /> : <Icon size={20} aria-hidden="true" />}
+        {loading ? <Loader2 className="animate-spin" size={compact ? 16 : 20} aria-hidden="true" /> : <Icon size={compact ? 16 : 20} aria-hidden="true" />}
         {loading ? loadingText : children}
     </button>
 );
@@ -988,16 +988,16 @@ const PlaylistManager = () => {
                     {connected && !changingSource && error && <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>}
 
                     {(!connected || changingSource) && (<>
-                    <div role="tablist" aria-label="Playlist type" className="grid grid-cols-2 gap-1 mb-6 bg-tv-field border border-tv-border p-1 rounded-lg">
+                    <div role="tablist" aria-label="Playlist type" className="inline-flex gap-0.5 mb-4 bg-tv-field p-0.5 rounded-lg">
                         {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
                             <button
                                 key={id}
                                 role="tab"
                                 aria-selected={mode === id}
                                 onClick={() => switchMode(id)}
-                                className={`py-2.5 px-2 rounded-md transition text-sm font-medium flex items-center justify-center gap-2 ${mode === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                                className={`h-8 px-3 rounded-md transition text-sm font-medium flex items-center justify-center gap-1.5 ${mode === id ? 'bg-tv-hover text-tv-text' : 'text-tv-subtle hover:text-tv-text'}`}
                             >
-                                <Icon size={16} className="hidden sm:block flex-shrink-0" aria-hidden="true" />
+                                <Icon size={15} className="flex-shrink-0" aria-hidden="true" />
                                 <span className="truncate">{label}</span>
                             </button>
                         ))}
@@ -1005,8 +1005,11 @@ const PlaylistManager = () => {
 
                     <div role="tabpanel">
                         {mode === 'm3u' && (
-                            <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-5">
+                            <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                                <div className="flex-1 min-w-0">
                                 <Field
+                                    compact
                                     label="M3U playlist URL"
                                     icon={Globe}
                                     type="url"
@@ -1017,14 +1020,19 @@ const PlaylistManager = () => {
                                     placeholder="https://example.com/playlist.m3u"
                                     required
                                 />
+                                </div>
+                                <PrimaryButton compact loading={loading} loadingText="Loading…">Load playlist</PrimaryButton>
+                                </div>
                                 {error && <ErrorBox>{error}</ErrorBox>}
-                                <PrimaryButton loading={loading} loadingText="Loading playlist…">Load playlist</PrimaryButton>
                             </form>
                         )}
 
                         {mode === 'xtream' && (
-                            <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-5">
+                            <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div className="min-w-0">
                                 <Field
+                                    compact
                                     label="Server URL"
                                     icon={Server}
                                     type="url"
@@ -1035,8 +1043,9 @@ const PlaylistManager = () => {
                                     placeholder={`${defaultScheme}your-provider.com`}
                                     required
                                 />
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                </div>
                                     <Field
+                                        compact
                                         label="Username"
                                         icon={User}
                                         autoComplete="username"
@@ -1046,6 +1055,7 @@ const PlaylistManager = () => {
                                         required
                                     />
                                     <Field
+                                        compact
                                         label="Password"
                                         icon={Lock}
                                         type="password"
@@ -1057,9 +1067,11 @@ const PlaylistManager = () => {
                                     />
                                 </div>
                                 {error && <ErrorBox>{error}</ErrorBox>}
-                                <PrimaryButton loading={loading} loadingText="Signing in…">
-                                    {xtreamCredentials ? 'Sign in and reload channels' : 'Sign in'}
-                                </PrimaryButton>
+                                <div className="flex">
+                                    <PrimaryButton compact loading={loading} loadingText="Signing in…">
+                                        {xtreamCredentials ? 'Sign in and reload channels' : 'Sign in'}
+                                    </PrimaryButton>
+                                </div>
                             </form>
                         )}
 

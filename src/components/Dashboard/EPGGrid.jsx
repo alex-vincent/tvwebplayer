@@ -21,7 +21,8 @@ const makeLayout = (scale, compact) => {
     return {
         rowHeight: Math.round((compact ? 72 : 80) * scale),
         headerHeight: Math.round(56 * scale),
-        channelWidth: Math.round((compact ? 140 : 220) * scale),
+        channelWidth: Math.round((compact ? 160 : 220) * scale),
+        compact,
         slotWidth,
         pxPerMs: slotWidth / SLOT,
         timelineWidth: SLOT_COUNT * slotWidth,
@@ -36,44 +37,45 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowSta
 
     return (
         <div
-            className="flex border-b border-tv-border/60 cursor-pointer group"
+            className="flex cursor-pointer group"
             style={{ width: layout.channelWidth + layout.timelineWidth, height: layout.rowHeight }}
             onClick={() => onSelect(channel)}
             aria-current={isActive || undefined}
         >
             {/* Channel cell - sticky to the left */}
             <div
-                className="flex-shrink-0 bg-tv-surface group-hover:bg-tv-hover border-r border-tv-border sticky left-0 z-20 flex items-center gap-3 px-3 transition-colors"
+                className={`flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} transition-colors ${isActive ? 'bg-tv-hover' : 'bg-tv-surface group-hover:bg-tv-field'}`}
                 style={{ width: layout.channelWidth }}
             >
-                {isActive && <span className="absolute left-0 inset-y-0 w-1 bg-tv-accent" aria-hidden="true" />}
-                <div className="w-10 h-10 flex-shrink-0 rounded-md bg-tv-field items-center justify-center relative hidden sm:flex">
+                <div className={`${layout.compact ? 'w-7 h-7 rounded-md' : 'w-10 h-10 rounded-lg'} flex-shrink-0 bg-tv-field flex items-center justify-center relative`}>
                     {channel.logo ? (
-                        <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-8 h-8 object-contain" />
+                        <img src={channel.logo} alt="" loading="lazy" decoding="async" className={`${layout.compact ? 'w-6 h-6' : 'w-8 h-8'} object-contain`} />
                     ) : (
-                        <Monitor size={16} className="text-tv-subtle" aria-hidden="true" />
+                        <Monitor size={layout.compact ? 13 : 16} className="text-tv-subtle" aria-hidden="true" />
                     )}
                 </div>
                 <span className="flex-1 min-w-0" title={channel.name}>
-                    <span className={`block text-sm truncate ${isActive ? 'font-semibold text-tv-accent-fg' : 'font-medium text-tv-text'}`}>{channel.name}</span>
-                    {isActive && <span className="block text-[0.6875rem] font-semibold uppercase tracking-wide text-tv-accent-fg/80">Watching</span>}
+                    {/* Phones: the name may wrap to a second line rather than cut off early */}
+                    <span className={`block ${layout.compact ? 'text-[0.8125rem] leading-tight line-clamp-2 break-words' : 'text-sm truncate'} ${isActive ? 'font-semibold text-tv-text' : 'text-tv-muted'}`}>{channel.name}</span>
+                    {isActive && <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Watching</span>}
                 </span>
-                <button
+                {/* Phones have no hover, so the star shows (and takes room) only on favorites */}
+                {(!layout.compact || isFavorite) && <button
                     onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
                     aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
                     aria-pressed={isFavorite}
-                    className={`p-1.5 rounded-full hover:bg-tv-field transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
+                    className={`${layout.compact ? 'p-1 -mr-1' : 'p-1.5'} flex-shrink-0 rounded-full hover:bg-tv-field transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
                 >
-                    <Star size={15} fill={isFavorite ? 'currentColor' : 'none'} />
-                </button>
+                    <Star size={layout.compact ? 13 : 15} fill={isFavorite ? 'currentColor' : 'none'} />
+                </button>}
             </div>
 
             {/* Programmes, positioned by time */}
             <div className="relative flex-shrink-0" style={{ width: layout.timelineWidth }}>
                 {visible.length === 0 ? (
-                    <div className="absolute inset-y-0 left-0 px-4 flex flex-col justify-center border-r border-tv-border/60 group-hover:bg-tv-hover/50" style={{ width: layout.slotWidth * 2 }}>
-                        <p className="text-xs font-semibold text-tv-subtle truncate">No guide information</p>
-                        <p className="text-[0.6875rem] text-tv-subtle/80 truncate">Select to watch live</p>
+                    <div className="absolute inset-y-1 left-0.5 px-3 flex flex-col justify-center rounded-lg group-hover:bg-tv-field" style={{ width: layout.slotWidth * 2 - 4 }}>
+                        <p className="text-[0.8125rem] text-tv-subtle truncate">No guide information</p>
+                        <p className="text-xs text-tv-subtle truncate">Select to watch live</p>
                     </div>
                 ) : visible.map((p) => {
                     const start = Math.max(p.startMs, windowStart);
@@ -84,20 +86,20 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, now, windowSta
                         <div
                             key={p.startMs}
                             title={[p.title, `${formatProgramTime(p.startMs)} - ${formatProgramTime(p.endMs)}`, p.description].filter(Boolean).join('\n')}
-                            className={`absolute inset-y-0 px-3 flex flex-col justify-center border-r overflow-hidden transition-colors ${isCurrent
-                                ? 'bg-tv-accent/15 border-tv-accent/25 group-hover:bg-tv-accent/25'
-                                : 'border-tv-border/60 group-hover:bg-tv-hover/50'}`}
-                            style={{ left: (start - windowStart) * layout.pxPerMs, width: Math.max(2, (end - start) * layout.pxPerMs) }}
+                            className={`absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg overflow-hidden transition-colors ${isCurrent
+                                ? 'bg-tv-hover'
+                                : 'bg-tv-field group-hover:bg-tv-hover/70'}`}
+                            style={{ left: (start - windowStart) * layout.pxPerMs + 2, width: Math.max(2, (end - start) * layout.pxPerMs - 4) }}
                         >
-                            <p className={`text-[0.8125rem] font-semibold truncate ${isCurrent ? 'text-tv-accent-fg' : 'text-tv-text'}`}>
+                            <p className={`text-[0.8125rem] truncate ${isCurrent ? 'font-medium text-tv-text' : 'text-tv-muted'}`}>
                                 {p.title || 'Untitled'}
                             </p>
-                            <p className="text-[0.6875rem] text-tv-muted truncate mt-0.5">
+                            <p className="text-xs text-tv-subtle tabular-nums truncate mt-0.5">
                                 {formatProgramTime(p.startMs)} - {formatProgramTime(p.endMs)}
                             </p>
                             {isCurrent && (
-                                <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-tv-accent/20" aria-hidden="true">
-                                    <div className="h-full bg-tv-accent" style={{ width: `${progress}%` }} />
+                                <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-tv-text/10" aria-hidden="true">
+                                    <div className="h-full bg-tv-text/60" style={{ width: `${progress}%` }} />
                                 </div>
                             )}
                         </div>
@@ -266,7 +268,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const nowOffset = layout.channelWidth + (now - windowStart) * layout.pxPerMs;
 
     return (
-        <div className="flex flex-col h-full bg-tv-bg">
+        <div className="flex flex-col h-full bg-tv-surface">
             {error && (
                 <div role="alert" className="flex items-center gap-2 bg-red-500/10 border-b border-red-500/25 px-4 py-2 text-sm text-tv-danger">
                     <AlertTriangle size={16} className="flex-shrink-0" aria-hidden="true" />
@@ -278,17 +280,17 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
             <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto epg-grid-container custom-scrollbar">
                 <div className="relative" style={{ width: layout.channelWidth + layout.timelineWidth }}>
                     {/* Timeline header - sticky to the top, scrolls sideways with the grid */}
-                    <div className="flex sticky top-0 z-30 bg-tv-surface border-b border-tv-border" style={{ height: layout.headerHeight }}>
+                    <div className="flex sticky top-0 z-30 bg-tv-surface" style={{ height: layout.headerHeight }}>
                         <div
-                            className="flex-shrink-0 px-4 border-r border-tv-border flex items-center gap-2 sticky left-0 z-40 bg-tv-surface"
+                            className="flex-shrink-0 px-4 flex items-center gap-2 sticky left-0 z-40 bg-tv-surface"
                             style={{ width: layout.channelWidth }}
                         >
                             {loadingEpg
-                                ? <Loader2 className="animate-spin text-tv-accent-fg" size={16} aria-hidden="true" />
-                                : <Clock size={16} className="text-tv-accent-fg flex-shrink-0 hidden sm:block" aria-hidden="true" />}
+                                ? <Loader2 className="animate-spin text-tv-subtle" size={16} aria-hidden="true" />
+                                : <Clock size={16} className="text-tv-subtle flex-shrink-0 hidden sm:block" aria-hidden="true" />}
                             <div className="min-w-0">
                                 <p className="font-semibold text-sm text-tv-text truncate">{searchQuery ? 'Search' : currentGroup}</p>
-                                <p className="text-[0.6875rem] text-tv-subtle truncate">
+                                <p className="text-xs text-tv-subtle truncate">
                                     {loadingEpg ? 'Updating guide…' : `${total.toLocaleString()} channels`}
                                 </p>
                             </div>
@@ -307,15 +309,15 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                         {slots.map((slot, i) => (
                             <div
                                 key={i}
-                                className="flex-shrink-0 px-3 flex items-center gap-2 text-sm font-medium text-tv-muted border-r border-tv-border/60"
+                                className="flex-shrink-0 px-3 flex items-center gap-2 text-[0.8125rem] text-tv-subtle tabular-nums"
                                 style={{ width: layout.slotWidth }}
                             >
-                                {slot.day && <span className="text-[0.6875rem] font-semibold uppercase text-tv-accent-fg">{slot.day}</span>}
+                                {slot.day && <span className="font-medium text-tv-text">{slot.day}</span>}
                                 {slot.label}
                             </div>
                         ))}
                         {/* "Now" marker in the header */}
-                        <div className="absolute bottom-0 w-0.5 h-2 bg-red-500 pointer-events-none" style={{ left: nowOffset - 1 }} aria-hidden="true" />
+                        <div className="absolute -bottom-1 w-2 h-2 rounded-full bg-tv-live pointer-events-none z-10" style={{ left: nowOffset - 4 }} aria-hidden="true" />
                     </div>
 
                     {total === 0 ? (
@@ -344,8 +346,8 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                             ))}
                             {/* "Now" line */}
                             <div
-                                className="absolute top-0 bottom-0 w-0.5 bg-red-500/70 z-10 pointer-events-none"
-                                style={{ left: nowOffset - 1 }}
+                                className="absolute top-0 bottom-0 w-px bg-tv-live z-10 pointer-events-none"
+                                style={{ left: nowOffset }}
                                 aria-hidden="true"
                             />
                         </div>

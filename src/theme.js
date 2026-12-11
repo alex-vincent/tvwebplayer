@@ -9,7 +9,7 @@ import { useStore } from './store/useStore';
 
 export const THEMES = [
     { id: 'system', label: 'System', description: 'Follow your device' },
-    { id: 'dark', label: 'Dark', description: 'Soft charcoal' },
+    { id: 'dark', label: 'Dark', description: 'Graphite grey' },
     { id: 'light', label: 'Light', description: 'Warm off-white' },
     { id: 'slate', label: 'Slate', description: 'Blue-tinted dark' },
     { id: 'oled', label: 'OLED Black', description: 'True black' },
@@ -17,14 +17,14 @@ export const THEMES = [
 
 // Preview colors for the theme picker (match index.css)
 export const THEME_PREVIEW = {
-    dark: { bg: '#1f1f1e', surface: '#272725', text: '#ece9e4', muted: '#7a7770' },
+    dark: { bg: '#111111', surface: '#1e1e1e', text: '#ededed', muted: '#bebebe' },
     light: { bg: '#f5f4ef', surface: '#fbfaf7', text: '#21201e', muted: '#a09c94' },
     slate: { bg: '#0f172a', surface: '#1e293b', text: '#f1f5f9', muted: '#64748b' },
     oled: { bg: '#000000', surface: '#0c0c0c', text: '#f5f5f5', muted: '#525252' },
 };
 
 export const ACCENTS = [
-    { id: 'neutral', label: 'Neutral (off-white, or charcoal on Light)', swatch: 'linear-gradient(135deg, #e8e6e0 50%, #2d2c29 50%)' },
+    { id: 'neutral', label: 'Neutral (off-white, or charcoal on Light)', swatch: 'linear-gradient(135deg, #ededed 50%, #2d2c29 50%)' },
     { id: 'blue', label: 'Blue', swatch: '#2563eb' },
     { id: 'violet', label: 'Violet', swatch: '#7c3aed' },
     { id: 'emerald', label: 'Emerald', swatch: '#059669' },

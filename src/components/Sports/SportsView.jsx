@@ -122,7 +122,7 @@ const GameCard = ({ game, matches, now }) => {
                     <p className="text-xs text-tv-subtle">Not found on your channels</p>
                 ) : (
                     <>
-                        <p className="text-[0.6875rem] font-semibold uppercase tracking-wide text-tv-subtle mb-1.5">
+                        <p className="text-xs font-medium text-tv-subtle mb-1.5">
                             {onYours.length ? 'Watch on' : 'Broadcaster channels'}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
@@ -344,7 +344,7 @@ const SportsView = () => {
                     </div>
                 ) : groups.map((group) => (
                     <section key={group.id} aria-label={group.label}>
-                        <h2 className="flex items-center gap-2 mb-2.5 text-[0.8125rem] font-bold uppercase tracking-wide text-tv-muted">
+                        <h2 className="flex items-center gap-2 mb-2.5 text-sm font-semibold text-tv-text">
                             {group.id === 'live' && <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />}
                             {group.label}
                             <span className="font-semibold text-tv-subtle">{group.games.length}</span>

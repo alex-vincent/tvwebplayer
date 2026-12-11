@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
-import { Monitor, Star, Maximize2, Play, X as XIcon } from 'lucide-react';
+import { Monitor, Star, Play, X as XIcon } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
@@ -13,9 +13,9 @@ const MIN_WIDTH = 200; // narrower than this (the video was dragged almost full 
  * onPlay: set when the channel isn't playing yet (a preview beside the empty video panel);
  * shows a Watch button in place of close.
  */
-const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
+const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
     const narrow = width < 360;
-    const wide = width >= 560;
+    const phone = width < 480; // under the video on a phone: less space above and below
     const { name, group, logo } = channel;
     const xmltvData = useStore((s) => s.xmltvData);
     const isFavorite = useStore((s) => s.favorites.includes(name));
@@ -36,19 +36,19 @@ const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
     if (width < MIN_WIDTH) return null;
 
     return (
-        <div className={`h-full flex flex-col overflow-hidden text-tv-text ${narrow ? 'gap-2 p-3' : 'gap-3 p-4 lg:px-6'}`}>
+        <div className={`h-full flex flex-col overflow-hidden text-tv-text ${narrow ? 'gap-2 p-3' : phone ? 'gap-2 px-4 py-2.5' : 'gap-3 p-4 lg:px-6'}`}>
             {/* Channel */}
             <div className="flex items-center gap-3 min-w-0">
-                <div className={`${narrow ? 'w-9 h-9' : 'w-12 h-12'} flex-shrink-0 rounded-lg bg-tv-field flex items-center justify-center overflow-hidden`}>
+                <div className={`${narrow ? 'w-9 h-9' : phone ? 'w-10 h-10' : 'w-12 h-12'} flex-shrink-0 rounded-lg bg-tv-field flex items-center justify-center overflow-hidden`}>
                     {logo
-                        ? <img src={logo} alt="" className={`${narrow ? 'w-7 h-7' : 'w-10 h-10'} object-contain`} />
+                        ? <img src={logo} alt="" className={`${narrow ? 'w-7 h-7' : phone ? 'w-8 h-8' : 'w-10 h-10'} object-contain`} />
                         : <Monitor size={20} className="text-tv-subtle" aria-hidden="true" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                    <h2 className={`${narrow ? 'text-sm' : 'text-base lg:text-lg'} font-bold truncate`} title={name}>{name}</h2>
+                    <h2 className={`${narrow ? 'text-sm' : 'text-base lg:text-lg'} font-semibold truncate`} title={name}>{name}</h2>
                     <p className="text-xs text-tv-muted truncate">
-                        <span className="inline-flex items-center gap-1.5 text-red-500 font-semibold mr-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
+                        <span className="inline-flex items-center gap-1.5 text-tv-text font-medium mr-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Live
                         </span>
                         {group}
                     </p>
@@ -83,17 +83,6 @@ const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
                         <XIcon size={18} />
                     </button>
                 )}
-                {!narrow && onExpand && (
-                    <button
-                        onClick={onExpand}
-                        title="Back to full video (G)"
-                        aria-label="Full video"
-                        className="flex-shrink-0 flex items-center gap-1.5 p-2 rounded-full text-sm font-medium bg-tv-field hover:bg-tv-hover transition"
-                    >
-                        <Maximize2 size={14} aria-hidden="true" />
-                        {wide && <span className="pr-1">Full video</span>}
-                    </button>
-                )}
             </div>
 
             {/* What's on now, and next */}
@@ -101,12 +90,12 @@ const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
                 <div className="flex-1 min-w-0">
                     {current ? (
                         <>
-                            <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">{onPlay ? 'On now' : 'Now playing'}</p>
+                            <p className="text-xs text-tv-subtle">{onPlay ? 'On now' : 'Now playing'}</p>
                             <h3 className="text-sm lg:text-base font-semibold mt-0.5 truncate">{current.title || 'Untitled'}</h3>
                             <div className="flex items-center gap-2 mt-1.5 text-xs text-tv-muted tabular-nums">
                                 <span>{formatProgramTime(current.startMs)}</span>
                                 <div className="flex-1 max-w-[12rem] h-1 rounded-full bg-tv-field overflow-hidden" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Programme progress">
-                                    <div className="h-full bg-tv-accent" style={{ width: `${progress}%` }} />
+                                    <div className="h-full bg-tv-text/70" style={{ width: `${progress}%` }} />
                                 </div>
                                 <span>{formatProgramTime(current.endMs)}</span>
                                 {!narrow && <span className="text-tv-subtle whitespace-nowrap">· {minutesLeft} min left</span>}
@@ -122,11 +111,11 @@ const ChannelInfo = ({ channel, onExpand, onClose, onPlay, width = 600 }) => {
 
                 {upcoming.length > 0 && width >= 720 && (
                     <div className="w-60 flex-shrink-0">
-                        <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">Up next</p>
+                        <p className="text-xs text-tv-subtle">Up next</p>
                         <ul className="mt-1.5 space-y-1.5">
                             {upcoming.map((p) => (
                                 <li key={p.startMs} className="flex gap-3 text-xs min-w-0">
-                                    <span className="w-16 flex-shrink-0 text-tv-muted tabular-nums">{formatProgramTime(p.startMs)}</span>
+                                    <span className="w-16 flex-shrink-0 text-tv-subtle tabular-nums">{formatProgramTime(p.startMs)}</span>
                                     <span className="truncate font-medium" title={p.title}>{p.title || 'Untitled'}</span>
                                 </li>
                             ))}

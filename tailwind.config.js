@@ -11,6 +11,9 @@ export default {
     ],
     theme: {
         extend: {
+            fontFamily: {
+                sans: ['"Geist Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            },
             colors: {
                 'tv-bg': token('bg'),            // App background
                 'tv-surface': token('surface'),  // Panels, cards, sidebar
@@ -25,6 +28,7 @@ export default {
                 'tv-on-accent': token('on-accent'), // Text on accent fills
                 'tv-accent-media': token('accent-media'), // Accent over video and posters
                 'tv-danger': token('danger'),    // Error text
+                'tv-live': token('live'),        // Live badges and the guide's "now" line
             },
         },
     },
