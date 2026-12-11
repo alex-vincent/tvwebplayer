@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
-import { Monitor, Star, Maximize2 } from 'lucide-react';
+import { Monitor, Star, Maximize2, X as XIcon } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
@@ -9,7 +9,7 @@ const UPCOMING_COUNT = 3;
 const MIN_WIDTH = 200; // narrower than this (the video was dragged almost full width): show nothing
 
 /** width: the panel's width in px, so it can drop extras when it's narrow. */
-const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
+const ChannelInfo = ({ channel, onExpand, onClose, width = 600 }) => {
     const narrow = width < 360;
     const wide = width >= 560;
     const { name, group, logo } = channel;
@@ -58,6 +58,16 @@ const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
                 >
                     <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>
+                {onClose && (
+                    <button
+                        onClick={onClose}
+                        aria-label="Close video"
+                        title="Close video (Esc)"
+                        className="p-2 -mr-1 flex-shrink-0 rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                    >
+                        <XIcon size={18} />
+                    </button>
+                )}
                 {!narrow && onExpand && (
                     <button
                         onClick={onExpand}

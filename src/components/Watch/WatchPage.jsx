@@ -297,7 +297,7 @@ const WatchPage = ({ channel }) => {
                         )}
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
-                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} width={portrait ? size.width : size.width - mini.w} />
+                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />
                     </div>
 
                     {/* Drag bar: resizes the docked video (double-click to reset) */}
