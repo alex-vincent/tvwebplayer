@@ -85,7 +85,7 @@ export const fromMkvHeader = (header, size) => {
             width: video.width, height: video.height, codec: videoCodecName(video.codec),
             hdr: video.dolbyVision ? 'Dolby Vision' : video.transfer === 16 ? 'HDR10' : video.transfer === 18 ? 'HLG' : null,
         } : null,
-        audio: audio.map((t) => ({ language: t.language, label: audioLabel({ codec: t.codec, channels: t.channels, title: t.name }), isDefault: t.isDefault })),
+        audio: audio.map((t) => ({ language: t.language, codec: audioCodecName(t.codec), label: audioLabel({ codec: t.codec, channels: t.channels, title: t.name }), isDefault: t.isDefault })),
         subtitles: subs.map((t) => subtitleEntry({ language: t.language, title: t.name, forced: t.forced, hearingImpaired: /sdh/i.test(t.name || '') })),
     };
 };
@@ -105,7 +105,7 @@ export const fromJellyfin = (source) => {
             hdr: /dovi|dolby/i.test(range) ? 'Dolby Vision' : /hdr10plus/i.test(range) ? 'HDR10+' : /hdr10|pq/i.test(range) ? 'HDR10' : /hlg/i.test(range) ? 'HLG' : null,
         } : null,
         audio: streams.filter((s) => s.Type === 'Audio').map((s) => ({
-            language: s.Language, isDefault: s.IsDefault,
+            language: s.Language, isDefault: s.IsDefault, codec: audioCodecName(s.Codec),
             label: audioLabel({ codec: s.Codec, channels: s.Channels, title: s.Title, profile: s.Profile }),
         })),
         subtitles: streams.filter((s) => s.Type === 'Subtitle').map((s) => subtitleEntry({
@@ -133,7 +133,7 @@ export const fromSilo = (version) => {
                 : /pq|hdr|smpte2084/i.test(range) || version?.hdr ? 'HDR10' : null,
         } : null,
         audio: (version?.audio_tracks || []).map((a) => ({
-            language: a.language, isDefault: a.default,
+            language: a.language, isDefault: a.default, codec: audioCodecName(a.codec),
             label: audioLabel({ codec: a.codec, channels: a.channels, title: a.title || a.embedded_title, profile: a.profile }),
         })),
         subtitles: (version?.subtitle_tracks || []).map((s) => subtitleEntry({
