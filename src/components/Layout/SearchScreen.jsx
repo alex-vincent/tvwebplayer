@@ -111,7 +111,7 @@ const SearchScreen = () => {
     // Each time it opens: start from the section you're in, with a fresh box
     useEffect(() => {
         if (!open) return;
-        setScope(vodAvailable ? section : 'live');
+        setScope(vodAvailable && (section === 'movie' || section === 'series') ? section : 'live');
         setQuery('');
         setRecent(loadRecent());
         // Fallback for anything that opened it without focusing in the tap (e.g. the / key)

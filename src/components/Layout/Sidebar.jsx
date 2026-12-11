@@ -188,9 +188,9 @@ const Sidebar = () => {
         setVodSearch: s.setSearch,
         setVodCategory: s.setCategory,
         vodPlaying: !!s.playing,
-        vodCategoryOpen: s.section !== 'live' && !!s.category[s.section],
+        vodCategoryOpen: (s.section === 'movie' || s.section === 'series') && !!s.category[s.section],
     })));
-    const inVod = vodAvailable && section !== 'live';
+    const inVod = vodAvailable && (section === 'movie' || section === 'series');
 
     // Focus the search box when asked (top bar search button, rail, or the / key)
     const searchFocusRequest = useStore((s) => s.searchFocusRequest);
@@ -210,13 +210,14 @@ const Sidebar = () => {
     };
 
     const handleSelectGroup = (group) => {
-        if (vodAvailable && section !== 'live') setSection('live');
+        if (section !== 'live') setSection('live');
         setCurrentGroup(group);
         setSelectedChannel(null);
         setForceShowPlaylistManager(false);
     };
 
     const handleSelectChannel = (channel) => {
+        if (section !== 'live') setSection('live');
         setSelectedChannel(channel);
         closeOnSmallScreen();
     };
@@ -258,7 +259,7 @@ const Sidebar = () => {
     // Desktop: collapsed = slim icon rail (hidden while watching, so video gets the full width).
     // Phones/tablets: the panel slides over the content and is fully hidden when closed.
     const inPlayer = inVod ? vodPlaying : !!selectedChannel;
-    const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod;
+    const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod && section !== 'sports';
     const sizeClasses = isSidebarOpen
         ? 'max-w-[85vw] translate-x-0 overflow-hidden'
         : inPlayer
