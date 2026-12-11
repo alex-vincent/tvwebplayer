@@ -109,6 +109,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
     };
 
     const leave = useCallback(() => setSelectedChannel(null), [setSelectedChannel]);
+    // On the watch page, "back to guide" docks the video above the guide and keeps it playing;
+    // once docked (or without a watch page) it closes the video
+    const backToGuide = useCallback(() => (onShowGuide && !docked ? onShowGuide() : leave()), [onShowGuide, docked, leave]);
 
     // What's on now/next, from the TV guide
     useEffect(() => {
@@ -402,8 +405,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 f: toggleFullscreen, F: toggleFullscreen,
                 ArrowUp: () => changeVolume(0.1),
                 ArrowDown: () => changeVolume(-0.1),
-                Backspace: leave,
-                Escape: () => { if (!document.fullscreenElement) leave(); },
+                Backspace: backToGuide,
+                Escape: () => { if (!document.fullscreenElement) backToGuide(); },
             };
             const action = actions[e.key];
             if (!action) return;
@@ -413,7 +416,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, leave, revealControls]);
+    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls]);
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen;
@@ -495,7 +498,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <div className="flex justify-start items-center gap-1 min-w-0">
                         <button
-                            onClick={(e) => { e.stopPropagation(); leave(); }}
+                            onClick={(e) => { e.stopPropagation(); backToGuide(); }}
+                            title={onShowGuide ? 'Back to guide, video keeps playing (Esc)' : 'Back to guide (Esc)'}
                             className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition"
                         >
                             <ArrowLeft size={20} aria-hidden="true" />

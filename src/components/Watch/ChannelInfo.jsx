@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
-import { Monitor, Star, Maximize2 } from 'lucide-react';
+import { Monitor, Star, Maximize2, X as XIcon } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
 /** Channel details shown beside the docked video: logo, name, what's on and what's next. */
+const MIN_WIDTH = 200; // narrower than this (the video was dragged almost full width): show nothing
+
 /** width: the panel's width in px, so it can drop extras when it's narrow. */
-const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
+const ChannelInfo = ({ channel, onExpand, onClose, width = 600 }) => {
     const narrow = width < 360;
     const wide = width >= 560;
     const { name, group, logo } = channel;
@@ -26,6 +28,8 @@ const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
     const upcoming = programmes.filter((p) => p.startMs > now).slice(0, UPCOMING_COUNT);
     const progress = current ? Math.min(100, Math.max(0, ((now - current.startMs) / (current.endMs - current.startMs)) * 100)) : 0;
     const minutesLeft = current ? Math.max(0, Math.round((current.endMs - now) / 60000)) : 0;
+
+    if (width < MIN_WIDTH) return null;
 
     return (
         <div className={`h-full flex flex-col overflow-hidden text-tv-text ${narrow ? 'gap-2 p-3' : 'gap-3 p-4 lg:px-6'}`}>
@@ -54,6 +58,16 @@ const ChannelInfo = ({ channel, onExpand, width = 600 }) => {
                 >
                     <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} />
                 </button>
+                {onClose && (
+                    <button
+                        onClick={onClose}
+                        aria-label="Close video"
+                        title="Close video (Esc)"
+                        className="p-2 -mr-1 flex-shrink-0 rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                    >
+                        <XIcon size={18} />
+                    </button>
+                )}
                 {!narrow && onExpand && (
                     <button
                         onClick={onExpand}

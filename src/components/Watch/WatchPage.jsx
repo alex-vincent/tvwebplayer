@@ -8,14 +8,17 @@ import { X as XIcon } from 'lucide-react';
 const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
 const MIN_DOCK_H = 120;
 
-/** Largest docked height that still leaves room for the channel info (30% of the width) and the guide. */
-const maxDockHeight = (width, height) => Math.max(MIN_DOCK_H, Math.min(height * 0.75, (width * 0.7 * 9) / 16));
+/**
+ * Largest docked height: up to the full width (the channel info steps aside when there's no
+ * room for it), leaving 15% of the page for the guide.
+ */
+const maxDockHeight = (width, height) => Math.max(MIN_DOCK_H, Math.min(height * 0.85, (width * 9) / 16));
 
 /** Docked video size (16:9). `share` is the user's chosen height as a share of the page; null = default. */
 const dockedVideoSize = (width, height, share) => {
     const preferred = share != null ? share * height : Math.min(Math.max(height * 0.42, 180), 440);
     const h = Math.round(Math.min(Math.max(preferred, MIN_DOCK_H), maxDockHeight(width, height)));
-    return { w: Math.round((h * 16) / 9), h };
+    return { w: Math.min(Math.round((h * 16) / 9), width || Infinity), h };
 };
 
 const readDockShare = () => {
@@ -294,7 +297,7 @@ const WatchPage = ({ channel }) => {
                         )}
                     </div>
                     <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
-                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} width={portrait ? size.width : size.width - mini.w} />
+                        <ChannelInfo channel={channel} onExpand={portrait ? undefined : scrollToVideo} onClose={() => setSelectedChannel(null)} width={portrait ? size.width : size.width - mini.w} />
                     </div>
 
                     {/* Drag bar: resizes the docked video (double-click to reset) */}
