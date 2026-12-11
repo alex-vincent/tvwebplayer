@@ -4,6 +4,24 @@ import { idbPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
 
 const EPG_KEY = 'iptv-epg';
 
+const groupsIn = (channels) => [...new Set(channels.map((c) => c.group))];
+
+/**
+ * Puts categories, and their channels, in the saved order. Categories missing from it (new
+ * ones from the provider) follow in the playlist's own order. Channels keep their order
+ * within a category.
+ */
+const orderByGroups = (channels, groupOrder, providerGroups) => {
+    const present = new Set(channels.map((c) => c.group));
+    const ordered = [...new Set([...(groupOrder || []), ...(providerGroups || []), ...present])].filter((g) => present.has(g));
+    const rank = new Map(ordered.map((g, i) => [g, i]));
+    const sorted = channels
+        .map((c, i) => [c, i])
+        .sort((a, b) => rank.get(a[0].group) - rank.get(b[0].group) || a[1] - b[1])
+        .map(([c]) => c);
+    return { channels: sorted, groups: ['All', ...ordered] };
+};
+
 export const useStore = create(
     persist(
         (set) => ({
@@ -11,6 +29,8 @@ export const useStore = create(
             groups: [],
             favorites: [],
             hiddenGroups: [], // Live TV categories hidden from the sidebar, guide, search and Sports
+            groupOrder: [], // Live TV categories in the order chosen in Settings ([] = the playlist's order)
+            providerGroups: [], // categories in the playlist's own order, to go back to
             selectedChannel: null,
             isSidebarOpen: true,
             currentGroup: 'All',
@@ -38,10 +58,17 @@ export const useStore = create(
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
             setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
 
-            setChannels: (channels) => {
-                const groups = ['All', ...new Set(channels.map(c => c.group))];
-                set({ channels, groups });
-            },
+            setChannels: (channels) => set((state) => {
+                const providerGroups = groupsIn(channels);
+                return { ...orderByGroups(channels, state.groupOrder, providerGroups), providerGroups };
+            }),
+
+            // Reorder categories (and their channels); [] goes back to the playlist's order
+            setGroupOrder: (groupOrder) => set((state) => {
+                // Saved before the first reorder (older saves don't have it), while channels are still in the playlist's order
+                const providerGroups = state.providerGroups?.length ? state.providerGroups : groupsIn(state.channels);
+                return { groupOrder, providerGroups, ...orderByGroups(state.channels, groupOrder, providerGroups) };
+            }),
 
             setFavorites: (favorites) => set({ favorites }),
 
@@ -129,6 +156,8 @@ export const useStore = create(
                 groups: state.groups,
                 favorites: state.favorites,
                 hiddenGroups: state.hiddenGroups,
+                groupOrder: state.groupOrder,
+                providerGroups: state.providerGroups,
                 isSidebarOpen: state.isSidebarOpen,
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,

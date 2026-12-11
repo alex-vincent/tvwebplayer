@@ -16,7 +16,7 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -464,12 +464,22 @@ const MediaServers = () => {
 /* ---------- Movies & series ---------- */
 
 /** Live TV categories: hide the ones you never watch (their channels leave the guide, search and Sports). */
-const HiddenCategories = () => {
-    const { groups, channels, hiddenGroups, setGroupsHidden } = useStore(useShallow((s) => ({
+const moveItem = (list, from, to) => {
+    const next = [...list];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    return next;
+};
+
+/** Live TV categories: show or hide each one, and (in the All view) put them in your own order. */
+const LiveCategories = () => {
+    const { groups, channels, hiddenGroups, setGroupsHidden, groupOrder, setGroupOrder } = useStore(useShallow((s) => ({
         groups: s.groups, channels: s.channels, hiddenGroups: s.hiddenGroups, setGroupsHidden: s.setGroupsHidden,
+        groupOrder: s.groupOrder, setGroupOrder: s.setGroupOrder,
     })));
     const [filter, setFilter] = useState('');
     const [view, setView] = useState('all'); // 'all' | 'shown' | 'hidden'
+    const [drag, setDrag] = useState(null); // { from, over } while dragging a row
     const counts = useMemo(() => {
         const map = new Map();
         for (const c of channels) map.set(c.group, (map.get(c.group) || 0) + 1);
@@ -482,6 +492,7 @@ const HiddenCategories = () => {
     const matching = all.filter((g) => (!q || g.toLowerCase().includes(q)) &&
         (view === 'all' || (view === 'hidden') === hidden.has(g)));
     const bulk = q || view !== 'all' ? `${matching.length} listed` : 'all';
+    const canReorder = view === 'all' && !q;
     const views = [
         { id: 'all', label: 'All', count: all.length },
         { id: 'shown', label: 'Shown', count: all.length - hiddenCount },
@@ -490,6 +501,19 @@ const HiddenCategories = () => {
     const emptyText = view === 'hidden' ? (q ? `No hidden categories match “${filter}”.` : 'No hidden categories.')
         : view === 'shown' ? (q ? `No shown categories match “${filter}”.` : 'Every category is hidden.')
         : `No categories match “${filter}”.`;
+
+    const move = (from, to) => {
+        if (to < 0 || to >= all.length || from === to) return;
+        setGroupOrder(moveItem(all, from, to));
+    };
+
+    const onDrop = (e, index) => {
+        e.preventDefault();
+        if (drag) move(drag.from, index);
+        setDrag(null);
+    };
+
+    const iconButton = 'p-1.5 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-field transition disabled:opacity-30 disabled:pointer-events-none';
 
     return (
         <div className="space-y-3">
@@ -524,29 +548,63 @@ const HiddenCategories = () => {
                     <Eye size={14} aria-hidden="true" /> Show {bulk}
                 </button>
             </div>
-            <div role="radiogroup" aria-label="Show in the list" className="inline-flex gap-1 p-1 rounded-lg bg-tv-field border border-tv-border">
-                {views.map(({ id, label, count }) => (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div role="radiogroup" aria-label="Show in the list" className="inline-flex gap-1 p-1 rounded-lg bg-tv-field border border-tv-border">
+                    {views.map(({ id, label, count }) => (
+                        <button
+                            key={id}
+                            role="radio"
+                            aria-checked={view === id}
+                            onClick={() => setView(id)}
+                            className={`px-3 py-1 rounded-md text-xs font-semibold transition ${view === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                        >
+                            {label} <span className="tabular-nums opacity-70">{count.toLocaleString()}</span>
+                        </button>
+                    ))}
+                </div>
+                <p className="text-xs text-tv-subtle flex-1 min-w-[10rem]">
+                    {canReorder ? 'Drag a category, or use its arrows, to change the order.' : 'Reorder in the All view, with the filter empty.'}
+                </p>
+                {groupOrder?.length > 0 && (
                     <button
-                        key={id}
-                        role="radio"
-                        aria-checked={view === id}
-                        onClick={() => setView(id)}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition ${view === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                        onClick={() => setGroupOrder([])}
+                        title="Go back to your provider's order"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-tv-muted hover:text-tv-text hover:bg-tv-hover"
                     >
-                        {label} <span className="tabular-nums opacity-70">{count.toLocaleString()}</span>
+                        <RotateCcw size={13} aria-hidden="true" /> Reset order
                     </button>
-                ))}
+                )}
             </div>
             <ul className="max-h-80 overflow-y-auto thin-scrollbar rounded-lg border border-tv-border divide-y divide-tv-border/60">
                 {matching.map((g) => {
                     const isHidden = hidden.has(g);
+                    const index = canReorder ? all.indexOf(g) : -1;
+                    const dropBefore = drag && drag.over === index && drag.from > index;
+                    const dropAfter = drag && drag.over === index && drag.from < index;
                     return (
-                        <li key={g}>
+                        <li
+                            key={g}
+                            className={`group/row flex items-center transition ${drag?.from === index ? 'opacity-40' : ''} ${dropBefore ? 'shadow-[inset_0_2px_0_rgb(var(--c-accent))]' : ''} ${dropAfter ? 'shadow-[inset_0_-2px_0_rgb(var(--c-accent))]' : ''}`}
+                            onDragOver={canReorder ? (e) => { e.preventDefault(); if (drag && drag.over !== index) setDrag({ ...drag, over: index }); } : undefined}
+                            onDrop={canReorder ? (e) => onDrop(e, index) : undefined}
+                        >
+                            {canReorder && (
+                                <span
+                                    draggable
+                                    onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g); setDrag({ from: index, over: index }); }}
+                                    onDragEnd={() => setDrag(null)}
+                                    title="Drag to reorder"
+                                    aria-hidden="true"
+                                    className="pl-2 py-2 cursor-grab active:cursor-grabbing text-tv-subtle hover:text-tv-text"
+                                >
+                                    <GripVertical size={15} />
+                                </span>
+                            )}
                             <button
                                 role="switch"
                                 aria-checked={!isHidden}
                                 onClick={() => setGroupsHidden([g], !isHidden)}
-                                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-tv-hover transition"
+                                className={`flex-1 min-w-0 flex items-center gap-3 ${canReorder ? 'pl-2' : 'pl-3'} pr-3 py-2 text-left hover:bg-tv-hover transition`}
                             >
                                 {isHidden
                                     ? <EyeOff size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
@@ -554,6 +612,19 @@ const HiddenCategories = () => {
                                 <span className={`flex-1 min-w-0 truncate text-sm ${isHidden ? 'text-tv-subtle line-through' : 'text-tv-text'}`}>{g}</span>
                                 <span className="text-xs tabular-nums text-tv-subtle flex-shrink-0">{(counts.get(g) || 0).toLocaleString()}</span>
                             </button>
+                            {canReorder && (
+                                <span className="flex items-center pr-1.5 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity">
+                                    <button onClick={() => move(index, 0)} disabled={index === 0} aria-label={`Move ${g} to the top`} title="Move to top" className={iconButton}>
+                                        <ArrowUpToLine size={14} />
+                                    </button>
+                                    <button onClick={() => move(index, index - 1)} disabled={index === 0} aria-label={`Move ${g} up`} title="Move up" className={iconButton}>
+                                        <ChevronUp size={14} />
+                                    </button>
+                                    <button onClick={() => move(index, index + 1)} disabled={index === all.length - 1} aria-label={`Move ${g} down`} title="Move down" className={iconButton}>
+                                        <ChevronDown size={14} />
+                                    </button>
+                                </span>
+                            )}
                         </li>
                     );
                 })}
@@ -1009,11 +1080,11 @@ const PlaylistManager = () => {
                 </Section>
 
 
-                {/* Hidden categories */}
+                {/* Live TV categories: show/hide and order */}
                 {hasChannels && (
                     <div id="hidden-categories" className="scroll-mt-4">
-                        <Section icon={EyeOff} title="Hidden categories" description="Choose which Live TV categories to show. Saved on this device.">
-                            <HiddenCategories />
+                        <Section icon={EyeOff} title="Live TV categories" description="Choose which categories to show, and their order. Saved on this device.">
+                            <LiveCategories />
                         </Section>
                     </div>
                 )}
