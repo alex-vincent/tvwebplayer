@@ -18,7 +18,16 @@ import { ArrowLeft, Search, X, Monitor, Clock, Loader2, Tv, Film, Clapperboard, 
 
 let inputElement = null;
 /** Call from the tap handler that opens search, so the keyboard comes up. */
-export const focusSearchInput = () => inputElement?.focus({ preventScroll: true });
+export const focusSearchInput = () => {
+    // The closed screen is visibility:hidden, which can't take focus: show it now, in this tap,
+    // rather than waiting for React to render it open (iPhones only raise the keyboard in the tap).
+    const screen = inputElement?.closest('[data-search-screen]');
+    if (screen) {
+        screen.style.transitionProperty = 'opacity';
+        screen.style.visibility = 'visible';
+    }
+    inputElement?.focus({ preventScroll: true });
+};
 
 const RECENT_KEY = 'iptv-recent-searches';
 const RECENT_MAX = 8;
@@ -108,6 +117,16 @@ const SearchScreen = () => {
 
     useEffect(() => () => { inputElement = null; }, []);
 
+    // Hand visibility back to the classes once React has rendered the new state
+    // (focusSearchInput may have shown the screen early). Closed, it is visibility:hidden rather
+    // than only transparent, so no invisible layer sits over the top edge, where iOS Safari
+    // picks the status bar colour from.
+    useEffect(() => {
+        const style = inputElement?.closest('[data-search-screen]')?.style;
+        style?.removeProperty('visibility');
+        style?.removeProperty('transition-property');
+    }, [open]);
+
     // Each time it opens: start from the section you're in, with a fresh box
     useEffect(() => {
         if (!open) return;
@@ -129,6 +148,8 @@ const SearchScreen = () => {
     const close = () => {
         inputRef.current?.blur();
         closeSearch();
+        // iPhones can leave the page nudged up after the keyboard; put it back
+        window.scrollTo(0, 0);
     };
 
     const q = query.trim();
@@ -224,7 +245,8 @@ const SearchScreen = () => {
         const total = scope === 'live' ? liveResults.length : vod.items.length;
         return (
             <div
-                className={`fixed inset-0 z-[80] flex justify-center items-start px-4 pt-[8vh] transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                data-search-screen
+                className={`fixed inset-0 z-[80] flex justify-center items-start px-4 pt-[8vh] duration-150 ${open ? 'transition-opacity opacity-100 visible' : 'transition-[opacity,visibility] opacity-0 invisible pointer-events-none'}`}
                 aria-hidden={!open}
             >
                 {/* Dimmed page behind; click to close */}
@@ -410,7 +432,8 @@ const SearchScreen = () => {
             aria-modal="true"
             aria-label="Search"
             aria-hidden={!open}
-            className={`fixed inset-0 z-[80] flex flex-col bg-tv-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+            data-search-screen
+            className={`fixed inset-0 z-[80] flex flex-col bg-tv-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] duration-150 ${open ? 'transition-opacity opacity-100 visible' : 'transition-[opacity,visibility] opacity-0 invisible pointer-events-none'}`}
         >
             {/* Search box */}
             <div className="flex items-center gap-1.5 px-2 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 border-b border-tv-border bg-tv-surface">
