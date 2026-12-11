@@ -119,7 +119,6 @@ const Sidebar = () => {
         setCurrentGroup,
         channels,
         hiddenGroups,
-        setGroupsHidden,
         selectedChannel,
         setSelectedChannel,
         favorites,
@@ -136,7 +135,6 @@ const Sidebar = () => {
         setCurrentGroup: s.setCurrentGroup,
         channels: selectVisibleChannels(s),
         hiddenGroups: s.hiddenGroups,
-        setGroupsHidden: s.setGroupsHidden,
         selectedChannel: s.selectedChannel,
         setSelectedChannel: s.setSelectedChannel,
         favorites: s.favorites,
@@ -259,17 +257,6 @@ const Sidebar = () => {
     const hiddenSet = useMemo(() => new Set(hiddenGroups), [hiddenGroups]);
     const sidebarGroups = ['All', 'Favorites', ...groups.filter(g => g !== 'All' && !hiddenSet.has(g))];
 
-    // Hiding a category: shows "Hidden … Undo" for a few seconds
-    const [justHidden, setJustHidden] = useState(null);
-    useEffect(() => {
-        if (!justHidden) return undefined;
-        const t = setTimeout(() => setJustHidden(null), 6000);
-        return () => clearTimeout(t);
-    }, [justHidden]);
-    const hideGroup = (group) => {
-        setGroupsHidden([group], true);
-        setJustHidden(group);
-    };
     const openHiddenSettings = () => {
         setSelectedChannel(null);
         useVodStore.getState().stopVod();
@@ -363,12 +350,9 @@ const Sidebar = () => {
                             <nav className="space-y-px">
                                 {sidebarGroups.map((group) => {
                                     const active = onGuide && currentGroup === group;
-                                    const hideable = group !== 'All' && group !== 'Favorites';
                                     return (
                                         <div
                                             key={group}
-                                            // Right-click (or a long press on Android) hides a category too
-                                            onContextMenu={hideable ? (e) => { e.preventDefault(); hideGroup(group); } : undefined}
                                             className={`flex items-center rounded-md transition group ${active
                                                 ? 'bg-tv-accent text-tv-on-accent font-medium shadow-sm'
                                                 : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
@@ -379,20 +363,11 @@ const Sidebar = () => {
                                                 className="flex-1 min-w-0 text-left pl-2 pr-1 py-2 text-[0.8125rem] flex items-center justify-between gap-2"
                                             >
                                                 <span className="truncate min-w-0" title={group}>{group}</span>
-                                                <span className={`text-[0.625rem] tabular-nums px-1.5 py-px rounded flex-shrink-0 ${hideable ? 'group-hover:hidden' : ''} ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
+                                                <span className={`text-[0.625rem] tabular-nums px-1.5 py-px rounded flex-shrink-0 ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
                                                     {countFor(group)}
                                                 </span>
                                             </button>
-                                            {hideable ? (
-                                                <button
-                                                    onClick={() => hideGroup(group)}
-                                                    aria-label={`Hide ${group}`}
-                                                    title="Hide this category (bring it back in Settings)"
-                                                    className={`hidden group-hover:flex items-center justify-center w-6 h-6 mr-1 rounded flex-shrink-0 ${active ? 'hover:bg-black/20' : 'text-tv-subtle hover:text-tv-text hover:bg-tv-field'}`}
-                                                >
-                                                    <EyeOff size={13} aria-hidden="true" />
-                                                </button>
-                                            ) : <span className="w-1" aria-hidden="true" />}
+                                            <span className="w-1" aria-hidden="true" />
                                         </div>
                                     );
                                 })}
@@ -459,17 +434,6 @@ const Sidebar = () => {
                         </>}
                     </div>
 
-                    {justHidden && (
-                        <div role="status" className="absolute left-2 right-3 bottom-3 z-30 flex items-center gap-2 px-3 py-2.5 rounded-lg bg-tv-text text-tv-bg text-xs shadow-xl">
-                            <span className="flex-1 min-w-0 truncate">Hid “{justHidden}”</span>
-                            <button
-                                onClick={() => { setGroupsHidden([justHidden], false); setJustHidden(null); }}
-                                className="font-bold uppercase tracking-wide hover:underline flex-shrink-0"
-                            >
-                                Undo
-                            </button>
-                        </div>
-                    )}
                 </div>
             ) : (
                 /* Collapsed rail (desktop only) */
