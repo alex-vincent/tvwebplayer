@@ -32,12 +32,13 @@ function App() {
     })));
     const storedSection = useVodStore((s) => s.section);
     const hasServers = useVodStore((s) => s.mediaServers.length > 0);
+    const sportsEnabled = useVodStore((s) => s.sportsEnabled);
     const vodAvailable = useVodAvailable();
     // With only a media server (no TV playlist) there's no Live TV or Sports to show: open Movies instead
     const isVodSection = (s) => s === 'movie' || s === 'series';
     const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
     const showVod = vodAvailable && isVodSection(section);
-    const showSports = hasChannels && section === 'sports';
+    const showSports = hasChannels && sportsEnabled && section === 'sports';
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
