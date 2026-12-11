@@ -96,17 +96,19 @@ function App() {
 
     if (!ready) {
         return (
-            <div className="flex h-screen w-screen items-center justify-center gap-3 bg-tv-bg text-tv-muted text-sm" role="status">
+            <div className="fixed inset-0 flex items-center justify-center gap-3 bg-tv-bg text-tv-muted text-sm" role="status">
                 <Loader2 className="animate-spin text-tv-accent-fg" size={20} aria-hidden="true" />
                 Loading your channels…
             </div>
         );
     }
 
-    // Padded for the notch and status bar: the page draws behind them (viewport-fit=cover),
-    // so the strip above the top bar is always the app's own colour, not one Safari guesses.
+    // Pinned to the visible screen (fixed inset-0), not h-screen: on iPhones 100vh is the height
+    // with Safari's toolbar hidden, which pushed the radio bar under the toolbar. Being a fixed,
+    // solid box over the top edge also gives Safari a steady colour for the status bar strip.
+    // Padded for the notch and status bar where the page draws behind them (viewport-fit=cover).
     return (
-        <div className="flex flex-col h-screen w-screen bg-tv-bg overflow-hidden text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        <div className="fixed inset-0 flex flex-col bg-tv-bg overflow-hidden text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
             <TopBar />
             <SearchScreen />
             <div className="flex flex-1 min-h-0">

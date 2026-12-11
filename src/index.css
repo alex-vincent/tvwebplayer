@@ -104,6 +104,11 @@
 }
 
 @layer base {
+  /* Both, so Safari's status bar and overscroll areas match the app on every screen */
+  html {
+    @apply bg-tv-bg;
+  }
+
   body {
     @apply bg-tv-bg text-tv-text font-sans overflow-hidden select-none antialiased;
   }
