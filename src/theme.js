@@ -41,7 +41,12 @@ export const UI_SCALES = [
     { id: 'xl', label: 'Extra large', size: 20 },
 ];
 
-export const DEFAULT_APPEARANCE = { theme: 'system', accent: 'neutral', uiScale: 'compact' };
+export const CONTRASTS = [
+    { id: 'standard', label: 'Standard' },
+    { id: 'high', label: 'High' },
+];
+
+export const DEFAULT_APPEARANCE = { theme: 'system', accent: 'neutral', uiScale: 'compact', contrast: 'standard' };
 
 const STORAGE_KEY = 'iptv-appearance';
 
@@ -53,17 +58,18 @@ const resolveTheme = (theme) => {
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 };
 
-export const applyAppearance = ({ theme, accent, uiScale }) => {
+export const applyAppearance = ({ theme, accent, uiScale, contrast }) => {
     const root = document.documentElement;
     root.dataset.theme = resolveTheme(theme);
     root.dataset.accent = accent;
     root.style.fontSize = `${uiScaleFactor(uiScale) * 16}px`;
+    root.dataset.contrast = contrast === 'high' ? 'high' : 'standard';
 
     const bg = getComputedStyle(root).getPropertyValue('--c-bg').trim().split(/\s+/).join(',');
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', `rgb(${bg})`);
 
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme, accent, uiScale }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme, accent, uiScale, contrast }));
     } catch {
         // Storage unavailable (private mode): appearance still applies for this session
     }
@@ -71,15 +77,16 @@ export const applyAppearance = ({ theme, accent, uiScale }) => {
 
 /** Applies the saved appearance and follows OS light/dark changes when set to System. */
 export const useAppearance = (enabled) => {
-    const { theme, accent, uiScale } = useStore(useShallow((s) => ({
+    const { theme, accent, uiScale, contrast } = useStore(useShallow((s) => ({
         theme: s.theme,
         accent: s.accent,
         uiScale: s.uiScale,
+        contrast: s.contrast,
     })));
 
     useEffect(() => {
         if (!enabled) return;
-        const appearance = { theme, accent, uiScale };
+        const appearance = { theme, accent, uiScale, contrast };
         applyAppearance(appearance);
         if (theme !== 'system') return;
 
@@ -87,5 +94,5 @@ export const useAppearance = (enabled) => {
         const onChange = () => applyAppearance(appearance);
         query.addEventListener('change', onChange);
         return () => query.removeEventListener('change', onChange);
-    }, [enabled, theme, accent, uiScale]);
+    }, [enabled, theme, accent, uiScale, contrast]);
 };

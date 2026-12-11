@@ -24,6 +24,7 @@ export const useStore = create(
             theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
             accent: 'neutral', // see ACCENTS in theme.js
             uiScale: 'compact', // see UI_SCALES in theme.js
+            contrast: 'standard', // 'standard' | 'high' (brighter secondary text)
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
@@ -35,7 +36,7 @@ export const useStore = create(
                 idbSet(EPG_KEY, { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
             },
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
-            setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
+            setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale?, contrast? }
 
             setChannels: (channels) => {
                 const groups = ['All', ...new Set(channels.map(c => c.group))];
@@ -124,6 +125,7 @@ export const useStore = create(
                 theme: state.theme,
                 accent: state.accent,
                 uiScale: state.uiScale,
+                contrast: state.contrast,
                 // EPG data is saved under its own key (see setXmltvData)
             }),
         }

@@ -172,3 +172,17 @@
     scrollbar-color: rgb(var(--c-subtle) / 0.35) transparent;
   }
 }
+
+/*
+ * High text contrast (Settings > Appearance): secondary text, like the sidebar's categories and
+ * channels, uses the main text color (white on dark themes, near-black on Light), and the
+ * dimmest labels get brighter too. Comes after the theme blocks, so it wins.
+ */
+[data-contrast="high"] {
+  --c-muted: var(--c-text);
+  --c-subtle: 196 193 186;
+}
+
+[data-theme="light"][data-contrast="high"] {
+  --c-subtle: 74 71 66;
+}

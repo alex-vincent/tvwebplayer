@@ -12,7 +12,7 @@ import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
-import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
+import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES, CONTRASTS } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, UserCircle, ShieldCheck, HardDrive, X as XIcon, LogOut
@@ -109,8 +109,8 @@ const ThemePreview = ({ id }) => {
 };
 
 const AppearanceSettings = () => {
-    const { theme, accent, uiScale, setAppearance } = useStore(useShallow((s) => ({
-        theme: s.theme, accent: s.accent, uiScale: s.uiScale, setAppearance: s.setAppearance,
+    const { theme, accent, uiScale, contrast, setAppearance } = useStore(useShallow((s) => ({
+        theme: s.theme, accent: s.accent, uiScale: s.uiScale, contrast: s.contrast, setAppearance: s.setAppearance,
     })));
 
     return (
@@ -183,6 +183,27 @@ const AppearanceSettings = () => {
                     })}
                 </div>
                 <p className="text-xs text-tv-subtle mt-1.5">Larger sizes are easier to read from a distance, e.g. on a TV.</p>
+            </div>
+
+            <div>
+                <h3 id="contrast-label" className="text-sm font-medium text-tv-muted mb-2">Text contrast</h3>
+                <div role="radiogroup" aria-labelledby="contrast-label" className="grid grid-cols-2 gap-1 bg-tv-field border border-tv-border p-1 rounded-lg max-w-xs">
+                    {CONTRASTS.map((c) => {
+                        const selected = (contrast || 'standard') === c.id;
+                        return (
+                            <button
+                                key={c.id}
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => setAppearance({ contrast: c.id })}
+                                className={`py-2 px-3 rounded-md text-sm font-medium transition ${selected ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                {c.label}
+                            </button>
+                        );
+                    })}
+                </div>
+                <p className="text-xs text-tv-subtle mt-1.5">High makes the sidebar and other secondary text white (black on Light) for easier reading.</p>
             </div>
         </div>
     );
