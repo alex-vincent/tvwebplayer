@@ -21,15 +21,15 @@ import {
 
 /* ---------- Small building blocks ---------- */
 
-const Section = ({ icon: Icon, title, description, children }) => (
-    <section className="bg-tv-surface border border-tv-border rounded-2xl p-5 sm:p-6 shadow-sm">
-        <div className="flex items-start gap-3 mb-5">
-            <div className="p-2 rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0">
-                <Icon size={20} aria-hidden="true" />
+const Section = ({ icon: Icon, title, description, compact, children }) => (
+    <section className={`bg-tv-surface border border-tv-border rounded-2xl shadow-sm ${compact ? 'px-5 py-4' : 'p-5 sm:p-6'}`}>
+        <div className={`flex items-start gap-3 ${compact ? 'mb-2' : 'mb-5'}`}>
+            <div className={`${compact ? 'p-1.5' : 'p-2'} rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0`}>
+                <Icon size={compact ? 18 : 20} aria-hidden="true" />
             </div>
             <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-tv-text">{title}</h2>
-                {description && <p className="text-sm text-tv-muted mt-0.5">{description}</p>}
+                <h2 className={`${compact ? 'text-base' : 'text-lg'} font-semibold text-tv-text`}>{title}</h2>
+                {description && <p className={`${compact ? 'text-xs' : 'text-sm'} text-tv-muted mt-0.5`}>{description}</p>}
             </div>
         </div>
         {children}
@@ -648,51 +648,75 @@ const Switch = ({ checked, onChange, label, description, disabled }) => {
                 <label htmlFor={id} className={`text-sm font-medium ${disabled ? 'text-tv-subtle' : 'text-tv-text'}`}>{label}</label>
                 {description && <p className="text-xs text-tv-subtle mt-0.5">{description}</p>}
             </div>
-            <button
-                id={id}
-                role="switch"
-                aria-checked={checked}
-                disabled={disabled}
-                onClick={() => onChange(!checked)}
-                className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-field border border-tv-border'}`}
-            >
-                <span className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full shadow transition-all ${checked ? 'left-6 bg-tv-on-accent' : 'left-1 bg-white'}`} />
-            </button>
+            <SwitchButton id={id} checked={checked} onChange={onChange} disabled={disabled} />
         </div>
     );
 };
 
-const VodSettings = ({ hasXtream: hasXtreamLogin }) => {
-    const { vodEnabled, setVodEnabled, progress, clearProgress, serverCount } = useVodStore(useShallow((s) => ({
-        vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
+const SwitchButton = ({ id, checked, onChange, disabled }) => (
+    <button
+        id={id}
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-field border border-tv-border'}`}
+    >
+        <span className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full shadow transition-all ${checked ? 'left-6 bg-tv-on-accent' : 'left-1 bg-white'}`} />
+    </button>
+);
+
+/** One compact line: name, a short note after it, and the switch on the right. */
+const ToggleRow = ({ label, note, checked, onChange, disabled }) => {
+    const id = useId();
+    return (
+        <div className="flex items-center justify-between gap-4 py-2">
+            <label htmlFor={id} className="min-w-0 text-sm">
+                <span className={`font-medium ${disabled ? 'text-tv-subtle' : 'text-tv-text'}`}>{label}</span>
+                {note && <span className="text-xs text-tv-subtle"> · {note}</span>}
+            </label>
+            <SwitchButton id={id} checked={checked} onChange={onChange} disabled={disabled} />
+        </div>
+    );
+};
+
+/** Which tabs show next to Live TV: Sports, and Movies & series (plus their watch history). */
+const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
+    const { vodEnabled, setVodEnabled, sportsEnabled, setSportsEnabled, progress, clearProgress, serverCount } = useVodStore(useShallow((s) => ({
+        vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, sportsEnabled: s.sportsEnabled, setSportsEnabled: s.setSportsEnabled,
+        progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
     })));
-    const hasXtream = hasXtreamLogin || serverCount > 0; // any source of movies & series
+    const hasVodSource = hasXtreamLogin || serverCount > 0; // any source of movies & series
     const historyCount = Object.keys(progress).length;
 
     return (
-        <div className="space-y-5">
-            <Switch
-                label="Show Movies and Series"
-                description={hasXtream
-                    ? 'Adds Movies and Series from your Xtream provider and media servers next to Live TV. Turn off to use this app for live TV only.'
-                    : 'Needs an Xtream Codes login or a media server (below). M3U and Stalker playlists only include live TV.'}
-                checked={vodEnabled && hasXtream}
-                disabled={!hasXtream}
+        <div className="divide-y divide-tv-border">
+            <ToggleRow
+                label="Sports"
+                note={hasChannels ? 'Games and events from your channels' : 'Needs a TV playlist'}
+                checked={sportsEnabled && hasChannels}
+                disabled={!hasChannels}
+                onChange={setSportsEnabled}
+            />
+            <ToggleRow
+                label="Movies & series"
+                note={hasVodSource ? 'From your Xtream provider and media servers' : 'Needs an Xtream login or a media server'}
+                checked={vodEnabled && hasVodSource}
+                disabled={!hasVodSource}
                 onChange={setVodEnabled}
             />
-            {hasXtream && (
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-tv-border">
-                    <p className="text-sm text-tv-muted">
-                        Watch history: <span className="text-tv-text font-medium">{historyCount} {historyCount === 1 ? 'title' : 'titles'}</span>
-                        <span className="block text-xs text-tv-subtle">Used for Continue watching and resuming where you left off.</span>
+            {hasVodSource && vodEnabled && (
+                <div className="flex items-center justify-between gap-4 py-2 text-sm">
+                    <p className="min-w-0 text-tv-muted">
+                        Watch history <span className="text-xs text-tv-subtle">· {historyCount} {historyCount === 1 ? 'title' : 'titles'}, for Continue watching</span>
                     </p>
                     <button
                         onClick={() => { if (confirm('Clear your movie and series watch history?')) clearProgress(); }}
                         disabled={historyCount === 0}
-                        className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95 disabled:opacity-50"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 -mr-1 rounded-md text-xs font-medium text-tv-muted hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-50 disabled:hover:bg-transparent"
                     >
-                        <History size={16} aria-hidden="true" />
-                        Clear watch history
+                        <History size={14} aria-hidden="true" />
+                        Clear
                     </button>
                 </div>
             )}
@@ -1095,8 +1119,8 @@ const PlaylistManager = () => {
                 </Section>
 
                 {/* Movies & series */}
-                <Section icon={Clapperboard} title="Movies & series" description="On-demand movies and TV series from your provider and media servers.">
-                    <VodSettings hasXtream={!!xtreamCredentials} />
+                <Section compact icon={Clapperboard} title="Sports, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
+                    <SectionSettings hasXtream={!!xtreamCredentials} hasChannels={hasChannels} />
                 </Section>
 
                 {/* Appearance */}

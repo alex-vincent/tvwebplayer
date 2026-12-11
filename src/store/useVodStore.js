@@ -16,6 +16,7 @@ export const useVodStore = create(
     persist(
         (set, get) => ({
             vodEnabled: true, // Settings toggle: show Movies and Series
+            sportsEnabled: true, // Settings toggle: show the Sports tab
             section: 'live', // 'live' | 'sports' | 'movie' | 'series'
             category: { movie: null, series: null }, // selected category id per type; null = home
             search: '',
@@ -37,6 +38,11 @@ export const useVodStore = create(
             setVodEnabled: (vodEnabled) => set(vodEnabled
                 ? { vodEnabled }
                 : { vodEnabled, section: 'live', detail: null, playing: null, search: '' }),
+
+            // Turning it off leaves the Sports page (if open) for Live TV
+            setSportsEnabled: (sportsEnabled) => set((s) => (sportsEnabled || s.section !== 'sports'
+                ? { sportsEnabled }
+                : { sportsEnabled, section: 'live' })),
 
             setSection: (section) => {
                 if (section !== 'live') useStore.getState().setSelectedChannel(null);
@@ -93,6 +99,7 @@ export const useVodStore = create(
             storage: idbPersistStorage,
             partialize: (s) => ({
                 vodEnabled: s.vodEnabled,
+                sportsEnabled: s.sportsEnabled,
                 section: s.section,
                 category: s.category,
                 sort: s.sort,

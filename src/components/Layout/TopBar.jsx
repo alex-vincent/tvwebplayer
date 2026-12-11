@@ -48,7 +48,8 @@ const TopBar = () => {
     const { section, setSection } = useVodStore(useShallow((s) => ({ section: s.section, setSection: s.setSection })));
     const vodAvailable = useVodAvailable();
     const hasChannels = useStore((s) => s.channels.length > 0);
-    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable : hasChannels));
+    const sportsEnabled = useVodStore((s) => s.sportsEnabled);
+    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable : hasChannels && (s.id !== 'sports' || sportsEnabled)));
     const source = useSource();
 
     const openSettings = () => {
@@ -71,7 +72,7 @@ const TopBar = () => {
 
             {/* Center: sections */}
             {sections.length > 1 && (
-                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 flex-shrink-0">
+                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
                     {sections.map(({ id, label, icon: Icon }) => {
                         const active = section === id && !forceShowPlaylistManager;
                         return (
@@ -82,9 +83,9 @@ const TopBar = () => {
                                 aria-label={label}
                                 title={label}
                                 onClick={() => setSection(id)}
-                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 h-8 rounded-lg text-xs sm:text-sm font-medium transition ${active
-                                    ? 'bg-tv-hover text-tv-text'
-                                    : 'text-tv-subtle hover:text-tv-text'}`}
+                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition ${active
+                                    ? 'bg-tv-text/15 text-tv-text'
+                                    : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
                             >
                                 {/* Up 1px: Geist's letters sit a little high in their line, so a centred icon looks low */}
                                 <Icon size={15} className="flex-shrink-0 relative -top-px" aria-hidden="true" />
