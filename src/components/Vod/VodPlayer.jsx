@@ -9,8 +9,9 @@ import { subtitleLabel, languageLabel, PGS_SUBTITLES } from '../../utils/mkvSubt
 import SubtitleOverlay from './SubtitleOverlay';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
-    AlertTriangle, RotateCcw, RotateCw, SkipForward, Copy, Check, X, Subtitles,
+    AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles,
 } from 'lucide-react';
+import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
 const CONTROLS_HIDE_DELAY = 3000;
 const SAVE_EVERY_SECS = 10;
@@ -47,23 +48,6 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
         {children}
     </button>
 );
-
-const CopyLinkButton = ({ url }) => {
-    const [copied, setCopied] = useState(false);
-    return (
-        <button
-            onClick={(e) => {
-                e.stopPropagation();
-                navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
-            }}
-            title="The link includes your provider login. Paste it into VLC: Media › Open Network Stream."
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium"
-        >
-            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-            {copied ? 'Copied' : 'Copy link for VLC'}
-        </button>
-    );
-};
 
 /** Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support. */
 const VodPlayer = ({ item }) => {
@@ -103,6 +87,8 @@ const VodPlayer = ({ item }) => {
 
     const title = item.series ? item.series.name : item.title;
     const heading2 = item.series ? `${item.subtitle} · ${item.title}` : item.subtitle;
+    const externalTitle = item.series ? `${item.series.name} ${item.subtitle}` : item.title;
+    const stopForExternal = () => videoRef.current?.pause();
 
     /* ---------- Progress ---------- */
 
@@ -444,16 +430,14 @@ const VodPlayer = ({ item }) => {
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/75 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
                             <AlertTriangle className="mx-auto text-amber-400" size={28} aria-hidden="true" />
                             <p>{error}</p>
-                            <p className="text-white/60 text-xs">Try a desktop player such as VLC, or Microsoft Edge on Windows.</p>
-                            <div className="flex flex-wrap justify-center gap-2">
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
-                                >
-                                    <RotateCcw size={16} aria-hidden="true" /> Try again
-                                </button>
-                                <CopyLinkButton url={url} />
-                            </div>
+                            <button
+                                onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
+                            >
+                                <RotateCcw size={16} aria-hidden="true" /> Try again
+                            </button>
+                            <p className="text-white/60 text-xs">Or play it in VLC:</p>
+                            <ExternalPlayerButtons url={url} title={externalTitle} onBeforeOpen={stopForExternal} />
                         </div>
                     ) : (
                         <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading video" />
@@ -483,7 +467,7 @@ const VodPlayer = ({ item }) => {
                                 : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode.'}
                             {' '}Microsoft Edge on Windows or VLC usually can.
                         </p>
-                        <CopyLinkButton url={url} />
+                        <ExternalPlayerButtons url={url} title={externalTitle} onBeforeOpen={stopForExternal} className="!items-start" />
                     </div>
                     <button onClick={(e) => { e.stopPropagation(); setNotice(null); }} aria-label="Dismiss" className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10">
                         <X size={16} />

@@ -5,6 +5,7 @@ import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPol
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer } from '../../utils/dolbyTranscoder';
 import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
+import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2
@@ -101,6 +102,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
     const [infoOpen, setInfoOpen] = useState(false);
     const controlsTimeout = useRef(null);
     const blocked = httpsOnly && isInsecureUrl(streamUrl);
+    // Before handing the stream to VLC: providers often allow only one stream at a time
+    const stopForExternal = () => {
+        videoRef.current?.pause();
+        hlsRef.current?.stopLoad();
+    };
 
     const leave = useCallback(() => setSelectedChannel(null), [setSelectedChannel]);
 
@@ -442,6 +448,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                                     Try again
                                 </button>
                             )}
+                            {!docked && <p className="text-white/60 text-xs">{blocked ? 'It can still play in VLC:' : 'Or play it in VLC:'}</p>}
+                            <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} light={blocked} />
                         </div>
                     ) : (
                         <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading stream" />
@@ -461,11 +469,14 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
             {audioIssue && !error && (
                 <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                    <p className="flex-1">
-                        <span className="font-semibold">No sound on this channel.</span>{' '}
-                        Its audio is {describeAudioCodec(audioIssue)}, which this browser can&apos;t play.
-                        Try Microsoft Edge on Windows or Safari, or a TV/VLC-based app.
-                    </p>
+                    <div className="flex-1 space-y-2">
+                        <p>
+                            <span className="font-semibold">No sound on this channel.</span>{' '}
+                            Its audio is {describeAudioCodec(audioIssue)}, which this browser can&apos;t play.
+                            VLC, Microsoft Edge on Windows or Safari can.
+                        </p>
+                        <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} className="!items-start" />
+                    </div>
                     <button
                         onClick={(e) => { e.stopPropagation(); setAudioIssue(null); }}
                         aria-label="Dismiss"
@@ -636,6 +647,10 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                                     {streamInfo.error && (
                                         <p className="text-xs text-red-300 break-words bg-red-500/10 rounded-md p-2 select-text">{streamInfo.error}</p>
                                     )}
+                                    <div className="pt-2 border-t border-white/10">
+                                        <p className="text-xs text-white/60 mb-2">Playing badly here? Watch it in VLC instead.</p>
+                                        <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} className="!items-start" />
+                                    </div>
                                 </div>
                             )}
                         </div>
