@@ -172,3 +172,12 @@
     scrollbar-color: rgb(var(--c-subtle) / 0.35) transparent;
   }
 }
+
+/* Appears only if still there after a moment (the spinner during a slow channel switch) */
+.delayed-appear {
+  animation: delayed-appear 0.2s ease-out 1s both;
+}
+@keyframes delayed-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

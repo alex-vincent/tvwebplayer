@@ -103,11 +103,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
     const [streamInfo, setStreamInfo] = useState({ format: null, audio: [], convertMs: null, error: null });
     const [infoOpen, setInfoOpen] = useState(false);
     const controlsTimeout = useRef(null);
-    // Channel switching: the previous channel's last frame stays up (dimmed, with a banner for the
-    // new channel) until the new one is playing, instead of a black screen
+    // Channel switching: the previous channel's last frame stays up until the new one is playing,
+    // instead of a black screen
     const frameRef = useRef(null); // canvas holding the held frame
     const frameHeld = useRef(false);
-    const [switching, setSwitching] = useState(true); // loading a channel: show its banner
+    const [switching, setSwitching] = useState(true); // loading a channel, until it plays
     const [holdFrame, setHoldFrame] = useState(false);
     const captureFrame = () => {
         const video = videoRef.current;
@@ -123,6 +123,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
         }
     };
     const blocked = httpsOnly && isInsecureUrl(streamUrl);
+    const showHeldFrame = holdFrame && switching && !error && !blocked;
     // Before handing the stream to VLC: providers often allow only one stream at a time
     const stopForExternal = () => {
         videoRef.current?.pause();
@@ -468,12 +469,12 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
             />
 
             {/* The previous channel's last frame, held while the new one loads (appears at once, fades out) */}
-            <div className={`absolute inset-0 overflow-hidden pointer-events-none ${holdFrame && switching && !error && !blocked ? 'opacity-100' : 'opacity-0 transition-opacity duration-300'}`} aria-hidden="true">
-                <canvas ref={frameRef} className="w-full h-full object-contain scale-105" style={{ filter: 'blur(6px) brightness(0.55)' }} />
+            <div className={`absolute inset-0 pointer-events-none ${showHeldFrame ? 'opacity-100' : 'opacity-0 transition-opacity duration-300'}`} aria-hidden="true">
+                <canvas ref={frameRef} className="w-full h-full object-contain" />
             </div>
 
             {/* Center status: buffering, blocked or error */}
-            {(blocked || error || (isBuffering && !error) || switching) && (
+            {(blocked || error || (isBuffering && !error)) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
                     {blocked || error ? (
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/70 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
@@ -491,22 +492,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                             {!docked && <p className="text-white/60 text-xs">{blocked ? 'It can still play in VLC:' : 'Or play it in VLC:'}</p>}
                             <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} light={blocked} />
                         </div>
-                    ) : switching ? (
-                        /* Channel banner while the new channel loads */
-                        <div role="status" className={`flex items-center ${docked ? 'gap-2.5 px-3 py-2 max-w-[90%]' : 'gap-3.5 px-4 py-3 max-w-[min(30rem,90%)]'} rounded-2xl bg-black/60 border border-white/10 backdrop-blur-md text-white shadow-2xl`}>
-                            {logo && <img src={logo} alt="" className={`${docked ? 'w-8 h-8' : 'w-11 h-11'} object-contain flex-shrink-0`} />}
-                            <div className="min-w-0">
-                                <p className={`${docked ? 'text-sm' : 'text-base sm:text-lg'} font-semibold truncate`}>{title}</p>
-                                {!docked && (
-                                    <p className="text-xs sm:text-sm text-white/70 truncate">
-                                        {nowShowing ? <>Now: {nowShowing.title || 'Untitled'}</> : group}
-                                    </p>
-                                )}
-                            </div>
-                            <Loader2 className="animate-spin text-white/80 flex-shrink-0 ml-1" size={docked ? 16 : 20} aria-label="Loading channel" />
-                        </div>
                     ) : (
-                        <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading stream" />
+                        // Over a held frame, only if the switch is taking a while
+                        <Loader2 className={`animate-spin text-white/80 ${showHeldFrame ? 'delayed-appear' : ''}`} size={48} aria-label="Loading stream" />
                     )}
                 </div>
             )}
