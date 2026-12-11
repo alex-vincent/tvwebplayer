@@ -478,7 +478,7 @@ const VodPlayer = ({ item }) => {
             {/* Up next */}
             {countdown != null && next && (
                 <div className="absolute right-4 sm:right-8 bottom-28 sm:bottom-32 z-30 w-[min(22rem,calc(100%-2rem))] p-4 rounded-xl bg-black/85 border border-white/15 text-white backdrop-blur shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-white/60">Up next in {countdown}s</p>
+                    <p className="text-xs font-medium text-white/70">Up next in {countdown}s</p>
                     <p className="mt-1 font-semibold truncate">{next.subtitle} · {next.title}</p>
                     <div className="flex gap-2 mt-3">
                         <button onClick={playNext} className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white text-black text-sm font-semibold hover:bg-white/90">

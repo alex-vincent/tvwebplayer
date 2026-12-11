@@ -580,7 +580,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 <div className={`absolute bottom-0 left-0 right-0 ${docked ? 'p-2' : 'p-4 sm:p-8 space-y-4 sm:space-y-5'} ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     {nowShowing && !docked && (
                         <div className="max-w-3xl text-white" aria-live="polite">
-                            <p className="text-[0.6875rem] font-semibold uppercase tracking-widest text-white/60">Now playing</p>
+                            <p className="text-xs font-medium text-white/70">Now playing</p>
                             <h3 className="text-lg sm:text-2xl font-bold mt-0.5 line-clamp-1">{nowShowing.title || 'Untitled'}</h3>
                             <div className="flex items-center gap-3 mt-2 text-xs sm:text-sm text-white/70 tabular-nums">
                                 <span>{formatProgramTime(nowShowing.startMs)}</span>

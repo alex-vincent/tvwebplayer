@@ -58,21 +58,20 @@ const TopBar = () => {
     };
 
     return (
-        <header className="h-12 flex-shrink-0 flex items-center gap-2 px-2 sm:px-3 bg-tv-surface border-b border-tv-border z-30">
+        <header className="h-12 flex-shrink-0 flex items-center gap-2 px-2 sm:px-3 bg-tv-bg z-30">
             {/* Left: sidebar and name */}
             <div className="flex items-center gap-1 min-w-0 flex-1">
                 <IconButton label={isSidebarOpen ? 'Hide categories ( [ )' : 'Show categories ( [ )'} onClick={toggleSidebar} active={isSidebarOpen}>
                     {isSidebarOpen ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}
                 </IconButton>
-                <span className="hidden sm:flex items-center gap-1.5 px-1 text-base font-bold text-tv-accent-fg whitespace-nowrap">
-                    <Monitor size={18} aria-hidden="true" />
+                <span className="hidden sm:block px-1.5 text-base font-semibold text-tv-text whitespace-nowrap">
                     Plexify
                 </span>
             </div>
 
             {/* Center: sections */}
             {sections.length > 1 && (
-                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 flex-shrink-0">
                     {sections.map(({ id, label, icon: Icon }) => {
                         const active = section === id && !forceShowPlaylistManager;
                         return (
@@ -83,11 +82,12 @@ const TopBar = () => {
                                 aria-label={label}
                                 title={label}
                                 onClick={() => setSection(id)}
-                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition ${active
-                                    ? 'bg-tv-accent text-tv-on-accent shadow-sm'
-                                    : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 h-8 rounded-lg text-xs sm:text-sm font-medium transition ${active
+                                    ? 'bg-tv-hover text-tv-text'
+                                    : 'text-tv-subtle hover:text-tv-text'}`}
                             >
-                                <Icon size={15} className="flex-shrink-0" aria-hidden="true" />
+                                {/* Up 1px: Geist's letters sit a little high in their line, so a centred icon looks low */}
+                                <Icon size={15} className="flex-shrink-0 relative -top-px" aria-hidden="true" />
                                 <span className="hidden sm:inline">{label}</span>
                             </button>
                         );
@@ -101,7 +101,7 @@ const TopBar = () => {
                     <button
                         onClick={openSettings}
                         title={`${source.kind}: ${source.name}. Open settings`}
-                        className="hidden lg:flex items-center gap-2 min-w-0 max-w-[14rem] px-2.5 py-1 mr-1 rounded-lg border border-tv-border hover:bg-tv-hover transition text-left"
+                        className="hidden lg:flex items-center gap-2 min-w-0 max-w-[14rem] px-2.5 py-1 mr-1 rounded-lg hover:bg-tv-hover transition text-left"
                     >
                         <source.icon size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
                         <span className="min-w-0 leading-tight">

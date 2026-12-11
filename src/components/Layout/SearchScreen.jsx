@@ -294,7 +294,7 @@ const SearchScreen = () => {
                         <aside className="w-60 flex-shrink-0 border-r border-tv-border overflow-y-auto thin-scrollbar py-4 hidden md:block">
                             {q && matchingGroups.length > 0 && (
                                 <section className="mb-4">
-                                    <h3 className="px-5 mb-1 text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">Categories</h3>
+                                    <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">Categories</h3>
                                     <ul>
                                         {matchingGroups.map((g) => (
                                             <li key={g}>
@@ -308,7 +308,7 @@ const SearchScreen = () => {
                                 </section>
                             )}
                             <section>
-                                <h3 className="px-5 mb-1 text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">{q ? 'Suggestions' : 'Recent searches'}</h3>
+                                <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">{q ? 'Suggestions' : 'Recent searches'}</h3>
                                 <ul>
                                     {(q
                                         ? [...new Set((scope === 'live' ? liveResults.map((c) => c.name) : vod.items.map((i) => i.name)).slice(0, 6))]
@@ -345,7 +345,7 @@ const SearchScreen = () => {
                                 <p className="py-16 text-center text-sm text-tv-subtle">Nothing matches “{q}”.</p>
                             ) : (
                                 <>
-                                    <h3 className="mb-3 text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">{label}</h3>
+                                    <h3 className="mb-3 text-xs font-medium text-tv-subtle">{label}</h3>
                                     {scope === 'live' ? (
                                         <ul className="grid grid-cols-1 lg:grid-cols-2 gap-x-2">
                                             {liveResults.slice(0, 12).map((c, i) => {
@@ -479,7 +479,7 @@ const SearchScreen = () => {
                 {!q ? (
                     recent.length > 0 ? (
                         <section className="py-2">
-                            <h2 className="px-4 py-2 text-[0.6875rem] font-semibold uppercase tracking-widest text-tv-subtle">Recent searches</h2>
+                            <h2 className="px-4 py-2 text-xs font-medium text-tv-subtle">Recent searches</h2>
                             <ul>
                                 {recent.map((r) => (
                                     <li key={r}>

@@ -17,25 +17,27 @@
 [data-accent="cyan"] { --a400: 34 211 238; --a600: 8 145 178; --a700: 14 116 144; }
 
 /*
- * Dark and Light are soft warm neutrals: charcoal and off-white, never pure black or white.
- * Slate (blue-tinted dark) and OLED Black (true black) are the alternatives.
+ * Dark is Graphite: neutral greys, areas told apart by small steps in shade rather than lines.
+ * Light is a warm off-white. Slate (blue-tinted dark) and OLED Black (true black) are the alternatives.
+ * --c-live is the one strong colour: live badges and the guide's "now" line.
  */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --c-bg: 31 31 30;
-  --c-surface: 39 39 37;
-  --c-field: 27 27 26;
-  --c-hover: 52 52 49;
-  --c-border: 60 60 56;
-  --c-text: 236 234 228;
-  --c-muted: 236 234 228;
-  --c-subtle: 196 193 186;
+  --c-bg: 17 17 17;
+  --c-surface: 22 22 22;
+  --c-field: 30 30 30;
+  --c-hover: 42 42 42;
+  --c-border: 44 44 44;
+  --c-text: 237 237 237;
+  --c-muted: 218 218 218;
+  --c-subtle: 190 190 190;
   --c-accent: var(--a600);
   --c-accent-fg: var(--a400);
   --c-on-accent: 255 255 255;
   --c-accent-media: var(--a600); /* accent drawn over video and posters (always on dark) */
   --c-danger: 242 120 112;
+  --c-live: 242 85 74;
 }
 
 [data-theme="slate"] {
@@ -84,14 +86,15 @@
   --c-accent-fg: var(--a700);
   --c-on-accent: 255 255 255;
   --c-danger: 196 48 40;
+  --c-live: 196 48 40;
 }
 
 /* Neutral accent: soft off-white on dark themes, charcoal on light (two attributes, so it beats the theme blocks) */
 [data-theme][data-accent="neutral"] {
-  --c-accent: 232 230 224;
-  --c-accent-fg: 232 230 224;
-  --c-on-accent: 31 31 30;
-  --c-accent-media: 232 230 224;
+  --c-accent: 237 237 237;
+  --c-accent-fg: 237 237 237;
+  --c-on-accent: 17 17 17;
+  --c-accent-media: 237 237 237;
 }
 
 [data-theme="light"][data-accent="neutral"] {

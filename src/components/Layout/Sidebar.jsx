@@ -32,8 +32,8 @@ const RailButton = ({ label, shortcut, active, onClick, children, badge }) => (
         aria-label={label}
         aria-current={active ? 'true' : undefined}
         className={`relative group/rail w-10 h-10 flex items-center justify-center rounded-lg transition ${active
-            ? 'bg-tv-accent text-tv-on-accent shadow-sm'
-            : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+            ? 'bg-tv-hover text-tv-text'
+            : 'text-tv-subtle hover:text-tv-text hover:bg-tv-hover'}`}
     >
         {children}
         {badge > 0 && (
@@ -55,13 +55,13 @@ const NavItem = ({ active, label, onClick, count }) => (
     <button
         onClick={onClick}
         aria-current={active ? 'true' : undefined}
-        className={`w-full text-left px-2 py-2 rounded-md transition text-[0.8125rem] flex items-center justify-between gap-2 group ${active
-            ? 'bg-tv-accent text-tv-on-accent font-medium shadow-sm'
+        className={`w-full text-left px-2.5 py-2 rounded-lg transition text-sm flex items-center justify-between gap-2 group ${active
+            ? 'bg-tv-hover text-tv-text font-medium'
             : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
     >
         <span className="truncate min-w-0" title={label}>{label}</span>
         {count != null && (
-            <span className={`text-[0.625rem] tabular-nums px-1.5 py-px rounded flex-shrink-0 ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
+            <span className="text-xs tabular-nums flex-shrink-0 text-tv-subtle">
                 {count}
             </span>
         )}
@@ -82,11 +82,11 @@ const VodCategoryNav = ({ type, onPick }) => {
     const current = categoryId && categoryId !== MY_LIST
         ? (() => { const c = parseCategoryKey(categoryId); return categoryKey(c.sourceId, c.categoryId); })()
         : categoryId;
-    const heading = 'text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mt-4 mb-1 px-1.5 truncate';
+    const heading = 'text-xs font-medium text-tv-subtle mt-4 mb-1 px-2.5 truncate';
 
     return (
         <section>
-            <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-1 px-1.5">Browse</h2>
+            <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5">Browse</h2>
             <nav className="space-y-px">
                 <NavItem active={browsing && !categoryId} label="Home" onClick={() => onPick(null)} />
                 <NavItem active={browsing && categoryId === MY_LIST} label="My list" count={myListCount} onClick={() => onPick(MY_LIST)} />
@@ -288,7 +288,7 @@ const Sidebar = () => {
             ref={asideRef}
             aria-label="Channel navigation"
             style={isSidebarOpen ? { width } : undefined}
-            className={`lg:h-full bg-tv-surface border-r border-tv-border flex flex-col flex-shrink-0 ${resizing ? '' : 'transition-[width,transform] duration-300'}
+            className={`lg:h-full bg-tv-bg border-r border-tv-border lg:border-transparent flex flex-col flex-shrink-0 ${resizing ? '' : 'transition-[width,transform] duration-300'}
                 fixed top-12 bottom-0 left-0 z-50 lg:relative lg:top-auto lg:bottom-auto ${sizeClasses}`}
         >
             {isSidebarOpen ? (
@@ -325,7 +325,7 @@ const Sidebar = () => {
                                 onChange={(e) => (inVod ? setVodSearch : setSearchQuery)(e.target.value)}
                                 placeholder={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}…` : 'Search channels…'}
                                 aria-label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'}
-                                className="w-full bg-tv-field border border-tv-border rounded-lg py-2 pl-9 pr-8 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
+                                className="w-full bg-tv-field border border-transparent rounded-lg py-2 pl-9 pr-8 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
                             />
                             {(inVod ? vodSearch : searchQuery) && (
                                 <button
@@ -345,24 +345,24 @@ const Sidebar = () => {
                         {!inVod && <>
                         {/* Categories */}
                         <section>
-                            <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-1 px-1.5">Categories</h2>
+                            <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5">Categories</h2>
                             <nav className="space-y-px">
                                 {sidebarGroups.map((group) => {
                                     const active = onGuide && currentGroup === group;
                                     return (
                                         <div
                                             key={group}
-                                            className={`flex items-center rounded-md transition group ${active
-                                                ? 'bg-tv-accent text-tv-on-accent font-medium shadow-sm'
+                                            className={`flex items-center rounded-lg transition group ${active
+                                                ? 'bg-tv-hover text-tv-text font-medium'
                                                 : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
                                         >
                                             <button
                                                 onClick={() => handleSelectGroup(group)}
                                                 aria-current={active ? 'true' : undefined}
-                                                className="flex-1 min-w-0 text-left pl-2 pr-1 py-2 text-[0.8125rem] flex items-center justify-between gap-2"
+                                                className="flex-1 min-w-0 text-left pl-2.5 pr-1.5 py-2 text-sm flex items-center justify-between gap-2"
                                             >
                                                 <span className="truncate min-w-0" title={group}>{group}</span>
-                                                <span className={`text-[0.625rem] tabular-nums px-1.5 py-px rounded flex-shrink-0 ${active ? 'bg-black/20 text-tv-on-accent' : 'bg-tv-field text-tv-subtle group-hover:text-tv-muted'}`}>
+                                                <span className="text-xs tabular-nums flex-shrink-0 text-tv-subtle">
                                                     {countFor(group)}
                                                 </span>
                                             </button>
@@ -374,7 +374,7 @@ const Sidebar = () => {
                             {hiddenGroups.length > 0 && (
                                 <button
                                     onClick={openHiddenSettings}
-                                    className="mt-1 px-2 py-1 text-[0.6875rem] text-tv-subtle hover:text-tv-text transition flex items-center gap-1.5"
+                                    className="mt-1 px-2.5 py-1 text-xs text-tv-subtle hover:text-tv-text transition flex items-center gap-1.5"
                                 >
                                     <EyeOff size={12} aria-hidden="true" />
                                     {hiddenGroups.length} hidden · Manage
@@ -384,7 +384,7 @@ const Sidebar = () => {
 
                         {/* Channel list preview */}
                         <section>
-                            <h2 className="text-[0.6875rem] font-semibold text-tv-subtle uppercase tracking-widest mb-1 px-1.5 truncate">
+                            <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5 truncate">
                                 {searchQuery ? 'Search results' : `${currentGroup} channels`}
                             </h2>
                             <ul className="space-y-px">
@@ -392,11 +392,11 @@ const Sidebar = () => {
                                     const isFav = favoriteSet.has(channel.name);
                                     const playing = selectedChannel?.url === channel.url;
                                     return (
-                                        <li key={`${channel.id || channel.name}-${idx}`} className={`flex items-center rounded-md transition group ${playing ? 'bg-tv-hover' : 'hover:bg-tv-hover'}`}>
+                                        <li key={`${channel.id || channel.name}-${idx}`} className={`flex items-center rounded-lg transition group ${playing ? 'bg-tv-hover' : 'hover:bg-tv-hover'}`}>
                                             <button
                                                 onClick={() => handleSelectChannel(channel)}
                                                 aria-current={playing ? 'true' : undefined}
-                                                className={`flex-1 min-w-0 flex items-center gap-2.5 px-1 py-1 rounded-md text-[0.8125rem] text-left ${playing ? 'text-tv-text font-medium' : 'text-tv-muted group-hover:text-tv-text'}`}
+                                                className={`flex-1 min-w-0 flex items-center gap-2.5 px-1.5 py-1 rounded-lg text-sm text-left ${playing ? 'text-tv-text font-medium' : 'text-tv-muted group-hover:text-tv-text'}`}
                                             >
                                                 <span className="w-7 h-7 bg-tv-field rounded flex items-center justify-center flex-shrink-0">
                                                     {channel.logo ? (
