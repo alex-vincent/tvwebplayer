@@ -3,8 +3,10 @@
  * (Shazam, see shazam.js), plus artwork and links
  * (iTunes Search) and lyrics (LRCLIB).
  *
- * A track: { artist, title, album?, art?, durationMs?, startedAt?, source: 'stream' | 'identify',
+ * A track: { artist, title, album?, art?, durationMs?, startedAt?, source: 'stream' | 'identify' | 'feed',
  *            links: { apple?, spotify?, songlink? } }
+ * 'feed' is what xmplaylist says a SiriusXM channel is playing (see sxmNowPlaying.js), used
+ * until the stream or Shazam says otherwise.
  * startedAt is when the song started, in Date.now() terms, if known; lyrics follow it.
  */
 

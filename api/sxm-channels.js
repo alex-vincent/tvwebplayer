@@ -1,5 +1,5 @@
 /**
- * GET /api/sxm-channels  ->  [{ name, number, imageUrl }]
+ * GET /api/sxm-channels  ->  [{ name, number, imageUrl, deeplink, genres }]
  *
  * SiriusXM channel names and artwork for the web app, from xmplaylist.com's public channel list,
  * because xmplaylist doesn't allow requests from web pages (no CORS). The desktop app asks it

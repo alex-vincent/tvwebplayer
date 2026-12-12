@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useStore } from '../../store/useStore';
 import { trackFromId3, sameSong, lookupSong, recordClip, identifyClip, IDENTIFY_SECONDS } from '../../utils/radioTrack';
 import { decodeToMono } from '../../utils/streamAudio';
+import { startSxmNowPlaying, sxmNowPlayingFor, subscribeSxmNowPlaying, sxmNowPlayingVersion } from '../../utils/sxmNowPlaying';
 
 /**
  * Follows the song names a station sends in its stream (ID3 tags in HLS, which hls.js and Safari
@@ -63,6 +64,27 @@ export const useSongDetails = (track) => {
 };
 
 const SECOND = 1000;
+
+/**
+ * For a SiriusXM station (deeplink: its xmplaylist id): the song xmplaylist says the channel is
+ * playing, so the bar names it straight away. The stream's own song names and Shazam hear the
+ * actual audio (which a provider may relay a little late), so they win: xmplaylist's song only
+ * fills in when nothing is known, the last song came from xmplaylist too, or the last song
+ * should have ended. Its start time isn't used, so lyrics show without following along.
+ */
+export const useFeedTrack = (deeplink) => {
+    useEffect(() => (deeplink ? startSxmNowPlaying() : undefined), [deeplink]);
+    useSyncExternalStore(subscribeSxmNowPlaying, sxmNowPlayingVersion);
+    const play = sxmNowPlayingFor(deeplink);
+    useEffect(() => {
+        if (!play) return;
+        const { radioTrack: current, setRadioTrack } = useStore.getState();
+        if (sameSong(current, play)) return;
+        const over = current?.startedAt && current.durationMs && Date.now() > current.startedAt + current.durationMs + 30 * SECOND;
+        if (current && current.source !== 'feed' && !over) return;
+        setRadioTrack({ artist: play.artist, title: play.title, art: play.art || undefined, startedAt: null, source: 'feed', links: {} });
+    }, [deeplink, play?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+};
 
 /**
  * Finds out what's playing by itself, with Shazam, and checks again for the next song:

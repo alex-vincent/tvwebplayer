@@ -8,7 +8,7 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 const devApi = {
   name: 'dev-api',
   configureServer(server) {
-    for (const name of ['shazam', 'sxm-channels']) {
+    for (const name of ['shazam', 'sxm-channels', 'sxm-now-playing']) {
       server.middlewares.use(`/api/${name}`, async (req, res) => {
         const { default: handler } = await server.ssrLoadModule(`/api/${name}.js`)
         handler(req, res)
