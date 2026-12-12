@@ -8,6 +8,7 @@ import { formatClock } from '../../utils/xtreamVod';
 import Player from './Player';
 import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
+import { useWheelVolume } from '../Shared/useWheelVolume';
 import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw } from 'lucide-react';
 
 /**
@@ -65,8 +66,16 @@ const VideoBar = ({ kind }) => {
     const status = usePlayback((s) => s.status);
     const controls = usePlayback((s) => s.controls);
     const live = useLiveText(kind === 'live' ? channel : null);
+    const shown = kind === 'live' ? !!channel : !!vodItem;
 
-    if (kind === 'live' ? !channel : !vodItem) return null;
+    // Scroll over the volume control to turn it up or down, in ten steps, like the radio bar
+    const volumeRef = useWheelVolume(
+        () => (status?.muted ? 0 : status?.volume ?? 1),
+        (v) => controls?.setVolume(v),
+        shown,
+    );
+
+    if (!shown) return null;
 
     const text = kind === 'live' ? live : {
         title: vodItem.series ? vodItem.series.name : vodItem.title,
@@ -173,7 +182,7 @@ const VideoBar = ({ kind }) => {
                     <button onClick={expand} aria-label={`Back to ${label}`} title={`Back to ${label}`} className={`${iconBtn} hidden sm:flex`}>
                         <Maximize2 size={17} />
                     </button>
-                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
+                    <div ref={volumeRef} title="Scroll to change volume" className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
                         <button onClick={() => controls?.toggleMute()} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
                             {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
                         </button>
