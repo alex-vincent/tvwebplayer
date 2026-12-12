@@ -6,7 +6,7 @@
  * The desktop app asks xmplaylist directly; the web app goes through /api/sxm-channels, because
  * xmplaylist doesn't allow requests from web pages (no CORS).
  */
-import { isElectron } from './urlPolicy.js';
+import { isElectron, httpsOnly } from './urlPolicy.js';
 
 export const SXM_STATIONS_URL = 'https://xmplaylist.com/api/station';
 
@@ -83,12 +83,41 @@ const download = async () => {
     return Array.isArray(json) ? slimChannels({ results: json }) : slimChannels(json);
 };
 
-// Use the saved list from the first render, so logos don't pop in after the radio icons.
-// (Only in the app: the web function imports this file too.)
+// The SiriusXM logos the app showed, so the next start can load them before the tiles appear
+const SHOWN_KEY = 'sxmShownLogos';
+const MAX_SHOWN = 240; // the Radio tab draws 240 stations at a time
+let shown = new Set();
+let saveTimer = null;
+const preloaded = []; // keeps the preloaded images alive
+
+// Only in the app (the web function imports this file too):
 if (typeof window !== 'undefined') {
+    // Use the saved list from the first render, so logos don't pop in after the radio icons
     const cached = readCache();
     if (cached?.channels.length) buildIndex(cached.channels);
+    // Start loading last time's logos now, while the playlist is still loading. Then they're
+    // ready (and drawn at once) when the tiles appear. They're a couple of kB each and cached.
+    try {
+        const saved = JSON.parse(localStorage.getItem(SHOWN_KEY) || '[]');
+        shown = new Set(saved.filter((url) => typeof url === 'string' && /^https:\/\//i.test(url)).slice(-MAX_SHOWN));
+    } catch { /* nothing saved */ }
+    for (const url of shown) {
+        const img = new Image();
+        img.src = url;
+        preloaded.push(img);
+    }
 }
+
+/** Remembers a SiriusXM logo that was shown, to preload it the next time the app starts. */
+export const rememberSiriusXmLogo = (url) => {
+    if (!url || shown.has(url)) return;
+    shown.add(url);
+    if (shown.size > MAX_SHOWN) shown = new Set([...shown].slice(-MAX_SHOWN));
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+        try { localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown])); } catch { /* storage full */ }
+    }, 2000);
+};
 
 /** Loads the channel list once per session: from a cache under a day old, otherwise from the web. */
 export const loadSiriusXmChannels = () => {
@@ -115,6 +144,18 @@ export const siriusXmLogoFor = (station) => {
     const key = normalizeStationName(station.name);
     if (!key) return null;
     return index.exact.get(key) || index.loose.get(withoutBrand(key)) || null;
+};
+
+/**
+ * The logos to try for a station, best first: the playlist's own, then the SiriusXM artwork.
+ * On the web an http:// logo goes last, when there's SiriusXM artwork to show instead: browsers
+ * switch it to https://, which providers' SiriusXM image server doesn't support, so it fails
+ * first and the artwork only arrives after it (a few tiles at a time).
+ */
+export const stationLogos = (station, sxmLogo) => {
+    const own = station?.logo;
+    if (sxmLogo && own && httpsOnly && /^http:\/\//i.test(own)) return [sxmLogo, own];
+    return [own, sxmLogo].filter(Boolean);
 };
 
 export const subscribeSiriusXm = (listener) => {

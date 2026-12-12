@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
+import { stationLogos, rememberSiriusXmLogo } from '../../utils/siriusxm';
 
 const PAGE = 240; // stations drawn at a time; big providers list thousands
 
@@ -19,39 +20,44 @@ export const EqBars = ({ paused, className = '' }) => (
     </span>
 );
 
-/**
- * A logo that fades in once loaded, instead of popping in. Shown at once if the browser
- * already has it (e.g. from its cache).
- */
+// Whether the browser already has this image ready (e.g. preloaded): then it's drawn straight away
+const isImageReady = (src) => {
+    const probe = new Image();
+    probe.src = src;
+    return probe.complete && probe.naturalWidth > 0;
+};
+
+/** A logo that fades in once loaded, instead of popping in; drawn at once if it's ready already. */
 const LogoImage = ({ src, sxm, onError }) => {
-    const [loaded, setLoaded] = useState(false);
+    // Only SiriusXM logos are checked: checking starts a download, and other logos load lazily
+    const [loaded, setLoaded] = useState(() => sxm && isImageReady(src));
+    useEffect(() => { if (loaded && sxm) rememberSiriusXmLogo(src); }, [loaded, sxm, src]); // preloaded at the next start
     return (
         <img
             src={src}
             alt=""
             loading={sxm ? 'eager' : 'lazy'} // SiriusXM logos are a couple of kB each
-            ref={(el) => { if (el?.complete && el.naturalWidth && !loaded) setLoaded(true); }}
             onLoad={() => setLoaded(true)}
             onError={onError}
-            className={`w-full h-full object-contain transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'} ${sxm ? 'sxm-logo p-0.5' : 'p-1.5'}`}
+            className={`w-full h-full object-contain ${loaded ? '' : 'opacity-0 transition-opacity duration-150'} ${sxm ? 'sxm-logo p-0.5' : 'p-1.5'}`}
         />
     );
 };
 
 /**
  * The playlist's logo; for SiriusXM stations without one (or whose logo won't load), the
- * channel's SiriusXM artwork; otherwise a radio icon.
+ * channel's SiriusXM artwork; otherwise a radio icon. See stationLogos for the order.
  */
 export const StationLogo = ({ station, className, iconSize = 20 }) => {
     const sxmLogo = useSiriusXmLogo(station);
     const [failed, setFailed] = useState([]);
     useEffect(() => setFailed((f) => (f.length ? [] : f)), [station.logo, sxmLogo]);
-    const src = [station.logo, sxmLogo].find((url) => url && !failed.includes(url));
+    const src = stationLogos(station, sxmLogo).find((url) => !failed.includes(url));
     return (
         // isolate: the SiriusXM artwork blends with this tile's colour only (see .sxm-logo)
         <span className={`isolate flex items-center justify-center overflow-hidden bg-tv-field ${className}`}>
             {src
-                ? <LogoImage key={src} src={src} sxm={src === sxmLogo && src !== station.logo} onError={() => setFailed((f) => [...f, src])} />
+                ? <LogoImage key={src} src={src} sxm={src === sxmLogo} onError={() => setFailed((f) => [...f, src])} />
                 : <Radio size={iconSize} className="text-tv-subtle" aria-hidden="true" />}
         </span>
     );

@@ -6,6 +6,7 @@ import { useVodStore } from '../../store/useVodStore';
 import { TrackArt, EqBars } from './RadioView';
 import RadioLyrics from './RadioLyrics';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
+import { stationLogos } from '../../utils/siriusxm';
 import { useStreamMetadata, useSongDetails, useAutoIdentify } from './useRadioTrack';
 import { createSegmentSampler } from '../../utils/streamAudio';
 import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, Mic2 } from 'lucide-react';
@@ -172,7 +173,7 @@ const RadioBar = () => {
     // Lock screen, headphone buttons and media keys
     useEffect(() => {
         if (!('mediaSession' in navigator) || !station) return;
-        const logo = station.logo || sxmLogo;
+        const logo = stationLogos(station, sxmLogo)[0];
         const stationArt = logo ? [{ src: logo }] : [];
         navigator.mediaSession.metadata = new MediaMetadata(track ? {
             title: track.title,
