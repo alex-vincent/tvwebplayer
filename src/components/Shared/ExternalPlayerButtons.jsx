@@ -6,9 +6,9 @@ import { devicePlatform, vlcAppLink, downloadPlaylist } from '../../utils/extern
  * Ways to watch something outside the browser, when it can't play here.
  *
  * Phones and tablets: "Open in VLC" opens the VLC app with the stream.
- * Computers (browsers can't start desktop apps): "Open in VLC" saves a one-line .m3u that
- * opens in VLC. Movies/episodes ('file') also get "Open in new tab" with the file's own link.
- * Everywhere: "Copy link", to paste into VLC.
+ * Computers (browsers can't start desktop apps):
+ *  - live channels: "Open in VLC" saves a one-line .m3u that opens in VLC
+ *  - movies/episodes ('file'): the file's own link, to paste into VLC or open in a new tab
  *
  * url, or getUrl() for links fetched on demand (short-lived links, pages before playing).
  * onBeforeOpen: stop playback here first (providers often allow one stream at a time).
@@ -54,25 +54,37 @@ const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen
         ? 'px-4 py-2 text-sm bg-white text-black hover:bg-white/90'
         : 'px-3 py-1.5 text-xs bg-white/15 text-white hover:bg-white/25'}`;
     const secondary = `inline-flex items-center gap-1.5 rounded-lg font-medium transition disabled:opacity-50 bg-white/15 text-white hover:bg-white/25 ${light ? 'px-3.5 py-2 text-sm' : 'px-3 py-1.5 text-xs'}`;
+    const copyIcon = busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+        : state === 'copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />;
     const fileOnDesktop = desktop && kind === 'file';
 
     return (
         <div className={`flex flex-col items-center gap-2 ${className}`}>
             <div className="flex flex-wrap justify-center gap-2">
-                <button onClick={openApp} disabled={disabled} className={primary}
-                    title={desktop ? 'Saves a small playlist file: open it to play in VLC (or your default video player)' : 'Opens this in the VLC app'}>
-                    {busy ? <Loader2 size={light ? 16 : 14} className="animate-spin" aria-hidden="true" /> : <ExternalLink size={light ? 16 : 14} aria-hidden="true" />}
-                    Open in VLC
-                </button>
-                <button onClick={copy} disabled={disabled} className={secondary}
-                    title={`Copy the ${kind === 'file' ? "video's" : 'stream'} link (it includes your login). In VLC: Media › Open Network Stream, then paste.`}>
-                    {state === 'copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                    {state === 'copied' ? 'Copied' : 'Copy link'}
-                </button>
-                {fileOnDesktop && (
-                    <button onClick={openTab} disabled={disabled} className={secondary} title="Open the video's link in a new tab">
-                        <ExternalLink size={14} aria-hidden="true" /> Open in new tab
-                    </button>
+                {fileOnDesktop ? (
+                    <>
+                        <button onClick={copy} disabled={disabled} className={primary}
+                            title="Copy the video's link (it includes your login). In VLC: Media › Open Network Stream, then paste.">
+                            {copyIcon}
+                            {state === 'copied' ? 'Link copied' : 'Copy link for VLC'}
+                        </button>
+                        <button onClick={openTab} disabled={disabled} className={secondary} title="Open the video's link in a new tab">
+                            <ExternalLink size={14} aria-hidden="true" /> Open in new tab
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <button onClick={openApp} disabled={disabled} className={primary}
+                            title={desktop ? 'Saves a small playlist file: open it to play in VLC (or your default video player)' : 'Opens this in the VLC app'}>
+                            {busy ? <Loader2 size={light ? 16 : 14} className="animate-spin" aria-hidden="true" /> : <ExternalLink size={light ? 16 : 14} aria-hidden="true" />}
+                            Open in VLC
+                        </button>
+                        <button onClick={copy} disabled={disabled} className={secondary}
+                            title="Copy the stream link (it includes your login). In VLC: Media › Open Network Stream.">
+                            {state === 'copied' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                            {state === 'copied' ? 'Copied' : 'Copy link'}
+                        </button>
+                    </>
                 )}
             </div>
             {state === 'file' && (
