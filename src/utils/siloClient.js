@@ -4,6 +4,8 @@
  *
  *  - Sign-in: POST /auth/login gives an access + refresh token. Requests act as a household
  *    profile via the X-Profile-Id header; "name#Profile" picks the profile, default "Main".
+ *    A PIN-locked profile also needs X-Profile-Token, from POST /profiles/{id}/verify-pin. That
+ *    token doesn't expire on its own: it lasts as long as the login session and the profile's PIN.
  *  - Browse: /user/libraries, /catalog (paged by cursor; q= searches), /catalog/items/{id},
  *    /catalog/series/{id}/seasons/{n}/episodes.
  *  - Play: POST /direct-download/links mints a short-lived link to the original file that a
@@ -45,17 +47,21 @@ export const normalizeSiloUrl = (url) => {
     return u.replace(/\/+$/, '').replace(/\/api\/v2(\/.*)?$/i, '').replace(/\/(web|app)(\/.*)?$/i, '');
 };
 
+// Errors are RFC 9457 problems; the last segment of `type` names the problem (e.g. rate_limited)
 const describe = async (response) => {
     try {
         const body = await response.json();
-        return body.detail || body.title || body.message || `Server returned ${response.status}`;
+        return {
+            message: body.detail || body.title || body.message || `Server returned ${response.status}`,
+            problem: String(body.type || '').split('/').pop(),
+        };
     } catch {
-        return `Server returned ${response.status}`;
+        return { message: `Server returned ${response.status}`, problem: '' };
     }
 };
 
 /**
- * Low-level request. `session` = { url, accessToken, refreshToken, profileId }.
+ * Low-level request. `session` = { url, accessToken, refreshToken, profileId, profileToken }.
  * On an expired access token it refreshes once and calls onSession with the new tokens.
  */
 const call = async (session, path, { method = 'GET', params, body, profile = true, onSession, retried } = {}) => {
@@ -66,6 +72,7 @@ const call = async (session, path, { method = 'GET', params, body, profile = tru
     const headers = { ...clientHeaders };
     if (session.accessToken) headers.Authorization = `Bearer ${session.accessToken}`;
     if (profile && session.profileId) headers['X-Profile-Id'] = session.profileId;
+    if (profile && session.profileId && session.profileToken) headers['X-Profile-Token'] = session.profileToken;
     if (body) headers['Content-Type'] = 'application/json';
 
     const response = await fetch(`${session.url}/api/v2${path}${query}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -75,9 +82,13 @@ const call = async (session, path, { method = 'GET', params, body, profile = tru
         return call({ ...session, ...next }, path, { method, params, body, profile, onSession, retried: true });
     }
     if (!response.ok) {
-        const message = await describe(response);
-        const err = new Error(message);
+        const { message, problem } = await describe(response);
+        const err = new Error(problem === 'profile_verification_required'
+            ? 'This Silo profile needs its PIN again (it was probably changed). Remove the server and add it again.'
+            : message);
         err.status = response.status;
+        err.problem = problem;
+        err.retryAfter = Number(response.headers.get('Retry-After')) || null;
         throw err;
     }
     if (response.status === 204) return null;
@@ -90,8 +101,34 @@ const refresh = async (session) => {
     return { accessToken: data.access_token, refreshToken: data.refresh_token || session.refreshToken };
 };
 
-/** Signs in and picks the profile: returns { url, name, userName, profileId, profileName, accessToken, refreshToken }. */
-export const signIn = async (enteredUrl, username, password) => {
+/**
+ * Unlocks a PIN-locked profile and returns its X-Profile-Token. Each check counts towards Silo's
+ * lockout (five wrong PINs lock the profile for five minutes), so it's never retried automatically.
+ */
+const verifyPin = async (session, profile, pin) => {
+    const result = await call(session, `/profiles/${encodeURIComponent(profile.id)}/verify-pin`, {
+        method: 'POST',
+        body: { pin: String(pin) },
+        profile: false,
+    }).catch((err) => {
+        if (err.status === 429) {
+            const minutes = err.retryAfter ? Math.max(1, Math.ceil(err.retryAfter / 60)) : 5;
+            throw Object.assign(new Error(`Too many incorrect PINs. Silo has locked the "${profile.name}" profile; try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`), { code: 'pin_locked' });
+        }
+        throw err;
+    });
+    if (!result?.valid || !result.profile_token) {
+        throw Object.assign(new Error(`That PIN isn't right for the "${profile.name}" profile.`), { code: 'pin_wrong' });
+    }
+    return result.profile_token;
+};
+
+/**
+ * Signs in and picks the profile: returns { url, name, userName, profileId, profileName,
+ * profileToken, accessToken, refreshToken }. A PIN-locked profile needs `pin`; without one this
+ * throws an error with code 'pin_required' (and `profileName`) so the form can ask for it.
+ */
+export const signIn = async (enteredUrl, username, password, pin) => {
     const url = normalizeSiloUrl(enteredUrl);
     let info;
     try {
@@ -120,7 +157,19 @@ export const signIn = async (enteredUrl, username, password) => {
         || (!wantedProfile && (profiles.find((p) => p.is_primary) || profiles[0]))
         || null;
     if (!profile) throw new Error(`No profile named "${wantedProfile}" on this account.`);
-    if (profile.has_pin) throw new Error(`The "${profile.name}" profile is PIN-protected, which Plexify doesn't support yet. Pick another profile with name#Profile.`);
+
+    let profileToken;
+    if (profile.has_pin) {
+        // Don't leave this login session behind if we stop here; the next attempt signs in again
+        const giveUp = (err) => {
+            call(session, '/auth/logout', { method: 'POST', profile: false }).catch(() => {});
+            throw err;
+        };
+        if (!String(pin || '').trim()) {
+            giveUp(Object.assign(new Error(`The "${profile.name}" profile is locked with a PIN. Enter it to continue.`), { code: 'pin_required', profileName: profile.name }));
+        }
+        profileToken = await verifyPin(session, profile, String(pin).trim()).catch(giveUp);
+    }
 
     return {
         url,
@@ -128,6 +177,7 @@ export const signIn = async (enteredUrl, username, password) => {
         userName: login.user?.username || account,
         profileId: String(profile.id),
         profileName: profile.name,
+        profileToken,
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
     };
@@ -135,7 +185,9 @@ export const signIn = async (enteredUrl, username, password) => {
 
 export const signOut = (server) => call(sessionOf(server), '/auth/logout', { method: 'POST', profile: false }).catch(() => {});
 
-const sessionOf = (server) => ({ url: server.url, accessToken: server.accessToken, refreshToken: server.refreshToken, profileId: server.profileId });
+const sessionOf = (server) => ({
+    url: server.url, accessToken: server.accessToken, refreshToken: server.refreshToken, profileId: server.profileId, profileToken: server.profileToken,
+});
 
 /** Builds an API bound to one saved server; onSession(tokens) persists refreshed tokens. */
 export const siloApi = (server, sourceId, onSession) => {
