@@ -533,7 +533,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
-    const showStreams = !!streams && streams.channels.length > 1 && !docked;
+    // Docked too: this is the only place to switch between a game's channels
+    const showStreams = !!streams && streams.channels.length > 1;
     const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
 
     return (
@@ -796,15 +797,16 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                     aria-haspopup="menu"
                                     aria-expanded={streamsMenuOpen}
                                     title={`Channels showing ${streams.title} (N for the next one)`}
-                                    className="flex items-center gap-1.5 p-2 sm:px-3 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition"
+                                    className={`flex items-center gap-1.5 p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition ${docked ? '' : 'sm:px-3'}`}
                                 >
                                     <ListVideo size={22} aria-hidden="true" />
-                                    <span className="hidden sm:inline text-sm font-medium tabular-nums">{streams.index + 1} of {streams.channels.length}</span>
+                                    <span className={`${docked ? 'sr-only' : 'hidden sm:inline'} text-sm font-medium tabular-nums`}>{streams.index + 1} of {streams.channels.length}</span>
                                 </button>
+                                {/* Docked at the top of the page: opens downwards, over the guide */}
                                 {streamsMenuOpen && (
                                     <div
                                         onClick={(e) => e.stopPropagation()}
-                                        className="absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                        className={`absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur`}
                                     >
                                         <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Channels showing {streams.title}</p>
                                         <ul role="menu" aria-label={`Channels showing ${streams.title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">

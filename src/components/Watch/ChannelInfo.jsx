@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
-import { useGameStreams } from '../../store/useSportsStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
 import { formatReplayTime } from '../../utils/catchup';
-import { Monitor, Star, Play, Tv, X as XIcon, History } from 'lucide-react';
+import { Monitor, Star, Play, X as XIcon, History } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
@@ -22,9 +21,6 @@ const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
     const xmltvData = useStore((s) => s.xmltvData);
     const isFavorite = useStore((s) => s.favorites.includes(name));
     const toggleFavorite = useStore((s) => s.toggleFavorite);
-    const setSelectedChannel = useStore((s) => s.setSelectedChannel);
-    // Played from Sports: the other channels showing the same game (not for a preview)
-    const streams = useGameStreams(onPlay ? null : channel);
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -96,36 +92,6 @@ const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
                     </button>
                 )}
             </div>
-
-            {/* The game's channels, to switch between */}
-            {streams && streams.channels.length > 1 && (
-                <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs text-tv-subtle whitespace-nowrap flex-shrink-0">
-                        {narrow ? 'Streams' : replay ? `Other replays of ${streams.title}` : `Also showing ${streams.title}`}
-                    </span>
-                    <div role="group" aria-label={`Channels showing ${streams.title}`} className="flex gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
-                        {streams.channels.map((c, i) => {
-                            const on = i === streams.index;
-                            return (
-                                <button
-                                    key={c.replay?.of || c.url || c.name}
-                                    onClick={() => { if (!on) setSelectedChannel(c); }}
-                                    aria-current={on ? 'true' : undefined}
-                                    title={on ? `Playing ${c.name}` : `Switch to ${c.name}`}
-                                    className={`flex items-center gap-1.5 flex-shrink-0 max-w-[11rem] pl-1 pr-2.5 py-1 rounded-lg border text-left transition ${on
-                                        ? 'bg-tv-accent/15 border-tv-accent/70 cursor-default'
-                                        : 'bg-tv-field border-tv-border hover:bg-tv-hover hover:border-tv-accent/60'}`}
-                                >
-                                    <span className="w-5 h-5 rounded bg-tv-bg/60 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                                        {c.logo ? <img src={c.logo} alt="" loading="lazy" className="w-4 h-4 object-contain" /> : <Tv size={11} className="text-tv-subtle" aria-hidden="true" />}
-                                    </span>
-                                    <span className="truncate text-xs font-medium text-tv-text">{c.name}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
 
             {/* What's on now, and next */}
             <div className="flex-1 min-h-0 flex gap-6">
