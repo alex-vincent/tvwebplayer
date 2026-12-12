@@ -70,7 +70,8 @@ const ChannelChip = ({ match }) => {
     const { channel, how, programme } = match;
     const hint = how === 'guide'
         ? `${channel.name}: ${programme.title}${programme.subTitle ? ` (${programme.subTitle})` : ''} at ${timeOf(programme.startMs)}`
-        : how === 'event' ? `${channel.name}: event channel` : `${channel.name}: broadcaster`;
+        : how === 'event' ? `${channel.name}: event channel`
+            : how === 'rights' ? `${channel.name}: has this competition in some countries` : `${channel.name}: broadcaster`;
     return (
         <button
             onClick={() => playChannel(channel)}
@@ -86,10 +87,12 @@ const ChannelChip = ({ match }) => {
 };
 
 const CHIPS_SHOWN = 3;
+// Found in the guide or the channel name; the rest are channels of the game's broadcasters
+const CONFIRMED = new Set(['guide', 'event']);
 
 const GameCard = ({ game, matches, now }) => {
     const [expanded, setExpanded] = useState(false);
-    const onYours = matches.filter((m) => m.how !== 'network');
+    const onYours = matches.filter((m) => CONFIRMED.has(m.how));
     const list = onYours.length ? onYours : matches;
     const shown = expanded ? list : list.slice(0, CHIPS_SHOWN);
     const final = game.state === 'post';
@@ -240,7 +243,7 @@ const SportsView = () => {
         [gamesKey, channels, xmltvData, favorites], // eslint-disable-line react-hooks/exhaustive-deps
     );
 
-    const isMine = (g) => (matches[g.id] || []).some((m) => m.how !== 'network');
+    const isMine = (g) => (matches[g.id] || []).some((m) => CONFIRMED.has(m.how));
     const pool = onlyMine ? games.filter(isMine) : games;
     const live = pool.filter((g) => g.state === 'in');
     const leagues = [];
