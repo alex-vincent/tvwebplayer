@@ -11,7 +11,7 @@ import { useStore } from '../store/useStore';
 import { useVodStore } from '../store/useVodStore';
 import * as xtream from './xtreamVod';
 import * as jellyfin from './jellyfinClient';
-import { siloApi } from './siloClient';
+import { siloApi, SILO_PAGE_SIZE } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
 
@@ -101,6 +101,9 @@ const siloSource = (server) => {
         label: server.name || SERVER_KINDS.silo,
         categories: (type) => cached(key('libraries', type), () => api.libraries(type), SILO_TTL),
         items: (type, categoryId) => cached(key('items', type, categoryId), () => api.items(type, categoryId), SILO_TTL),
+        // Libraries are browsed a page at a time (see usePagedCatalog in VodBrowser), sorted by Silo
+        pageSize: SILO_PAGE_SIZE,
+        page: (type, categoryId, sort, offset) => cached(key('page', type, categoryId, sort, offset), () => api.page(type, categoryId, sort, offset), SILO_TTL),
         search: (type, query) => api.search(type, query),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
         seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId), SILO_TTL),

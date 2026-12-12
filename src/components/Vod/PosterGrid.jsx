@@ -57,6 +57,15 @@ export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => (
     </button>
 ));
 
+/** Stands in for a title whose page hasn't loaded yet. */
+const PosterPlaceholder = () => (
+    <div aria-hidden="true" className="animate-pulse">
+        <div className="aspect-[2/3] rounded-xl bg-tv-field ring-1 ring-tv-border" />
+        <div className="mt-2 h-3.5 w-3/4 rounded bg-tv-field" />
+        <div className="mt-2 h-3 w-1/3 rounded bg-tv-field" />
+    </div>
+);
+
 const GAP = 16;
 const TEXT_HEIGHT = 64; // title (2 lines) + meta line under each poster
 const OVERSCAN_ROWS = 2;
@@ -65,8 +74,11 @@ const OVERSCAN_ROWS = 2;
  * Virtualized poster grid: only the rows in view are rendered, so categories with
  * thousands of titles (or search across the whole catalog) stay fast.
  * Owns its scroll container; `header` scrolls with the grid.
+ *
+ * `items` may hold `null` for titles still loading (paged categories): those show placeholders,
+ * and `onRange(from, to)` hears which titles are in view so their pages can be fetched.
  */
-const PosterGrid = ({ items, onOpen, header = null, resetKey }) => {
+const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
     const scrollRef = useRef(null);
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
@@ -109,7 +121,14 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey }) => {
     const gridTop = Math.max(0, scrollTop - headerHeight);
     const firstRow = Math.max(0, Math.floor(gridTop / rowHeight) - OVERSCAN_ROWS);
     const lastRow = Math.min(rowCount, Math.ceil((gridTop + height) / rowHeight) + OVERSCAN_ROWS);
-    const visible = items.slice(firstRow * columns, lastRow * columns);
+    const firstIndex = firstRow * columns;
+    const visible = items.slice(firstIndex, lastRow * columns);
+
+    // Report the titles in view (only once the grid has been measured)
+    const lastIndex = lastRow * columns;
+    useEffect(() => {
+        if (onRange && width && height) onRange(firstIndex, Math.max(lastIndex, firstIndex + columns));
+    }, [onRange, firstIndex, lastIndex, columns, width, height]);
 
     return (
         <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto custom-scrollbar px-4 sm:px-8">
@@ -124,10 +143,12 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey }) => {
                         gridAutoRows: rowHeight,
                     }}
                 >
-                    {visible.map((item) => {
+                    {visible.map((item, i) => {
+                        // Paged lists key by position: a title can move between pages while loading
+                        if (!item) return <div key={`slot-${firstIndex + i}`} className="min-w-0"><PosterPlaceholder /></div>;
                         const entry = item.type === 'movie' ? progress[vodKey('movie', item.id)] : null;
                         return (
-                            <div key={vodKey(item.type, item.id)} className="min-w-0">
+                            <div key={onRange ? `slot-${firstIndex + i}` : vodKey(item.type, item.id)} className="min-w-0">
                                 <PosterCard item={item} onOpen={onOpen} progress={progressFraction(entry)} />
                             </div>
                         );
