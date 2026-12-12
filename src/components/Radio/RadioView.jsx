@@ -30,6 +30,15 @@ export const StationLogo = ({ station, className, iconSize = 20 }) => {
     );
 };
 
+/** The song's cover, or the station's logo if there's none or it won't load. */
+export const TrackArt = ({ track, station, className, iconSize }) => {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => setFailed(false), [track?.art]);
+    return track?.art && !failed
+        ? <img src={track.art} alt="" onError={() => setFailed(true)} className={`${className} object-cover bg-tv-field`} />
+        : <StationLogo station={station} className={className} iconSize={iconSize} />;
+};
+
 const Chip = ({ active, onClick, children }) => (
     <button
         onClick={onClick}

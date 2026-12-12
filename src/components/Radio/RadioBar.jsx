@@ -3,7 +3,7 @@ import Hls from 'hls.js';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
-import { StationLogo, EqBars } from './RadioView';
+import { TrackArt, EqBars } from './RadioView';
 import RadioLyrics from './RadioLyrics';
 import { useStreamMetadata, useSongDetails, useIdentify } from './useRadioTrack';
 import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, ScanLine, Mic2 } from 'lucide-react';
@@ -105,11 +105,7 @@ const RadioBar = () => {
     useStreamMetadata(audioRef, station);
     useSongDetails(track);
     const identify = useIdentify(audioRef, station);
-    const runIdentify = () => {
-        // Without a key there's nothing to do here: the lyrics panel says where to add one
-        if (!useStore.getState().radioIdentifyToken) setLyricsOpen(true);
-        identify.identify();
-    };
+    const runIdentify = identify.identify;
 
     // Only one thing plays at a time: radio stops a TV channel or movie, and they stop radio
     useEffect(() => {
@@ -228,9 +224,7 @@ const RadioBar = () => {
                     title={track ? `${track.title} by ${track.artist}. Show lyrics` : 'Song and lyrics'}
                     className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
                 >
-                    {track?.art
-                        ? <img src={track.art} alt="" className="w-11 h-11 rounded-lg object-cover flex-shrink-0 bg-tv-field" />
-                        : <StationLogo station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />}
+                    <TrackArt track={track} station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
                     <span className="flex-1 min-w-0">
                         <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : station.name}</span>
                         <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
@@ -238,6 +232,8 @@ const RadioBar = () => {
                                 <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
                             ) : status === 'loading' && !paused ? (
                                 <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
+                            ) : identify.state === 'nomatch' || identify.state === 'error' ? (
+                                <><AlertCircle size={12} className="text-tv-muted flex-shrink-0" aria-hidden="true" /><span className="truncate" role="status">{identify.state === 'nomatch' ? 'Shazam didn\'t recognise this one' : identify.message}</span></>
                             ) : identify.busy ? (
                                 <><ScanLine size={12} className="text-tv-accent-fg animate-pulse flex-shrink-0" aria-hidden="true" /><span className="truncate">{identify.state === 'listening' ? 'Listening…' : 'Looking it up…'}</span></>
                             ) : (

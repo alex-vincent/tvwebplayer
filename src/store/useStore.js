@@ -48,7 +48,6 @@ export const useStore = create(
             radioPaused: false,
             radioTrack: null, // the song on now, see utils/radioTrack.js
             radioLyricsOpen: false,
-            radioIdentifyToken: '', // the user's own AudD API token, for Identify
             theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
             accent: 'neutral', // see ACCENTS in theme.js
             uiScale: 'compact', // see UI_SCALES in theme.js
@@ -83,7 +82,7 @@ export const useStore = create(
             stopRadio: () => set({ radioPlaying: null, radioPaused: false, radioTrack: null, radioLyricsOpen: false }),
             setRadioTrack: (radioTrack) => set({ radioTrack }),
             setRadioLyricsOpen: (radioLyricsOpen) => set({ radioLyricsOpen }),
-            setRadioIdentifyToken: (token) => set({ radioIdentifyToken: token.trim() }),
+
             toggleRadioFavorite: (url) => set((state) => ({
                 radioFavorites: state.radioFavorites.includes(url)
                     ? state.radioFavorites.filter((u) => u !== url)
@@ -197,7 +196,6 @@ export const useStore = create(
                 customEpgUrl: state.customEpgUrl,
                 radioStations: state.radioStations,
                 radioFavorites: state.radioFavorites,
-                radioIdentifyToken: state.radioIdentifyToken,
                 theme: state.theme,
                 accent: state.accent,
                 uiScale: state.uiScale,

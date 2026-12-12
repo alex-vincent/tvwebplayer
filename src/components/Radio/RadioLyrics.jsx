@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fetchLyrics, spotifySearchUrl, IDENTIFY_SECONDS } from '../../utils/radioTrack';
-import { StationLogo } from './RadioView';
-import { X, Loader2, ScanLine, Music, ExternalLink, KeyRound } from 'lucide-react';
-import { openRadioSettings } from './useRadioTrack';
+import { fetchLyrics, IDENTIFY_SECONDS } from '../../utils/radioTrack';
+import { TrackArt } from './RadioView';
+import { X, Loader2, ScanLine, Music } from 'lucide-react';
 
 /** Lyrics for the song, loaded when it changes. */
 const useLyrics = (track) => {
@@ -61,19 +60,8 @@ const SyncedLyrics = ({ lines, pos }) => {
     );
 };
 
-const LinkChip = ({ href, children }) => (
-    <a
-        href={href}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-tv-field border border-tv-border text-[0.6875rem] font-semibold text-tv-muted hover:text-tv-text hover:bg-tv-hover transition whitespace-nowrap"
-    >
-        {children} <ExternalLink size={11} aria-hidden="true" />
-    </a>
-);
-
 /**
- * Panel above the radio bar: the song on now, links to it, and its lyrics (timed when we know
+ * Panel above the radio bar: the song on now and its lyrics (timed when we know
  * where in the song we are).
  */
 const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
@@ -135,20 +123,12 @@ const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
             className="absolute bottom-full inset-x-0 sm:left-auto sm:right-3 sm:w-[25rem] mb-0 sm:mb-2 h-[min(34rem,calc(100dvh-9rem))] flex flex-col bg-tv-surface border border-tv-border sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden"
         >
             <header className="flex items-start gap-3 p-3.5 border-b border-tv-border">
-                {track?.art
-                    ? <img src={track.art} alt="" className="w-14 h-14 rounded-lg object-cover flex-shrink-0 bg-tv-field" />
-                    : <StationLogo station={station} className="w-14 h-14 rounded-lg flex-shrink-0" iconSize={22} />}
+                <TrackArt track={track} station={station} className="w-14 h-14 rounded-lg flex-shrink-0" iconSize={22} />
                 <div className="flex-1 min-w-0 pt-0.5">
                     <p className="text-[0.9375rem] font-bold text-tv-text truncate" title={track?.title}>{track?.title || station.name}</p>
                     <p className="text-xs text-tv-muted truncate">
                         {track ? [track.artist, track.album].filter(Boolean).join(' · ') : station.group}
                     </p>
-                    {track && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                            <LinkChip href={track.links?.apple || `https://music.apple.com/search?term=${encodeURIComponent(`${track.artist} ${track.title}`)}`}>Apple Music</LinkChip>
-                            <LinkChip href={track.links?.spotify || spotifySearchUrl(track)}>Spotify</LinkChip>
-                        </div>
-                    )}
                 </div>
                 <button ref={closeRef} onClick={onClose} aria-label="Close lyrics" title="Close" className="p-1.5 -mr-1 -mt-1 rounded-lg text-tv-subtle hover:text-tv-text hover:bg-tv-hover flex-shrink-0">
                     <X size={18} />
@@ -159,14 +139,12 @@ const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
 
             <footer className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-t border-tv-border text-[0.6875rem] text-tv-subtle">
                 <span className="min-w-0 truncate">
-                    {identify.state === 'needs-token' ? (
-                        <button onClick={openRadioSettings} className="flex items-center gap-1 font-semibold text-tv-accent-fg hover:underline">
-                            <KeyRound size={12} aria-hidden="true" /> Add your AudD key in Settings to identify songs
-                        </button>
-                    ) : identify.state === 'error' || identify.state === 'nomatch' ? (
+                    {identify.state === 'error' || identify.state === 'nomatch' ? (
                         <span className="text-tv-muted">{identify.state === 'nomatch' ? "Couldn't recognise this one. Try again in a bit." : identify.message}</span>
                     ) : synced && pos == null && track ? (
                         'Identify to follow the lyrics as they play'
+                    ) : track?.source === 'identify' && track.links?.shazam ? (
+                        'Found by Shazam · lyrics from LRCLIB'
                     ) : (
                         'Lyrics from LRCLIB'
                     )}
