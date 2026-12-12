@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
-import { fetchDay, matchChannels, DAY } from '../../utils/sports';
+import { fetchDay, matchChannelsAsync, DAY } from '../../utils/sports';
 import { loadEPG } from '../../utils/xmltvParser';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { Trophy, Monitor, Loader2, Tv, RefreshCw, CalendarX, Radio } from 'lucide-react';
@@ -90,10 +90,11 @@ const CHIPS_SHOWN = 3;
 // Found in the guide or the channel name; the rest are channels of the game's broadcasters
 const CONFIRMED = new Set(['guide', 'event']);
 
+/** matches is null while the channels are still being looked for. */
 const GameCard = ({ game, matches, now }) => {
     const [expanded, setExpanded] = useState(false);
-    const onYours = matches.filter((m) => CONFIRMED.has(m.how));
-    const list = onYours.length ? onYours : matches;
+    const onYours = (matches || []).filter((m) => CONFIRMED.has(m.how));
+    const list = onYours.length ? onYours : (matches || []);
     const shown = expanded ? list : list.slice(0, CHIPS_SHOWN);
     const final = game.state === 'post';
     const started = game.state !== 'pre';
@@ -121,7 +122,11 @@ const GameCard = ({ game, matches, now }) => {
             )}
 
             <div className="mt-auto pt-0.5">
-                {list.length === 0 ? (
+                {!matches ? (
+                    <p className="flex items-center gap-1.5 text-xs text-tv-subtle">
+                        <Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /> Finding channels…
+                    </p>
+                ) : list.length === 0 ? (
                     <p className="text-xs text-tv-subtle">Not found on your channels</p>
                 ) : (
                     <>
@@ -191,6 +196,43 @@ const useGuide = () => {
     return { hasGuide: !!xmltvData, canLoad: !!epgUrl, ...state, load };
 };
 
+/**
+ * Finding the games on a big playlist and guide takes a moment, and this page is rebuilt every time
+ * Sports is opened: keep the last result, so going back to Sports with the same games is instant.
+ */
+let lastMatch = null;
+
+/**
+ * For each game, the channels showing it. Worked out in the background (in slices, so opening Sports
+ * and its tab animation stay smooth); until then the last result for these games, or null.
+ */
+const useMatches = (games, channels, xmltvData, favorites) => {
+    // Matching only needs redoing when the set of games changes, not every score update
+    const gamesKey = games.map((g) => g.id).join(',');
+    const gamesRef = useRef(games);
+    gamesRef.current = games;
+    const [, setDone] = useState(0);
+
+    const m = lastMatch;
+    const sameGames = m?.gamesKey === gamesKey;
+    const current = sameGames && m.channels === channels && m.xmltvData === xmltvData && m.favorites === favorites;
+
+    useEffect(() => {
+        if (!gamesKey || current) return undefined;
+        const controller = new AbortController();
+        matchChannelsAsync(gamesRef.current, channels, xmltvData, favorites, controller.signal).then((result) => {
+            if (!result) return;
+            lastMatch = { gamesKey, channels, xmltvData, favorites, result };
+            setDone((n) => n + 1);
+        });
+        return () => controller.abort();
+    }, [gamesKey, channels, xmltvData, favorites]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (!gamesKey) return { matches: {}, finding: false };
+    // A guide that just loaded refines the matches: keep showing the earlier ones meanwhile
+    return { matches: sameGames ? m.result : null, finding: !current };
+};
+
 const SportsView = () => {
     const { channels, xmltvData, favorites } = useStore(useShallow((s) => ({
         channels: selectVisibleChannels(s), xmltvData: s.xmltvData, favorites: s.favorites,
@@ -233,17 +275,10 @@ const SportsView = () => {
     useEffect(() => { setLeague('all'); scrollRef.current?.scrollTo({ top: 0 }); }, [dayStart]);
     useEffect(() => { localStorage.setItem(FILTER_KEY, onlyMine ? '1' : '0'); }, [onlyMine]);
 
-    // Matching only needs redoing when the set of games changes, not every score update
     const games = data.games;
-    const gamesKey = games.map((g) => g.id).join(',');
-    const gamesRef = useRef(games);
-    gamesRef.current = games;
-    const matches = useMemo(
-        () => matchChannels(gamesRef.current, channels, xmltvData, favorites),
-        [gamesKey, channels, xmltvData, favorites], // eslint-disable-line react-hooks/exhaustive-deps
-    );
+    const { matches, finding } = useMatches(games, channels, xmltvData, favorites);
 
-    const isMine = (g) => (matches[g.id] || []).some((m) => CONFIRMED.has(m.how));
+    const isMine = (g) => (matches?.[g.id] || []).some((m) => CONFIRMED.has(m.how));
     const pool = onlyMine ? games.filter(isMine) : games;
     const live = pool.filter((g) => g.state === 'in');
     const leagues = [];
@@ -274,9 +309,10 @@ const SportsView = () => {
                         <h1 className="text-lg sm:text-xl font-bold text-tv-text">Sports</h1>
                         <span className="text-xs text-tv-subtle truncate">
                             {data.loading && !games.length ? 'Loading schedule…'
-                                : `${games.length} ${games.length === 1 ? 'game' : 'games'}${games.length ? ` · ${foundCount} on your channels` : ''}`}
+                                : `${games.length} ${games.length === 1 ? 'game' : 'games'}${!games.length ? ''
+                                    : matches ? ` · ${foundCount} on your channels` : ' · finding them on your channels…'}`}
                         </span>
-                        {data.loading && games.length > 0 && <Loader2 size={14} className="animate-spin text-tv-subtle flex-shrink-0" aria-label="Updating" />}
+                        {(data.loading || finding) && games.length > 0 && <Loader2 size={14} className="animate-spin text-tv-subtle flex-shrink-0" aria-label="Updating" />}
                     </div>
 
                     <nav aria-label="Day" className="flex gap-1 overflow-x-auto no-scrollbar -mx-1 px-1">
@@ -335,6 +371,10 @@ const SportsView = () => {
                     <div className="flex items-center justify-center gap-2 py-20 text-tv-muted text-sm" role="status">
                         <Loader2 size={18} className="animate-spin text-tv-accent-fg" /> Loading the schedule…
                     </div>
+                ) : onlyMine && games.length > 0 && !matches ? (
+                    <div className="flex items-center justify-center gap-2 py-20 text-tv-muted text-sm" role="status">
+                        <Loader2 size={18} className="animate-spin text-tv-accent-fg" /> Finding games on your channels…
+                    </div>
                 ) : groups.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 py-20 text-center">
                         <CalendarX size={28} className="text-tv-subtle" aria-hidden="true" />
@@ -353,7 +393,7 @@ const SportsView = () => {
                             <span className="font-semibold text-tv-subtle">{group.games.length}</span>
                         </h2>
                         <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                            {group.games.map((g) => <GameCard key={g.id} game={g} matches={matches[g.id] || []} now={now} />)}
+                            {group.games.map((g) => <GameCard key={g.id} game={g} matches={matches ? matches[g.id] || [] : null} now={now} />)}
                         </div>
                     </section>
                 ))}
