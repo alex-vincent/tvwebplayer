@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fetchLyrics, IDENTIFY_SECONDS } from '../../utils/radioTrack';
+import { fetchLyrics } from '../../utils/radioTrack';
 import { TrackArt } from './RadioView';
-import { X, Loader2, ScanLine, Music } from 'lucide-react';
+import { X, Loader2, Music } from 'lucide-react';
 
 /** Lyrics for the song, loaded when it changes. */
 const useLyrics = (track) => {
@@ -64,7 +64,7 @@ const SyncedLyrics = ({ lines, pos }) => {
  * Panel above the radio bar: the song on now and its lyrics (timed when we know
  * where in the song we are).
  */
-const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
+const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
     const lyrics = useLyrics(track);
     const synced = lyrics.lyrics?.synced?.length ? lyrics.lyrics.synced : null;
     const pos = useSongPosition(track?.startedAt, !!synced && !paused);
@@ -77,27 +77,23 @@ const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
         return () => window.removeEventListener('keydown', onKey, true);
     }, [onClose]);
 
-    const identifyButton = (
-        <button
-            onClick={identify.identify}
-            disabled={identify.busy}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-tv-accent text-tv-on-accent text-xs font-semibold hover:opacity-90 transition disabled:opacity-60"
-        >
-            {identify.busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <ScanLine size={14} aria-hidden="true" />}
-            {identify.state === 'listening' ? `Listening for ${IDENTIFY_SECONDS} seconds…` : identify.state === 'searching' ? 'Looking it up…' : 'Identify song'}
-        </button>
-    );
-
     let body;
     if (!track) {
-        body = (
-            <div className="flex flex-col items-center justify-center gap-3 h-full text-center px-6">
+        const message = {
+            nomatch: ["Couldn't recognise what's playing", 'It may be talk or an advert. Checking again in a minute.'],
+            error: ["Couldn't reach Shazam", 'Trying again in a couple of minutes.'],
+            unsupported: ["This station doesn't say what's playing", "And its audio can't be sampled on this device."],
+        }[detect];
+        body = message ? (
+            <div className="flex flex-col items-center justify-center gap-2 h-full text-center px-6">
                 <Music size={28} className="text-tv-subtle" aria-hidden="true" />
-                <p className="text-sm font-semibold text-tv-text">No song info yet</p>
-                <p className="text-xs text-tv-subtle max-w-[18rem]">
-                    This station hasn't said what's playing. Identify listens for {IDENTIFY_SECONDS} seconds to find the song and its lyrics.
-                </p>
-                {identifyButton}
+                <p className="text-sm font-semibold text-tv-text">{message[0]}</p>
+                <p className="text-xs text-tv-subtle max-w-[18rem]">{message[1]}</p>
+            </div>
+        ) : (
+            <div className="flex flex-col items-center justify-center gap-2 h-full text-center px-6" role="status">
+                <Loader2 size={22} className="animate-spin text-tv-subtle" aria-hidden="true" />
+                <p className="text-sm font-semibold text-tv-text">Finding out what's playing…</p>
             </div>
         );
     } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
@@ -106,7 +102,6 @@ const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
         body = (
             <div className="flex flex-col items-center justify-center gap-2 h-full text-center px-6">
                 <p className="text-sm font-semibold text-tv-text">{lyrics.status === 'error' ? "Couldn't load lyrics" : 'No lyrics found for this song'}</p>
-                {track.source === 'stream' && <p className="text-xs text-tv-subtle max-w-[18rem]">The song name came from the station. If it looks wrong, Identify can check what's really playing.</p>}
             </div>
         );
     } else if (lyrics.lyrics.instrumental && !synced && !lyrics.lyrics.plain) {
@@ -137,28 +132,8 @@ const RadioLyrics = ({ station, track, paused, identify, onClose }) => {
 
             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5">{body}</div>
 
-            <footer className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-t border-tv-border text-[0.6875rem] text-tv-subtle">
-                <span className="min-w-0 truncate">
-                    {identify.state === 'error' || identify.state === 'nomatch' ? (
-                        <span className="text-tv-muted">{identify.state === 'nomatch' ? "Couldn't recognise this one. Try again in a bit." : identify.message}</span>
-                    ) : synced && pos == null && track ? (
-                        'Identify to follow the lyrics as they play'
-                    ) : track?.source === 'identify' && track.links?.shazam ? (
-                        'Found by Shazam · lyrics from LRCLIB'
-                    ) : (
-                        'Lyrics from LRCLIB'
-                    )}
-                </span>
-                {track && (
-                    <button
-                        onClick={identify.identify}
-                        disabled={identify.busy}
-                        className="flex items-center gap-1 px-2 py-1 -mr-1 rounded-md font-semibold text-tv-muted hover:text-tv-text hover:bg-tv-hover disabled:opacity-60 whitespace-nowrap"
-                    >
-                        {identify.busy ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <ScanLine size={12} aria-hidden="true" />}
-                        {identify.state === 'listening' ? 'Listening…' : identify.state === 'searching' ? 'Looking it up…' : 'Identify'}
-                    </button>
-                )}
+            <footer className="px-3.5 py-2.5 border-t border-tv-border text-[0.6875rem] text-tv-subtle truncate">
+                {track?.source === 'identify' ? 'Found by Shazam · lyrics from LRCLIB' : 'Lyrics from LRCLIB'}
             </footer>
         </section>
     );

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
-import { trackFromId3, sameSong, lookupSong, recordClip, identifyClip } from '../../utils/radioTrack';
+import { trackFromId3, sameSong, lookupSong, recordClip, identifyClip, IDENTIFY_SECONDS } from '../../utils/radioTrack';
+import { decodeToMono } from '../../utils/streamAudio';
 
 /**
  * Follows the song names a station sends in its stream (ID3 tags in HLS, which hls.js and Safari
@@ -40,11 +41,11 @@ export const useStreamMetadata = (audioRef, station) => {
     }, [station?.url]); // eslint-disable-line react-hooks/exhaustive-deps
 };
 
-/** Fills in album art and album for the song on now. */
+/** Fills in album art, album and length for the song on now. */
 export const useSongDetails = (track) => {
     const key = track ? `${track.artist}\n${track.title}` : '';
     useEffect(() => {
-        if (!track || track.art) return;
+        if (!track || (track.art && track.durationMs)) return;
         let cancelled = false;
         lookupSong(track).then((info) => {
             const current = useStore.getState().radioTrack;
@@ -61,43 +62,81 @@ export const useSongDetails = (track) => {
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 };
 
+const SECOND = 1000;
+
 /**
- * Identify: records a few seconds of the station and asks Shazam what it is.
- * state: idle | listening | searching | nomatch | error
+ * Finds out what's playing by itself, with Shazam, and checks again for the next song:
+ * just after the song should end when its length is known, otherwise every 90 seconds.
+ * Uses the audio of segments already downloaded for playback (sampler), or records the
+ * station where the browser allows it. Skips stations that name their songs, once timed.
+ *
+ * Returns idle | listening | nomatch | error | unsupported, for the lyrics panel.
  */
-export const useIdentify = (audioRef, station) => {
-    const [result, setResult] = useState({ state: 'idle' });
-    const run = useRef(0);
+export const useAutoIdentify = (audioRef, station, sampler, active) => {
+    const [state, setState] = useState('idle');
 
-    // A new station cancels whatever was going on
-    useEffect(() => { run.current++; setResult({ state: 'idle' }); }, [station?.url]);
+    useEffect(() => { setState('idle'); }, [station?.url]);
 
-    // Messages go away after a while
     useEffect(() => {
-        if (!['nomatch', 'error'].includes(result.state)) return;
-        const t = setTimeout(() => setResult({ state: 'idle' }), 8000);
-        return () => clearTimeout(t);
-    }, [result]);
+        if (!station || !active) return;
+        let cancelled = false;
+        let timer;
+        const startedWaiting = Date.now();
+        const later = (ms) => { clearTimeout(timer); timer = setTimeout(run, ms); };
 
-    const identify = useCallback(async () => {
-        const audio = audioRef.current;
-        if (!audio || audio.paused) { setResult({ state: 'error', message: 'Play the station first.' }); return; }
-        const id = ++run.current;
-        setResult({ state: 'listening' });
-        try {
-            const clip = await recordClip(audio);
-            if (id !== run.current) return;
-            setResult({ state: 'searching' });
-            const track = await identifyClip(clip);
-            if (id !== run.current) return;
-            if (!track) { setResult({ state: 'nomatch' }); return; }
-            useStore.getState().setRadioTrack(track);
-            setResult({ state: 'idle' });
-        } catch (err) {
-            if (id === run.current) setResult({ state: 'error', message: err.message || 'Identify failed.' });
+        async function run() {
+            if (cancelled) return;
+            const audio = audioRef.current;
+            const current = useStore.getState().radioTrack;
+            // The station says what's on, and we saw the song start: nothing to find out
+            if (current?.source === 'stream' && current.startedAt) { later(60 * SECOND); return; }
+            if (!audio || audio.paused) { later(5 * SECOND); return; }
+
+            let clip = null;
+            const piece = sampler.take(audio.currentTime, IDENTIFY_SECONDS);
+            if (piece) {
+                try {
+                    const { pcm, sampleRate } = await decodeToMono(piece.bytes);
+                    // When the clip's first sample is (or was) heard
+                    clip = { pcm, sampleRate, startedAt: Date.now() + (piece.mediaStart - audio.currentTime) * SECOND };
+                } catch { /* fall back to recording */ }
+            } else if (!sampler.unsupported && Date.now() - startedWaiting < 12 * SECOND) {
+                later(2 * SECOND); // still downloading the first segments
+                return;
+            }
+            if (cancelled) return;
+            setState('listening');
+            if (!clip && audio.captureStream) {
+                try { clip = await recordClip(audio); } catch { /* below */ }
+            }
+            if (cancelled) return;
+            if (!clip) { setState('unsupported'); return; }
+
+            try {
+                const track = await identifyClip(clip);
+                if (cancelled) return;
+                if (!track) { setState('nomatch'); later(60 * SECOND); return; }
+                // A new song, or the same one now with its timing (for lyrics)
+                const known = useStore.getState().radioTrack;
+                if (!sameSong(known, track) || !known.startedAt) {
+                    useStore.getState().setRadioTrack(sameSong(known, track) ? { ...known, ...track, links: { ...known.links, ...track.links } } : track);
+                }
+                setState('idle');
+                // Its length usually arrives a moment later (useSongDetails)
+                setTimeout(() => {
+                    if (cancelled) return;
+                    const t = useStore.getState().radioTrack;
+                    const endsIn = t?.durationMs && t.startedAt ? t.startedAt + t.durationMs - Date.now() : null;
+                    later(endsIn ? Math.min(Math.max(endsIn + 5 * SECOND, 30 * SECOND), 8 * 60 * SECOND) : 90 * SECOND);
+                }, 3 * SECOND);
+            } catch {
+                if (!cancelled) { setState('error'); later(2 * 60 * SECOND); }
+            }
         }
-    }, [audioRef]);
 
-    const dismiss = useCallback(() => setResult({ state: 'idle' }), []);
-    return { ...result, busy: result.state === 'listening' || result.state === 'searching', identify, dismiss };
+        later(2500);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [station?.url, active]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    return state;
 };

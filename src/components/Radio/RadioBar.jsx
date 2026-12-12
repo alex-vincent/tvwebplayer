@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
 import { TrackArt, EqBars } from './RadioView';
 import RadioLyrics from './RadioLyrics';
-import { useStreamMetadata, useSongDetails, useIdentify } from './useRadioTrack';
-import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, ScanLine, Mic2 } from 'lucide-react';
+import { useStreamMetadata, useSongDetails, useAutoIdentify } from './useRadioTrack';
+import { createSegmentSampler } from '../../utils/streamAudio';
+import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, Mic2 } from 'lucide-react';
 
 const VOLUME_KEY = 'iptv-radio-volume';
 const isHls = (url) => /\.m3u8?(\?|$)/i.test(url);
@@ -19,7 +20,7 @@ const sourcesFor = (station) => [...new Set([station.url, station.direct].filter
  * else (MP3/AAC/Icecast) straight on the element. Falls back to the next address on failure.
  * Returns a cleanup function.
  */
-const startPlayback = (audio, station, { onStatus }) => {
+const startPlayback = (audio, station, { onStatus, onSegment }) => {
     const sources = sourcesFor(station);
     let hls = null;
     let cancelled = false;
@@ -53,6 +54,10 @@ const startPlayback = (audio, station, { onStatus }) => {
             hls.loadSource(url);
             hls.attachMedia(audio);
             hls.on(Hls.Events.MANIFEST_PARSED, play);
+            // Hand each downloaded segment over (before hls.js passes it on), for song recognition
+            hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+                if (data.frag?.type === 'main' || data.frag?.type === 'audio') onSegment?.(data.frag, data.payload);
+            });
             let recoveries = 0;
             hls.on(Hls.Events.ERROR, (_, data) => {
                 if (!data.fatal) return;
@@ -101,11 +106,11 @@ const RadioBar = () => {
     const [muted, setMuted] = useState(false);
     const [attempt, setAttempt] = useState(0); // bumped to retry a station that failed
 
-    // The song on now: named by the stream, or found with Identify; then its art and links
+    // The song on now: named by the stream, or found by Shazam by itself; then its art and length
     useStreamMetadata(audioRef, station);
     useSongDetails(track);
-    const identify = useIdentify(audioRef, station);
-    const runIdentify = identify.identify;
+    const sampler = useMemo(() => createSegmentSampler(), []);
+    const detect = useAutoIdentify(audioRef, station, sampler, status === 'playing' && !paused);
 
     // Only one thing plays at a time: radio stops a TV channel or movie, and they stop radio
     useEffect(() => {
@@ -127,7 +132,8 @@ const RadioBar = () => {
     useEffect(() => {
         const audio = audioRef.current;
         if (!station || !audio) return;
-        return startPlayback(audio, station, { onStatus: setStatus });
+        sampler.clear();
+        return startPlayback(audio, station, { onStatus: setStatus, onSegment: sampler.add });
     }, [station?.url, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Pause / resume. Live radio resumes at the live point, not where it was paused
@@ -207,7 +213,7 @@ const RadioBar = () => {
             className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
         >
             {lyricsOpen && (
-                <RadioLyrics station={station} track={track} paused={isPaused} identify={identify} onClose={() => setLyricsOpen(false)} />
+                <RadioLyrics station={station} track={track} paused={isPaused} detect={detect} onClose={() => setLyricsOpen(false)} />
             )}
             <audio
                 ref={audioRef}
@@ -232,10 +238,6 @@ const RadioBar = () => {
                                 <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
                             ) : status === 'loading' && !paused ? (
                                 <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
-                            ) : identify.state === 'nomatch' || identify.state === 'error' ? (
-                                <><AlertCircle size={12} className="text-tv-muted flex-shrink-0" aria-hidden="true" /><span className="truncate" role="status">{identify.state === 'nomatch' ? 'Shazam didn\'t recognise this one' : identify.message}</span></>
-                            ) : identify.busy ? (
-                                <><ScanLine size={12} className="text-tv-accent-fg animate-pulse flex-shrink-0" aria-hidden="true" /><span className="truncate">{identify.state === 'listening' ? 'Listening…' : 'Looking it up…'}</span></>
                             ) : (
                                 <>
                                     {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
@@ -246,10 +248,6 @@ const RadioBar = () => {
                     </span>
                 </button>
 
-                <button onClick={runIdentify} disabled={identify.busy || status === 'error'} aria-label="Identify song" title="Identify song"
-                    className={`${iconBtn} hidden sm:flex ${identify.busy ? '!text-tv-accent-fg' : ''}`}>
-                    <ScanLine size={17} className={identify.busy ? 'animate-pulse' : ''} />
-                </button>
                 <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
                     className={`${iconBtn} ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
                     <Mic2 size={17} />

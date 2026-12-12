@@ -8,7 +8,7 @@
  * 2. A spectrogram (2048-sample Hann frames, 128-sample hops) gives peaks in four bands.
  * 3. The peaks are packed into Shazam's signature format and sent to its tag endpoint.
  *
- * Runs in the browser and in Node (no DOM needed except signatureFromAudioBlob).
+ * Runs in the browser and in Node (no DOM needed).
  */
 
 export const SAMPLE_RATE_HZ = 16000;
@@ -238,33 +238,57 @@ export const signatureFromSamples = (samples) => {
         uri: `data:audio/vnd.shazam.sig;base64,${toBase64(encodeSignature(fingerprint))}`,
         samplems: Math.trunc(f32(f32(segment.length / SAMPLE_RATE_HZ) * 1000)),
     };
-    Object.defineProperty(signature, 'segmentStartSeconds', { value: segment.byteOffset / 2 / SAMPLE_RATE_HZ - samples.byteOffset / 2 / SAMPLE_RATE_HZ });
+    // Not sent to Shazam (not enumerable, so JSON leaves it out)
+    Object.defineProperty(signature, 'segmentStartSeconds', { value: (segment.byteOffset - samples.byteOffset) / 2 / SAMPLE_RATE_HZ, writable: true });
     return signature;
 };
 
-/** Mixes an AudioBuffer to mono and resamples it to 16 kHz Int16 (browser only). */
-export const samplesFromAudioBuffer = async (buffer) => {
-    const frames = Math.ceil(buffer.duration * SAMPLE_RATE_HZ);
-    const ctx = new OfflineAudioContext(1, frames, SAMPLE_RATE_HZ); // mixes channels down to one
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start();
-    const mono = (await ctx.startRendering()).getChannelData(0);
-    const out = new Int16Array(mono.length);
-    for (let i = 0; i < mono.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.trunc(mono[i] * 32767)));
+/**
+ * Resamples mono float samples (-1..1) at any rate to 16 kHz Int16, with a windowed-sinc
+ * low-pass so nothing above 8 kHz folds back. Plain JavaScript, so it behaves the same in
+ * every browser (Safari limits OfflineAudioContext's sample rates).
+ */
+export const resampleTo16k = (pcm, sampleRate) => {
+    const ratio = sampleRate / SAMPLE_RATE_HZ;
+    const outLength = Math.floor(pcm.length / ratio);
+    const out = new Int16Array(outLength);
+    const cutoff = (0.475 * SAMPLE_RATE_HZ) / sampleRate; // ~7.6 kHz, in cycles per input sample
+    const halfWidth = Math.max(8, Math.ceil(8 * Math.max(1, ratio))); // ~8 sinc lobes each side
+    // The filter, sampled every 1/STEPS of an input sample, so the loop below is lookups only
+    const STEPS = 64;
+    const table = new Float32Array(halfWidth * STEPS + 2);
+    for (let n = 0; n < table.length; n++) {
+        const d = n / STEPS;
+        const x = 2 * cutoff * d;
+        const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+        const w = d >= halfWidth ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * d) / halfWidth) + 0.08 * Math.cos((2 * Math.PI * d) / halfWidth); // Blackman
+        table[n] = sinc * w;
+    }
+    for (let i = 0; i < outLength; i++) {
+        const t = i * ratio;
+        const first = Math.max(0, Math.ceil(t - halfWidth));
+        const last = Math.min(pcm.length - 1, Math.floor(t + halfWidth));
+        let sum = 0, weights = 0;
+        for (let k = first; k <= last; k++) {
+            const pos = Math.abs(k - t) * STEPS;
+            const n = pos | 0;
+            const h = table[n] + (table[n + 1] - table[n]) * (pos - n);
+            sum += pcm[k] * h;
+            weights += h;
+        }
+        const y = weights ? sum / weights : 0;
+        out[i] = Math.max(-32768, Math.min(32767, Math.trunc(y * 32767)));
+    }
     return out;
 };
 
-/** Signature of a recorded clip (any format the browser can decode). */
-export const signatureFromAudioBlob = async (blob) => {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    try {
-        const buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
-        return signatureFromSamples(await samplesFromAudioBuffer(buffer));
-    } finally {
-        ctx.close?.();
-    }
+/** Signature of recorded mono samples at any sample rate. Only the middle 12 seconds are used. */
+export const signatureFromPcm = (pcm, sampleRate) => {
+    const wanted = SEGMENT_SECONDS * sampleRate;
+    const start = pcm.length > wanted ? Math.floor((pcm.length - wanted) / 2) : 0;
+    const signature = signatureFromSamples(resampleTo16k(start ? pcm.subarray(start, start + wanted) : pcm, sampleRate));
+    signature.segmentStartSeconds += start / sampleRate;
+    return signature;
 };
 
 /* ---------- Asking Shazam ---------- */
