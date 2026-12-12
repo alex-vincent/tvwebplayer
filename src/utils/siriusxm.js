@@ -83,12 +83,19 @@ const download = async () => {
     return Array.isArray(json) ? slimChannels({ results: json }) : slimChannels(json);
 };
 
+// Use the saved list from the first render, so logos don't pop in after the radio icons.
+// (Only in the app: the web function imports this file too.)
+if (typeof window !== 'undefined') {
+    const cached = readCache();
+    if (cached?.channels.length) buildIndex(cached.channels);
+}
+
 /** Loads the channel list once per session: from a cache under a day old, otherwise from the web. */
 export const loadSiriusXmChannels = () => {
     if (loading) return loading;
     loading = (async () => {
         const cached = readCache();
-        if (cached?.channels.length) buildIndex(cached.channels);
+        if (!index && cached?.channels.length) buildIndex(cached.channels);
         if (cached && Date.now() - cached.at < CACHE_MS) return;
         try {
             const channels = await download();

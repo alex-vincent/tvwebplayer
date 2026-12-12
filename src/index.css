@@ -198,3 +198,14 @@
 @media (prefers-reduced-motion: reduce) {
     [style*="radio-eq"] { animation: none !important; transform: scaleY(0.6); }
 }
+
+/*
+ * Radio: SiriusXM artwork comes drawn on white. Blend it into the tile instead of showing a
+ * bright square: on Light, the white takes the tile's colour; on dark themes the logo is
+ * inverted (hues kept, white becomes black), brightened a little, and black takes the tile's colour.
+ */
+.sxm-logo { mix-blend-mode: multiply; }
+:root:not([data-theme="light"]) .sxm-logo {
+    filter: invert(1) hue-rotate(180deg) brightness(1.3);
+    mix-blend-mode: lighten;
+}

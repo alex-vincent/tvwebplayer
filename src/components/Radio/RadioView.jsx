@@ -20,6 +20,25 @@ export const EqBars = ({ paused, className = '' }) => (
 );
 
 /**
+ * A logo that fades in once loaded, instead of popping in. Shown at once if the browser
+ * already has it (e.g. from its cache).
+ */
+const LogoImage = ({ src, sxm, onError }) => {
+    const [loaded, setLoaded] = useState(false);
+    return (
+        <img
+            src={src}
+            alt=""
+            loading={sxm ? 'eager' : 'lazy'} // SiriusXM logos are a couple of kB each
+            ref={(el) => { if (el?.complete && el.naturalWidth && !loaded) setLoaded(true); }}
+            onLoad={() => setLoaded(true)}
+            onError={onError}
+            className={`w-full h-full object-contain transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'} ${sxm ? 'sxm-logo p-0.5' : 'p-1.5'}`}
+        />
+    );
+};
+
+/**
  * The playlist's logo; for SiriusXM stations without one (or whose logo won't load), the
  * channel's SiriusXM artwork; otherwise a radio icon.
  */
@@ -28,12 +47,11 @@ export const StationLogo = ({ station, className, iconSize = 20 }) => {
     const [failed, setFailed] = useState([]);
     useEffect(() => setFailed((f) => (f.length ? [] : f)), [station.logo, sxmLogo]);
     const src = [station.logo, sxmLogo].find((url) => url && !failed.includes(url));
-    // SiriusXM artwork is drawn on white, so its tile is white too instead of a box inside a box
-    const onWhite = src && src === sxmLogo && src !== station.logo;
     return (
-        <span className={`flex items-center justify-center overflow-hidden ${onWhite ? 'bg-white' : 'bg-tv-field'} ${className}`}>
+        // isolate: the SiriusXM artwork blends with this tile's colour only (see .sxm-logo)
+        <span className={`isolate flex items-center justify-center overflow-hidden bg-tv-field ${className}`}>
             {src
-                ? <img key={src} src={src} alt="" loading="lazy" onError={() => setFailed((f) => [...f, src])} className={`w-full h-full object-contain ${onWhite ? 'p-0.5' : 'p-1.5'}`} />
+                ? <LogoImage key={src} src={src} sxm={src === sxmLogo && src !== station.logo} onError={() => setFailed((f) => [...f, src])} />
                 : <Radio size={iconSize} className="text-tv-subtle" aria-hidden="true" />}
         </span>
     );
