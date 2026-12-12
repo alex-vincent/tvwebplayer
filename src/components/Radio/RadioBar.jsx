@@ -162,6 +162,42 @@ const RadioBar = () => {
         localStorage.setItem(VOLUME_KEY, String(volume));
     }, [volume, muted, station]);
 
+    // Scroll over the volume control to turn it up or down, like YouTube, in ten steps from 0 to
+    // 100%: one wheel notch a step. A trackpad's small deltas add up to a step every notch's worth.
+    // A native listener, because React's wheel handlers are passive and can't stop the page scrolling.
+    const volumeRef = useRef(null);
+    const volumeState = useRef({ volume, muted });
+    volumeState.current = { volume, muted };
+    useEffect(() => {
+        const el = volumeRef.current;
+        if (!el) return;
+        const NOTCH = 100; // pixels in one wheel notch
+        let pending = 0;
+        let lastAt = 0;
+        const onWheel = (e) => {
+            if (!e.deltaY) return;
+            e.preventDefault();
+            const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+            // Start over after a pause or a change of direction, so leftovers don't add a stray step
+            if (e.timeStamp - lastAt > 300 || Math.sign(px) !== Math.sign(pending)) pending = 0;
+            lastAt = e.timeStamp;
+            pending += px;
+            // A fast flick can bring several notches in one event: take a step for each
+            const steps = Math.trunc(Math.abs(pending) / NOTCH);
+            if (!steps) return;
+            pending -= Math.sign(pending) * steps * NOTCH;
+            // Land on tenths: from 37%, one step up goes to 40% and one down to 30%
+            const { volume: v, muted: m } = volumeState.current;
+            const tenths = (m ? 0 : v) * 10;
+            const next = px < 0 ? Math.floor(tenths + 1e-6) + steps : Math.ceil(tenths - 1e-6) - steps;
+            volumeState.current = { volume: Math.min(10, Math.max(0, next)) / 10, muted: false };
+            setVolume(volumeState.current.volume);
+            setMuted(false);
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
+    }, [!!station]); // eslint-disable-line react-hooks/exhaustive-deps
+
     const queue = playing?.queue || [];
     const index = station ? queue.findIndex((s) => s.url === station.url) : -1;
     const step = (dir) => {
@@ -284,7 +320,7 @@ const RadioBar = () => {
                         <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
                     </button>
 
-                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
+                    <div ref={volumeRef} title="Scroll to change volume" className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
                         <button onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
                             {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
                         </button>
