@@ -225,7 +225,8 @@ const RadioBar = () => {
             {/* Three columns at every width, the outer two sharing the leftover space equally, so the
                 play button stays in the exact middle of the bar. Previous and next sit in the outer
                 columns right beside it: song and previous on the left, next and extras on the right. */}
-            <div className="max-w-[1600px] mx-auto h-16 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+            {/* `relative` + background: the lyrics panel slides down behind this row when swiped away */}
+            <div className="relative bg-tv-surface max-w-[1600px] mx-auto h-16 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-2 min-w-0">
                     {/* Station and song: opens the song and lyrics panel */}
                     <button

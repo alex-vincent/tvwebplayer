@@ -60,15 +60,104 @@ const SyncedLyrics = ({ lines, pos }) => {
     );
 };
 
+const CLOSE_DISTANCE = 100; // px pulled down that closes the panel on release
+const CLOSE_VELOCITY = 0.5; // px/ms: a quick flick closes it even if it moved less
+
+/**
+ * Swipe the panel down to close it, on touch screens. A drag from the header always moves
+ * the panel; from the lyrics only once they are scrolled to the top, so scrolling still works.
+ * Moves the panel straight through its style, so dragging doesn't re-render the lyrics.
+ */
+const useSwipeToClose = (panelRef, scrollRef, onClose) => {
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose; // the latest one, without restarting a drag when it changes
+    useEffect(() => {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        let drag = null; // { startX, startY, fromScroller, dragging, samples }
+
+        const place = (dy, animate) => {
+            panel.style.transition = animate && !reduceMotion ? 'transform 200ms ease-out' : 'none';
+            panel.style.transform = dy ? `translateY(${dy}px)` : '';
+        };
+
+        const onStart = (e) => {
+            if (e.touches.length !== 1) { drag = null; return; }
+            const t = e.touches[0];
+            const scroller = scrollRef.current;
+            drag = {
+                startX: t.clientX,
+                startY: t.clientY,
+                fromScroller: !!scroller?.contains(e.target),
+                dragging: false,
+                samples: [{ y: t.clientY, time: e.timeStamp }],
+            };
+        };
+
+        const onMove = (e) => {
+            if (!drag) return;
+            const t = e.touches[0];
+            const dx = t.clientX - drag.startX;
+            const dy = t.clientY - drag.startY;
+            if (!drag.dragging) {
+                if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return; // not sure yet
+                const scrolledDown = drag.fromScroller && scrollRef.current.scrollTop > 0;
+                // Only a downward, mostly vertical pull drags the panel; anything else is left to the page
+                if (dy <= 0 || Math.abs(dx) > dy || scrolledDown) { drag = null; return; }
+                drag.dragging = true;
+                drag.startY = t.clientY; // start moving from here, so the panel doesn't jump
+            }
+            e.preventDefault(); // the panel moves instead of the lyrics scrolling
+            drag.samples.push({ y: t.clientY, time: e.timeStamp });
+            if (drag.samples.length > 5) drag.samples.shift();
+            place(Math.max(0, t.clientY - drag.startY), false);
+        };
+
+        const onEnd = (e) => {
+            if (!drag) return;
+            const { dragging, samples, startY } = drag;
+            drag = null;
+            if (!dragging) return;
+            const last = e.changedTouches[0]?.clientY ?? samples[samples.length - 1].y;
+            const dy = Math.max(0, last - startY);
+            const first = samples[0];
+            const velocity = (last - first.y) / Math.max(1, e.timeStamp - first.time);
+            // Far enough (and not being pushed back up), or flicked down: close
+            const close = (dy > CLOSE_DISTANCE && velocity > -0.1) || velocity > CLOSE_VELOCITY;
+            if (e.type !== 'touchcancel' && close) {
+                place(panel.offsetHeight, true); // slide the rest of the way out, then close
+                setTimeout(() => onCloseRef.current(), reduceMotion ? 0 : 200);
+            } else {
+                place(0, true); // spring back
+            }
+        };
+
+        panel.addEventListener('touchstart', onStart, { passive: true });
+        panel.addEventListener('touchmove', onMove, { passive: false }); // must be able to stop the scroll
+        panel.addEventListener('touchend', onEnd);
+        panel.addEventListener('touchcancel', onEnd);
+        return () => {
+            panel.removeEventListener('touchstart', onStart);
+            panel.removeEventListener('touchmove', onMove);
+            panel.removeEventListener('touchend', onEnd);
+            panel.removeEventListener('touchcancel', onEnd);
+        };
+    }, [panelRef, scrollRef]);
+};
+
 /**
  * Panel above the radio bar: the song on now and its lyrics (timed when we know
- * where in the song we are).
+ * where in the song we are). Close it with the X, Escape, or by swiping it down.
  */
 const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
     const lyrics = useLyrics(track);
     const synced = lyrics.lyrics?.synced?.length ? lyrics.lyrics.synced : null;
     const pos = useSongPosition(track?.startedAt, !!synced && !paused);
     const closeRef = useRef(null);
+    const panelRef = useRef(null);
+    const scrollRef = useRef(null);
+    useSwipeToClose(panelRef, scrollRef, onClose);
 
     useEffect(() => { closeRef.current?.focus(); }, []);
     useEffect(() => {
@@ -114,9 +203,14 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
 
     return (
         <section
+            ref={panelRef}
             aria-label="Song and lyrics"
             className="absolute bottom-full inset-x-0 sm:left-auto sm:right-3 sm:w-[25rem] mb-0 sm:mb-2 h-[min(34rem,calc(100dvh-9rem))] flex flex-col bg-tv-surface border border-tv-border sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden"
         >
+            {/* Grab handle: a hint, on touch screens, that the panel can be swiped down */}
+            <div className="hidden [@media(pointer:coarse)]:flex justify-center pt-2 -mb-1.5" aria-hidden="true">
+                <span className="w-9 h-1 rounded-full bg-tv-border" />
+            </div>
             <header className="flex items-start gap-3 p-3.5 border-b border-tv-border">
                 <TrackArt track={track} station={station} className="w-14 h-14 rounded-lg flex-shrink-0" iconSize={22} />
                 <div className="flex-1 min-w-0 pt-0.5">
@@ -130,7 +224,7 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
                 </button>
             </header>
 
-            <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5">{body}</div>
+            <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain thin-scrollbar px-5">{body}</div>
 
             <footer className="px-3.5 py-2.5 border-t border-tv-border text-[0.6875rem] text-tv-subtle truncate">
                 {track?.source === 'identify' ? 'Found by Shazam · lyrics from LRCLIB' : 'Lyrics from LRCLIB'}
