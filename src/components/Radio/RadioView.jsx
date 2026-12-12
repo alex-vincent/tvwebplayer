@@ -1,11 +1,24 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useMemo, useRef, useState, useEffect, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
-import { stationLogos, rememberSiriusXmLogo } from '../../utils/siriusxm';
+import ScrollRow from './ScrollRow';
+import {
+    stationLogos, rememberSiriusXmLogo, looksLikeSiriusXm, loadSiriusXmChannels, siriusXmChannelFor,
+    subscribeSiriusXm, siriusXmVersion, genreLabel,
+} from '../../utils/siriusxm';
+import { startSxmNowPlaying, sxmNowPlayingFor, subscribeSxmNowPlaying, sxmNowPlayingVersion } from '../../utils/sxmNowPlaying';
 
 const PAGE = 240; // stations drawn at a time; big providers list thousands
+const RECENT_SHOWN = 8;
+
+/** A station's name without the label providers put in front: "Radio: The Pulse" -> "The Pulse". */
+export const stationTitle = (name) => {
+    let s = String(name || '').trim();
+    for (let i = 0; i < 2; i++) s = s.replace(/^(?:radio|music)\s*[:|\-–]\s*/i, '');
+    return s || String(name || '');
+};
 
 /** Little animated bars on the station that's playing. */
 export const EqBars = ({ paused, className = '' }) => (
@@ -76,7 +89,7 @@ const Chip = ({ active, onClick, children }) => (
     <button
         onClick={onClick}
         aria-pressed={active}
-        className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold transition border ${active
+        className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold transition border flex-shrink-0 ${active
             ? 'bg-tv-accent text-tv-on-accent border-transparent'
             : 'bg-tv-field text-tv-muted border-tv-border hover:text-tv-text hover:bg-tv-hover'}`}
     >
@@ -84,85 +97,169 @@ const Chip = ({ active, onClick, children }) => (
     </button>
 );
 
-const StationCard = ({ station, playing, paused, favorite, onPlay, onFavorite }) => (
+const ChannelNumber = ({ number }) => (
+    <span className="flex-shrink-0 px-1.5 py-px rounded-md bg-tv-hover text-[0.6875rem] leading-4 font-bold text-tv-muted tabular-nums">
+        Ch {number}
+    </span>
+);
+
+/** One station: logo, channel number and name, then the song on now (or its genre or category). */
+const StationCard = ({ station, info, song, playing, paused, favorite, onPlay, onFavorite }) => (
     <div
-        className={`group relative flex items-center gap-3 p-2 pr-2.5 rounded-xl border transition ${playing
-            ? 'bg-tv-hover border-tv-accent/60'
-            : 'bg-tv-surface border-tv-border hover:bg-tv-hover hover:border-tv-border'}`}
+        className={`group relative flex items-center gap-3 p-2 pr-1.5 rounded-xl border transition ${playing
+            ? 'bg-tv-accent/10 border-tv-accent/60'
+            : 'border-transparent sm:bg-tv-surface sm:border-tv-border hover:bg-tv-hover'}`}
     >
         <button
             onClick={onPlay}
-            aria-label={playing && !paused ? `Pause ${station.name}` : `Play ${station.name}`}
-            title={station.name}
+            aria-label={playing && !paused ? `Pause ${info.title}` : `Play ${info.title}`}
+            title={song ? `${info.title}: ${song.title}${song.artist ? ` by ${song.artist}` : ''}` : info.title}
             className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
         />
-        <span className="relative w-12 h-12 flex-shrink-0 pointer-events-none">
-            <StationLogo station={station} className="w-12 h-12 rounded-lg" />
-            <span className={`absolute inset-0 rounded-lg flex items-center justify-center bg-black/55 text-white transition ${playing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-                {playing && !paused
-                    ? <><EqBars className="group-hover:hidden" /><Pause size={18} className="hidden group-hover:block" fill="currentColor" /></>
-                    : <Play size={18} fill="currentColor" />}
+        <span className="relative w-12 h-12 sm:w-14 sm:h-14 flex-shrink-0 pointer-events-none">
+            <StationLogo station={station} className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg" />
+            <span className="absolute inset-0 rounded-lg flex items-center justify-center bg-black/55 text-white transition opacity-0 group-hover:opacity-100">
+                {playing && !paused ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
             </span>
         </span>
-        <span className="flex-1 min-w-0 pointer-events-none">
-            <span className={`block text-sm font-semibold truncate ${playing ? 'text-tv-accent-fg' : 'text-tv-text'}`}>{station.name}</span>
-            <span className="block text-xs text-tv-subtle truncate">{station.group}</span>
+        <span className="flex-1 min-w-0 flex flex-col gap-0.5 pointer-events-none">
+            <span className="flex items-center gap-1.5 min-w-0">
+                {info.number != null && <ChannelNumber number={info.number} />}
+                <span className={`text-sm font-semibold truncate ${playing ? 'text-tv-accent-fg' : 'text-tv-text'}`}>{info.title}</span>
+            </span>
+            <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
+                {playing && !paused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
+                {song ? (
+                    <span className="truncate"><span className="text-tv-muted">{song.title}</span>{song.artist && ` · ${song.artist}`}</span>
+                ) : (
+                    <span className="truncate">{info.genres.length ? info.genres.map(genreLabel).join(', ') : station.group}</span>
+                )}
+            </span>
         </span>
         <button
             onClick={onFavorite}
-            aria-label={favorite ? `Remove ${station.name} from favorites` : `Add ${station.name} to favorites`}
+            aria-label={favorite ? `Remove ${info.title} from favorites` : `Add ${info.title} to favorites`}
             aria-pressed={favorite}
-            className={`relative p-1.5 rounded-lg flex-shrink-0 transition hover:bg-tv-field ${favorite ? 'text-yellow-400' : 'text-tv-subtle opacity-100 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+            className={`relative p-2 rounded-lg flex-shrink-0 transition hover:bg-tv-field ${favorite ? 'text-yellow-400' : 'text-tv-subtle opacity-100 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
         >
             <Star size={16} fill={favorite ? 'currentColor' : 'none'} />
         </button>
     </div>
 );
 
+/** A recently played station in the "Jump back in" row. */
+const RecentStation = ({ station, info, playing, onPlay }) => (
+    <button
+        onClick={onPlay}
+        title={info.title}
+        className={`flex items-center gap-2.5 flex-shrink-0 max-w-[14rem] py-1 pl-1 pr-3.5 rounded-xl border transition ${playing
+            ? 'bg-tv-accent/10 border-tv-accent/60 text-tv-accent-fg'
+            : 'bg-tv-surface border-tv-border text-tv-text hover:bg-tv-hover'}`}
+    >
+        <StationLogo station={station} className="w-8 h-8 rounded-lg flex-shrink-0" iconSize={14} />
+        <span className="text-[0.8125rem] font-semibold truncate">{info.title}</span>
+    </button>
+);
+
 /**
- * Radio tab: the provider's radio stations (and radio/music categories from Live TV),
- * by category, with favorites and search. Playing one opens the radio bar at the bottom.
+ * Radio tab: the provider's radio stations (and radio/music categories from Live TV), with
+ * favorites, recently played, SiriusXM genres and search, sorted by channel number. SiriusXM
+ * stations show their channel number and the song on now (see utils/sxmNowPlaying.js).
+ * Playing one opens the radio bar at the bottom.
  */
 const RadioView = () => {
     const stations = useStore(selectRadioStations);
-    const { favorites, playing, paused, playRadio, setRadioPaused, toggleFavorite } = useStore(useShallow((s) => ({
+    const { favorites, recent, playing, playingTrack, paused, playRadio, setRadioPaused, toggleFavorite } = useStore(useShallow((s) => ({
         favorites: s.radioFavorites,
+        recent: s.radioRecent,
         playing: s.radioPlaying?.station,
+        playingTrack: s.radioTrack,
         paused: s.radioPaused,
         playRadio: s.playRadio,
         setRadioPaused: s.setRadioPaused,
         toggleFavorite: s.toggleRadioFavorite,
     })));
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
-    const [group, setGroup] = useState(() => (favorites.length ? 'Favorites' : 'All'));
+    const [group, setGroup] = useState(() => (favorites.length ? 'Favorites' : 'All')); // All | Favorites
+    const [genre, setGenre] = useState(null);
+    const [source, setSource] = useState('All');
     const [query, setQuery] = useState('');
     const [shown, setShown] = useState(PAGE);
     const scrollRef = useRef(null);
 
-    const groups = useMemo(() => {
+    // SiriusXM channel details, and what each channel is playing (refreshed while this tab is open)
+    const sxmVersion = useSyncExternalStore(subscribeSiriusXm, siriusXmVersion);
+    const playsVersion = useSyncExternalStore(subscribeSxmNowPlaying, sxmNowPlayingVersion);
+    const hasSxm = useMemo(() => stations.some(looksLikeSiriusXm), [stations]);
+    useEffect(() => { if (hasSxm) loadSiriusXmChannels(); }, [hasSxm]);
+    useEffect(() => (hasSxm ? startSxmNowPlaying() : undefined), [hasSxm]);
+
+    // Per station: the name to show, and its SiriusXM channel number, genres and feed id
+    const details = useMemo(() => {
+        const map = new Map();
+        for (const s of stations) {
+            const channel = siriusXmChannelFor(s);
+            const number = channel?.number != null && channel.number !== '' && Number.isFinite(Number(channel.number)) ? Number(channel.number) : null;
+            map.set(s.url, { title: stationTitle(s.name), number, genres: channel?.genres || [], deeplink: channel?.deeplink || null });
+        }
+        return map;
+    }, [stations, sxmVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The station playing shows the radio bar's song (it may come from the stream or Shazam,
+    // which hear the actual audio); the others, xmplaylist's
+    const songOf = (s) => (playing?.url === s.url && playingTrack?.title ? playingTrack : sxmNowPlayingFor(details.get(s.url)?.deeplink));
+
+    const sources = useMemo(() => {
         const counts = new Map();
         for (const s of stations) counts.set(s.group, (counts.get(s.group) || 0) + 1);
         return [...counts];
     }, [stations]);
+    const genres = useMemo(() => {
+        const counts = new Map();
+        for (const s of stations) for (const g of details.get(s.url)?.genres || []) counts.set(g, (counts.get(g) || 0) + 1);
+        return [...counts].sort((a, b) => b[1] - a[1]);
+    }, [stations, details]);
 
     const favoriteStations = useMemo(() => stations.filter((s) => favoriteSet.has(s.url)), [stations, favoriteSet]);
     const activeGroup = group === 'Favorites' && !favoriteStations.length ? 'All' : group;
+    const activeSource = source !== 'All' && sources.some(([g]) => g === source) ? source : 'All';
+    const activeGenre = genre && genres.some(([g]) => g === genre) ? genre : null;
 
     const visible = useMemo(() => {
-        let base = activeGroup === 'All' ? stations
-            : activeGroup === 'Favorites' ? favoriteStations
-                : stations.filter((s) => s.group === activeGroup);
+        let base = activeGroup === 'Favorites' ? favoriteStations : stations;
+        if (activeSource !== 'All') base = base.filter((s) => s.group === activeSource);
+        if (activeGenre) base = base.filter((s) => details.get(s.url)?.genres.includes(activeGenre));
         const q = query.trim().toLowerCase();
-        if (q) base = base.filter((s) => s.name.toLowerCase().includes(q) || s.group?.toLowerCase().includes(q));
-        return base;
-    }, [stations, favoriteStations, activeGroup, query]);
+        if (q) {
+            base = base.filter((s) => {
+                const song = songOf(s);
+                return s.name.toLowerCase().includes(q) || s.group?.toLowerCase().includes(q)
+                    || song?.title.toLowerCase().includes(q) || (song?.artist || '').toLowerCase().includes(q);
+            });
+        }
+        // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
+        return [...base].sort((a, b) => (details.get(a.url).number ?? Infinity) - (details.get(b.url).number ?? Infinity));
+    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, details, playsVersion, playing, playingTrack]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, query]);
+    const recentStations = useMemo(() => {
+        const byUrl = new Map(stations.map((s) => [s.url, s]));
+        return recent.map((url) => byUrl.get(url)).filter(Boolean).slice(0, RECENT_SHOWN);
+    }, [stations, recent]);
+    const showRecent = recentStations.length > 0 && !query.trim() && activeGroup === 'All' && !activeGenre && activeSource === 'All'; // the plain All view
+
+    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, activeGenre, activeSource, query]);
 
     const onPlay = (station) => {
         if (playing?.url === station.url) setRadioPaused(!paused);
         else playRadio(station, visible);
     };
+    const showAll = () => { setGroup('All'); setGenre(null); setSource('All'); setQuery(''); };
+
+    const listTitle = [
+        activeGroup === 'Favorites' && 'Favorites',
+        activeSource !== 'All' && activeSource,
+        activeGenre && genreLabel(activeGenre),
+    ].filter(Boolean).join(' · ') || 'All stations';
+    const showingAll = activeGroup === 'All' && activeSource === 'All' && !activeGenre;
 
     return (
         <div ref={scrollRef} className="h-full overflow-y-auto thin-scrollbar">
@@ -174,14 +271,14 @@ const RadioView = () => {
                         <span className="text-xs text-tv-subtle truncate flex-1 min-w-0">
                             {stations.length.toLocaleString()} {stations.length === 1 ? 'station' : 'stations'}
                         </span>
-                        <div className="relative group w-full sm:w-72">
+                        <div className="relative group w-full sm:w-80">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg pointer-events-none" size={16} aria-hidden="true" />
                             <input
                                 type="search"
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
-                                placeholder="Search stations…"
+                                placeholder={hasSxm ? 'Search stations, artists, songs…' : 'Search stations…'}
                                 aria-label="Search radio stations"
                                 className="w-full bg-tv-field border border-tv-border rounded-lg py-2 pl-9 pr-8 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
                             />
@@ -193,55 +290,86 @@ const RadioView = () => {
                         </div>
                     </div>
 
-                    <nav aria-label="Radio category" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
-                        <Chip active={activeGroup === 'All'} onClick={() => setGroup('All')}>All {stations.length}</Chip>
+                    {/* All clears every filter; favorites, a source and a genre can be combined */}
+                    <ScrollRow as="nav" aria-label="Radio category" className="flex gap-1.5 -mx-1 px-1 pb-0.5">
+                        <Chip active={showingAll} onClick={() => { setGroup('All'); setSource('All'); setGenre(null); }}>All {stations.length}</Chip>
                         {favoriteStations.length > 0 && (
-                            <Chip active={activeGroup === 'Favorites'} onClick={() => setGroup('Favorites')}>
+                            <Chip active={activeGroup === 'Favorites'} onClick={() => setGroup(activeGroup === 'Favorites' ? 'All' : 'Favorites')}>
                                 <Star size={12} fill="currentColor" aria-hidden="true" /> Favorites {favoriteStations.length}
                             </Chip>
                         )}
-                        {groups.length > 1 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
-                        {groups.length > 1 && groups.map(([g, n]) => (
-                            <Chip key={g} active={activeGroup === g} onClick={() => setGroup(g)}>{g} {n}</Chip>
+                        {sources.length > 1 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
+                        {sources.length > 1 && sources.map(([g, n]) => (
+                            <Chip key={g} active={activeSource === g} onClick={() => setSource(activeSource === g ? 'All' : g)}>{g} {n}</Chip>
                         ))}
-                    </nav>
+                    </ScrollRow>
+                    {genres.length > 0 && (
+                        <ScrollRow as="nav" aria-label="Genre" className="flex gap-1.5 -mx-1 px-1 pb-0.5 -mt-0.5">
+                            {genres.map(([g, n]) => (
+                                <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
+                                    {genreLabel(g)} <span className="opacity-70">{n}</span>
+                                </Chip>
+                            ))}
+                        </ScrollRow>
+                    )}
                 </div>
             </div>
 
-            <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-4">
-                {visible.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 py-20 text-center">
-                        <Radio size={28} className="text-tv-subtle" aria-hidden="true" />
-                        <p className="text-sm font-semibold text-tv-text">No stations match “{query}”</p>
-                        <button onClick={() => setQuery('')} className="text-xs font-semibold text-tv-accent-fg hover:underline">Clear search</button>
-                    </div>
-                ) : (
-                    <>
-                        <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                            {visible.slice(0, shown).map((s) => (
-                                <StationCard
-                                    key={s.url}
-                                    station={s}
-                                    playing={playing?.url === s.url}
-                                    paused={paused}
-                                    favorite={favoriteSet.has(s.url)}
-                                    onPlay={() => onPlay(s)}
-                                    onFavorite={() => toggleFavorite(s.url)}
-                                />
+            <div className="max-w-[1600px] mx-auto px-1 sm:px-6 py-4 flex flex-col gap-5">
+                {showRecent && (
+                    <section aria-labelledby="radio-recent" className="flex flex-col gap-2.5 px-2 sm:px-0">
+                        <h2 id="radio-recent" className="text-[0.8125rem] font-semibold text-tv-subtle">Jump back in</h2>
+                        <ScrollRow className="flex gap-2 -mx-2 px-2 sm:mx-0 sm:px-0">
+                            {recentStations.map((s) => (
+                                <RecentStation key={s.url} station={s} info={details.get(s.url)} playing={playing?.url === s.url} onPlay={() => onPlay(s)} />
                             ))}
-                        </div>
-                        {visible.length > shown && (
-                            <div className="flex justify-center pt-4">
-                                <button
-                                    onClick={() => setShown((n) => n + PAGE)}
-                                    className="px-4 py-2 rounded-lg bg-tv-field border border-tv-border text-xs font-semibold text-tv-text hover:bg-tv-hover"
-                                >
-                                    Show more ({(visible.length - shown).toLocaleString()} left)
-                                </button>
-                            </div>
-                        )}
-                    </>
+                        </ScrollRow>
+                    </section>
                 )}
+
+                <section aria-labelledby="radio-list" className="flex flex-col gap-2.5">
+                    <h2 id="radio-list" className="px-2 sm:px-0 text-[0.8125rem] font-semibold text-tv-subtle truncate">
+                        {listTitle} <span className="font-normal">· {visible.length.toLocaleString()}</span>
+                    </h2>
+
+                    {visible.length === 0 ? (
+                        <div className="flex flex-col items-center gap-2 py-20 text-center">
+                            <Radio size={28} className="text-tv-subtle" aria-hidden="true" />
+                            <p className="text-sm font-semibold text-tv-text">{query.trim() ? `No stations match “${query.trim()}”` : 'No stations here'}</p>
+                            <button onClick={query.trim() ? () => setQuery('') : showAll} className="text-xs font-semibold text-tv-accent-fg hover:underline">
+                                {query.trim() ? 'Clear search' : 'Show all stations'}
+                            </button>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="grid gap-1 sm:gap-2 grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))]">
+                                {visible.slice(0, shown).map((s) => (
+                                    <StationCard
+                                        key={s.url}
+                                        station={s}
+                                        info={details.get(s.url)}
+                                        song={songOf(s)}
+                                        playing={playing?.url === s.url}
+                                        paused={paused}
+                                        favorite={favoriteSet.has(s.url)}
+                                        onPlay={() => onPlay(s)}
+                                        onFavorite={() => toggleFavorite(s.url)}
+                                    />
+                                ))}
+                            </div>
+                            {visible.length > shown && (
+                                <div className="flex justify-center pt-2">
+                                    <button
+                                        onClick={() => setShown((n) => n + PAGE)}
+                                        className="px-4 py-2 rounded-lg bg-tv-field border border-tv-border text-xs font-semibold text-tv-text hover:bg-tv-hover"
+                                    >
+                                        Show more ({(visible.length - shown).toLocaleString()} left)
+                                    </button>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </section>
             </div>
         </div>
     );

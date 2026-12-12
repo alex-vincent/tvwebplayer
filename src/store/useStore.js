@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { idbPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
 
 const EPG_KEY = 'iptv-epg';
+const RADIO_RECENT_MAX = 12; // recently played stations kept for the Radio tab's "Jump back in" row
 
 const groupsIn = (channels) => [...new Set(channels.map((c) => c.group))];
 
@@ -44,6 +45,7 @@ export const useStore = create(
             customEpgUrl: '', // Custom EPG URL provided by user
             radioStations: [], // stations the playlist marks as radio (kept out of Live TV)
             radioFavorites: [], // station URLs
+            radioRecent: [], // station URLs, last played first
             radioPlaying: null, // { station, queue } while the radio bar is open
             radioPaused: false,
             radioTrack: null, // the song on now, see utils/radioTrack.js
@@ -75,6 +77,7 @@ export const useStore = create(
             // Starts a station; queue is the list it was picked from, for next/previous
             playRadio: (station, queue) => set((state) => ({
                 radioPlaying: { station, queue: queue || state.radioPlaying?.queue || [station] },
+                radioRecent: [station.url, ...state.radioRecent.filter((u) => u !== station.url)].slice(0, RADIO_RECENT_MAX),
                 radioPaused: false,
                 radioTrack: state.radioPlaying?.station.url === station.url ? state.radioTrack : null,
             })),
@@ -196,6 +199,7 @@ export const useStore = create(
                 customEpgUrl: state.customEpgUrl,
                 radioStations: state.radioStations,
                 radioFavorites: state.radioFavorites,
+                radioRecent: state.radioRecent,
                 theme: state.theme,
                 accent: state.accent,
                 uiScale: state.uiScale,

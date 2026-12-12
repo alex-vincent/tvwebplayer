@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fetchLyrics, LyricsBusyError } from '../../utils/radioTrack';
-import { TrackArt } from './RadioView';
+import { TrackArt, stationTitle } from './RadioView';
 import { X, Loader2, Music } from 'lucide-react';
 
 /** Lyrics for the song, loaded when it changes, and again once LRCLIB stops asking us to wait. */
@@ -231,7 +231,7 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
             <header className="flex items-start gap-3 p-3.5 border-b border-tv-border">
                 <TrackArt track={track} station={station} className="w-14 h-14 rounded-lg flex-shrink-0" iconSize={22} />
                 <div className="flex-1 min-w-0 pt-0.5">
-                    <p className="text-[0.9375rem] font-bold text-tv-text truncate" title={track?.title}>{track?.title || station.name}</p>
+                    <p className="text-[0.9375rem] font-bold text-tv-text truncate" title={track?.title}>{track?.title || stationTitle(station.name)}</p>
                     <p className="text-xs text-tv-muted truncate">
                         {track ? [track.artist, track.album].filter(Boolean).join(' · ') : station.group}
                     </p>

@@ -3,11 +3,11 @@ import Hls from 'hls.js';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
-import { TrackArt, EqBars } from './RadioView';
+import { TrackArt, EqBars, stationTitle } from './RadioView';
 import RadioLyrics from './RadioLyrics';
-import { useSiriusXmLogo } from './useSiriusXmLogo';
+import { useSiriusXmChannel } from './useSiriusXmLogo';
 import { stationLogos } from '../../utils/siriusxm';
-import { useStreamMetadata, useSongDetails, useAutoIdentify } from './useRadioTrack';
+import { useStreamMetadata, useSongDetails, useAutoIdentify, useFeedTrack } from './useRadioTrack';
 import { createSegmentSampler } from '../../utils/streamAudio';
 import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, Mic2 } from 'lucide-react';
 
@@ -99,7 +99,9 @@ const RadioBar = () => {
         toggleFavorite: s.toggleRadioFavorite,
     })));
     const station = playing?.station;
-    const sxmLogo = useSiriusXmLogo(station);
+    const sxmChannel = useSiriusXmChannel(station);
+    const sxmLogo = sxmChannel?.imageUrl || null;
+    const title = station ? stationTitle(station.name) : '';
     const audioRef = useRef(null);
     const [status, setStatus] = useState('loading'); // loading | playing | paused | error
     const [volume, setVolume] = useState(() => {
@@ -109,8 +111,10 @@ const RadioBar = () => {
     const [muted, setMuted] = useState(false);
     const [attempt, setAttempt] = useState(0); // bumped to retry a station that failed
 
-    // The song on now: named by the stream, or found by Shazam by itself; then its art and length
+    // The song on now: named by the stream, found by Shazam by itself, or (SiriusXM) told by
+    // xmplaylist; then its art and length
     useStreamMetadata(audioRef, station);
+    useFeedTrack(sxmChannel?.deeplink);
     useSongDetails(track);
     const sampler = useMemo(() => createSegmentSampler(), []);
     const detect = useAutoIdentify(audioRef, station, sampler, status === 'playing' && !paused);
@@ -213,11 +217,11 @@ const RadioBar = () => {
         const stationArt = logo ? [{ src: logo }] : [];
         navigator.mediaSession.metadata = new MediaMetadata(track ? {
             title: track.title,
-            artist: track.artist || station.name,
-            album: station.name,
+            artist: track.artist || title,
+            album: title,
             artwork: track.art ? [{ src: track.art, sizes: '600x600' }] : stationArt,
         } : {
-            title: station.name,
+            title,
             artist: station.group || 'Radio',
             artwork: stationArt,
         });
@@ -278,7 +282,7 @@ const RadioBar = () => {
                     >
                         <TrackArt track={track} station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
                         <span className="flex-1 min-w-0">
-                            <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : station.name}</span>
+                            <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : title}</span>
                             <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
                                 {status === 'error' ? (
                                     <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
@@ -287,7 +291,7 @@ const RadioBar = () => {
                                 ) : (
                                     <>
                                         {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
-                                        <span className="truncate">{track ? [track.artist, station.name].filter(Boolean).join(' · ') : station.group}</span>
+                                        <span className="truncate">{track ? [track.artist, title].filter(Boolean).join(' · ') : station.group}</span>
                                     </>
                                 )}
                             </span>
