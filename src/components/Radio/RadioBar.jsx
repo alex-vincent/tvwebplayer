@@ -5,6 +5,7 @@ import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
 import { TrackArt, EqBars } from './RadioView';
 import RadioLyrics from './RadioLyrics';
+import { useSiriusXmLogo } from './useSiriusXmLogo';
 import { useStreamMetadata, useSongDetails, useAutoIdentify } from './useRadioTrack';
 import { createSegmentSampler } from '../../utils/streamAudio';
 import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, Mic2 } from 'lucide-react';
@@ -97,6 +98,7 @@ const RadioBar = () => {
         toggleFavorite: s.toggleRadioFavorite,
     })));
     const station = playing?.station;
+    const sxmLogo = useSiriusXmLogo(station);
     const audioRef = useRef(null);
     const [status, setStatus] = useState('loading'); // loading | playing | paused | error
     const [volume, setVolume] = useState(() => {
@@ -170,15 +172,17 @@ const RadioBar = () => {
     // Lock screen, headphone buttons and media keys
     useEffect(() => {
         if (!('mediaSession' in navigator) || !station) return;
+        const logo = station.logo || sxmLogo;
+        const stationArt = logo ? [{ src: logo }] : [];
         navigator.mediaSession.metadata = new MediaMetadata(track ? {
             title: track.title,
             artist: track.artist || station.name,
             album: station.name,
-            artwork: track.art ? [{ src: track.art, sizes: '600x600' }] : station.logo ? [{ src: station.logo }] : [],
+            artwork: track.art ? [{ src: track.art, sizes: '600x600' }] : stationArt,
         } : {
             title: station.name,
             artist: station.group || 'Radio',
-            artwork: station.logo ? [{ src: station.logo }] : [],
+            artwork: stationArt,
         });
         const handlers = {
             play: () => setPaused(false),
@@ -195,7 +199,7 @@ const RadioBar = () => {
                 try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
             }
         };
-    }, [station, queue, index, track]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [station, sxmLogo, queue, index, track]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = !station ? 'none' : paused ? 'paused' : 'playing';
