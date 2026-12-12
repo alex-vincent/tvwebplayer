@@ -11,7 +11,6 @@ import { startSxmNowPlaying, sxmNowPlayingFor, subscribeSxmNowPlaying, sxmNowPla
 
 const PAGE = 240; // stations drawn at a time; big providers list thousands
 const RECENT_SHOWN = 8;
-const SORTS = [['channel', 'Channel number'], ['name', 'Name'], ['playlist', 'Playlist order']];
 
 /** A station's name without the label providers put in front: "Radio: The Pulse" -> "The Pulse". */
 export const stationTitle = (name) => {
@@ -161,8 +160,6 @@ const RecentStation = ({ station, info, playing, onPlay }) => (
     </button>
 );
 
-const selectClass = 'bg-tv-field border border-tv-border rounded-lg py-1.5 pl-2 pr-7 text-xs font-semibold text-tv-text outline-none focus:ring-2 focus:ring-tv-accent cursor-pointer';
-
 /**
  * Radio tab: the provider's radio stations (and radio/music categories from Live TV), with
  * favorites, recently played, SiriusXM genres and search, sorted by channel number. SiriusXM
@@ -184,7 +181,6 @@ const RadioView = () => {
     const [group, setGroup] = useState(() => (favorites.length ? 'Favorites' : 'All')); // All | Favorites
     const [genre, setGenre] = useState(null);
     const [source, setSource] = useState('All');
-    const [sort, setSort] = useState('channel');
     const [query, setQuery] = useState('');
     const [shown, setShown] = useState(PAGE);
     const scrollRef = useRef(null);
@@ -236,22 +232,17 @@ const RadioView = () => {
                     || song?.title.toLowerCase().includes(q) || song?.artist.toLowerCase().includes(q);
             });
         }
-        if (sort === 'name') {
-            base = [...base].sort((a, b) => details.get(a.url).title.localeCompare(details.get(b.url).title, undefined, { numeric: true }));
-        } else if (sort === 'channel') {
-            // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
-            base = [...base].sort((a, b) => (details.get(a.url).number ?? Infinity) - (details.get(b.url).number ?? Infinity));
-        }
-        return base;
-    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, sort, details, playsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+        // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
+        return [...base].sort((a, b) => (details.get(a.url).number ?? Infinity) - (details.get(b.url).number ?? Infinity));
+    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, details, playsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const recentStations = useMemo(() => {
         const byUrl = new Map(stations.map((s) => [s.url, s]));
         return recent.map((url) => byUrl.get(url)).filter(Boolean).slice(0, RECENT_SHOWN);
     }, [stations, recent]);
-    const showRecent = recentStations.length > 0 && !query.trim() && activeGroup === 'All' && !activeGenre && activeSource === 'All';
+    const showRecent = recentStations.length > 0 && !query.trim() && activeGroup === 'All' && !activeGenre && activeSource === 'All'; // the plain All view
 
-    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, activeGenre, activeSource, sort, query]);
+    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, activeGenre, activeSource, query]);
 
     const onPlay = (station) => {
         if (playing?.url === station.url) setRadioPaused(!paused);
@@ -259,8 +250,12 @@ const RadioView = () => {
     };
     const showAll = () => { setGroup('All'); setGenre(null); setSource('All'); setQuery(''); };
 
-    const listTitle = activeGenre ? genreLabel(activeGenre) : activeGroup === 'Favorites' ? 'Favorites' : 'All stations';
-    const sortLabel = SORTS.find(([id]) => id === sort)[1].toLowerCase();
+    const listTitle = [
+        activeGroup === 'Favorites' && 'Favorites',
+        activeSource !== 'All' && activeSource,
+        activeGenre && genreLabel(activeGenre),
+    ].filter(Boolean).join(' · ') || 'All stations';
+    const showingAll = activeGroup === 'All' && activeSource === 'All' && !activeGenre;
 
     return (
         <div ref={scrollRef} className="h-full overflow-y-auto thin-scrollbar">
@@ -291,28 +286,25 @@ const RadioView = () => {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2 min-w-0">
-                        <nav aria-label="Radio category" className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
-                            <Chip active={activeGroup === 'All' && !activeGenre} onClick={() => { setGroup('All'); setGenre(null); }}>All</Chip>
-                            {favoriteStations.length > 0 && (
-                                <Chip active={activeGroup === 'Favorites' && !activeGenre} onClick={() => { setGroup('Favorites'); setGenre(null); }}>
-                                    <Star size={12} fill="currentColor" aria-hidden="true" /> Favorites <span className="opacity-70">{favoriteStations.length}</span>
-                                </Chip>
-                            )}
-                            {genres.length > 0 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
-                            {genres.map(([g, n]) => (
-                                <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
-                                    {genreLabel(g)} <span className="opacity-70">{n}</span>
-                                </Chip>
-                            ))}
-                        </nav>
-                        {sources.length > 1 && (
-                            <select value={activeSource} onChange={(e) => setSource(e.target.value)} aria-label="Source" className={`${selectClass} flex-shrink-0 w-32 sm:w-40 truncate`}>
-                                <option value="All">All sources</option>
-                                {sources.map(([g, n]) => <option key={g} value={g}>{g} · {n}</option>)}
-                            </select>
+                    {/* All clears every filter; favorites, a source and a genre can be combined */}
+                    <nav aria-label="Radio category" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
+                        <Chip active={showingAll} onClick={() => { setGroup('All'); setSource('All'); setGenre(null); }}>All {stations.length}</Chip>
+                        {favoriteStations.length > 0 && (
+                            <Chip active={activeGroup === 'Favorites'} onClick={() => setGroup(activeGroup === 'Favorites' ? 'All' : 'Favorites')}>
+                                <Star size={12} fill="currentColor" aria-hidden="true" /> Favorites {favoriteStations.length}
+                            </Chip>
                         )}
-                    </div>
+                        {sources.length > 1 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
+                        {sources.length > 1 && sources.map(([g, n]) => (
+                            <Chip key={g} active={activeSource === g} onClick={() => setSource(activeSource === g ? 'All' : g)}>{g} {n}</Chip>
+                        ))}
+                        {genres.length > 0 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
+                        {genres.map(([g, n]) => (
+                            <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
+                                {genreLabel(g)} <span className="opacity-70">{n}</span>
+                            </Chip>
+                        ))}
+                    </nav>
                 </div>
             </div>
 
@@ -329,14 +321,9 @@ const RadioView = () => {
                 )}
 
                 <section aria-labelledby="radio-list" className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between gap-3 px-2 sm:px-0">
-                        <h2 id="radio-list" className="text-[0.8125rem] font-semibold text-tv-subtle truncate">
-                            {listTitle} <span className="font-normal">· {visible.length.toLocaleString()}<span className="hidden sm:inline"> · by {sortLabel}</span></span>
-                        </h2>
-                        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort stations" className={`${selectClass} flex-shrink-0`}>
-                            {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                        </select>
-                    </div>
+                    <h2 id="radio-list" className="px-2 sm:px-0 text-[0.8125rem] font-semibold text-tv-subtle truncate">
+                        {listTitle} <span className="font-normal">· {visible.length.toLocaleString()}</span>
+                    </h2>
 
                     {visible.length === 0 ? (
                         <div className="flex flex-col items-center gap-2 py-20 text-center">
