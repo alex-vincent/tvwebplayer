@@ -168,10 +168,11 @@ const RecentStation = ({ station, info, playing, onPlay }) => (
  */
 const RadioView = () => {
     const stations = useStore(selectRadioStations);
-    const { favorites, recent, playing, paused, playRadio, setRadioPaused, toggleFavorite } = useStore(useShallow((s) => ({
+    const { favorites, recent, playing, playingTrack, paused, playRadio, setRadioPaused, toggleFavorite } = useStore(useShallow((s) => ({
         favorites: s.radioFavorites,
         recent: s.radioRecent,
         playing: s.radioPlaying?.station,
+        playingTrack: s.radioTrack,
         paused: s.radioPaused,
         playRadio: s.playRadio,
         setRadioPaused: s.setRadioPaused,
@@ -202,7 +203,9 @@ const RadioView = () => {
         }
         return map;
     }, [stations, sxmVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-    const songOf = (s) => sxmNowPlayingFor(details.get(s.url)?.deeplink);
+    // The station playing shows the radio bar's song (it may come from the stream or Shazam,
+    // which hear the actual audio); the others, xmplaylist's
+    const songOf = (s) => (playing?.url === s.url && playingTrack?.title ? playingTrack : sxmNowPlayingFor(details.get(s.url)?.deeplink));
 
     const sources = useMemo(() => {
         const counts = new Map();
@@ -229,12 +232,12 @@ const RadioView = () => {
             base = base.filter((s) => {
                 const song = songOf(s);
                 return s.name.toLowerCase().includes(q) || s.group?.toLowerCase().includes(q)
-                    || song?.title.toLowerCase().includes(q) || song?.artist.toLowerCase().includes(q);
+                    || song?.title.toLowerCase().includes(q) || (song?.artist || '').toLowerCase().includes(q);
             });
         }
         // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
         return [...base].sort((a, b) => (details.get(a.url).number ?? Infinity) - (details.get(b.url).number ?? Infinity));
-    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, details, playsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, details, playsVersion, playing, playingTrack]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const recentStations = useMemo(() => {
         const byUrl = new Map(stations.map((s) => [s.url, s]));
@@ -298,13 +301,16 @@ const RadioView = () => {
                         {sources.length > 1 && sources.map(([g, n]) => (
                             <Chip key={g} active={activeSource === g} onClick={() => setSource(activeSource === g ? 'All' : g)}>{g} {n}</Chip>
                         ))}
-                        {genres.length > 0 && <span className="w-px bg-tv-border mx-1 flex-shrink-0" aria-hidden="true" />}
-                        {genres.map(([g, n]) => (
-                            <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
-                                {genreLabel(g)} <span className="opacity-70">{n}</span>
-                            </Chip>
-                        ))}
                     </nav>
+                    {genres.length > 0 && (
+                        <nav aria-label="Genre" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 -mt-0.5">
+                            {genres.map(([g, n]) => (
+                                <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
+                                    {genreLabel(g)} <span className="opacity-70">{n}</span>
+                                </Chip>
+                            ))}
+                        </nav>
+                    )}
                 </div>
             </div>
 
