@@ -1,8 +1,9 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { focusSearchInput } from './SearchScreen';
+import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
 import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe, Trophy, Radio } from 'lucide-react';
 
 const SECTIONS = [
@@ -26,59 +27,6 @@ const IconButton = ({ label, onClick, active, children }) => (
         {children}
     </button>
 );
-
-/**
- * A pill behind the section tabs that slides and stretches to the selected tab.
- * Placed straight on the element (no re-render per move); jumps without sliding on first show,
- * on resize and when coming back from Settings, so it only animates when the user switches tabs.
- */
-const useSlidingIndicator = (activeId, ids) => {
-    const navRef = useRef(null);
-    const pillRef = useRef(null);
-    const tabRefs = useRef({});
-    const shown = useRef(false);
-    const active = useRef(activeId);
-    active.current = activeId;
-
-    const place = (animate) => {
-        const pill = pillRef.current;
-        if (!navRef.current || !pill) { shown.current = false; return; }
-        const tab = active.current && tabRefs.current[active.current];
-        if (!tab) {
-            pill.style.opacity = '0';
-            shown.current = false;
-            return;
-        }
-        pill.style.transition = animate ? '' : 'none';
-        pill.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
-        pill.style.width = `${tab.offsetWidth}px`;
-        pill.style.height = `${tab.offsetHeight}px`;
-        pill.style.opacity = '1';
-        if (!animate) {
-            pill.getBoundingClientRect(); // apply the jump before turning transitions back on
-            pill.style.transition = '';
-        }
-        shown.current = true;
-    };
-
-    useLayoutEffect(() => place(shown.current), [activeId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    // Labels hide on narrow screens and the font can load late: follow without sliding.
-    // An observer reports once as soon as it starts watching; that first report is skipped.
-    useLayoutEffect(() => {
-        if (!navRef.current) return undefined;
-        let started = false;
-        const observer = new ResizeObserver(() => {
-            if (started) place(false);
-            started = true;
-        });
-        observer.observe(navRef.current);
-        Object.values(tabRefs.current).forEach((el) => el && observer.observe(el));
-        return () => observer.disconnect();
-    }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    return { navRef, pillRef, tabRef: (id) => (el) => { tabRefs.current[id] = el; } };
-};
 
 /** Which playlist source is in use, for the account chip. */
 const useSource = () => useStore(useShallow((s) => {
@@ -133,7 +81,7 @@ const TopBar = () => {
                     <span
                         ref={pillRef}
                         aria-hidden="true"
-                        className="absolute top-0 left-0 rounded-md bg-tv-text/15 opacity-0 pointer-events-none will-change-transform transition-[transform,width,height,opacity] duration-[420ms] ease-[cubic-bezier(0.34,1.3,0.5,1)]"
+                        className={`${SLIDING_PILL_CLASS} rounded-md bg-tv-text/15`}
                     />
                     {sections.map(({ id, label, icon: Icon }) => {
                         const active = activeSection === id;
