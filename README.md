@@ -34,8 +34,8 @@ A premium, web-based IPTV player with a "10-foot UI" experience, designed for bo
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/alex-vincent/iptvpro.git
-   cd iptvpro
+   git clone https://github.com/alex-vincent/tvwebplayer.git
+   cd tvwebplayer
    ```
 
 2. Install dependencies:
