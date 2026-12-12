@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
-import { useVodStore } from '../../store/useVodStore';
 import { useSportsStore } from '../../store/useSportsStore';
 import { fetchDay, fetchAhead, matchChannelsAsync, progressOf, isSoccer, LEAGUES, DAY } from '../../utils/sports';
 import { loadEPG } from '../../utils/xmltvParser';
@@ -45,8 +44,19 @@ const dayWord = (ms, today) => {
 /** The two teams in the order people say them: home first in soccer ("Arsenal v Everton"), away first elsewhere ("Knicks at 76ers"). */
 const sides = (game) => (isSoccer(game) ? [...game.teams].reverse() : game.teams);
 
-const playChannel = (channel) => {
-    useVodStore.getState().setSection('live');
+/** "Knicks at 76ers", "Arsenal v Everton", or the event's name. */
+const gameTitle = (game) => {
+    if (game.teams.length !== 2) return game.name;
+    const [a, b] = sides(game);
+    return `${a.short} ${isSoccer(game) ? 'v' : 'at'} ${b.short}`;
+};
+
+/**
+ * Plays a channel showing the game in the video bar at the bottom, so Sports stays on screen.
+ * The player can then switch to the game's other channels.
+ */
+const playChannel = (channel, game, channels) => {
+    useSportsStore.getState().setWatching({ id: game.id, title: gameTitle(game), channels });
     useStore.getState().setSelectedChannel(channel);
 };
 
@@ -135,27 +145,36 @@ const ChannelLogo = ({ src }) => {
         : <Tv size={12} className="text-tv-subtle" aria-hidden="true" />;
 };
 
-/** A channel showing the game, with its logo: plays it. */
-const ChannelChip = ({ match }) => (
+/** A channel showing the game, with its logo: plays it. playing: it's the one in the video bar. */
+const ChannelChip = ({ match, onPlay, playing }) => (
     <button
-        onClick={() => playChannel(match.channel)}
-        title={channelHint(match)}
-        className="flex items-center gap-1.5 min-w-0 max-w-full pl-1 pr-2.5 py-1 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover hover:border-tv-accent/60 transition text-left"
+        onClick={() => { if (!playing) onPlay(match.channel); }}
+        title={playing ? `Playing ${match.channel.name}` : channelHint(match)}
+        aria-current={playing ? 'true' : undefined}
+        className={`flex items-center gap-1.5 min-w-0 max-w-full pl-1 pr-2.5 py-1 rounded-lg border transition text-left ${playing
+            ? 'bg-tv-accent/15 border-tv-accent/70 cursor-default'
+            : 'bg-tv-field border-tv-border hover:bg-tv-hover hover:border-tv-accent/60'}`}
     >
         <span className="w-6 h-6 rounded bg-tv-bg/60 flex items-center justify-center flex-shrink-0 overflow-hidden">
             <ChannelLogo src={match.channel.logo} />
         </span>
         <span className="truncate text-xs font-medium text-tv-text">{match.channel.name}</span>
+        {playing && <span className="w-1.5 h-1.5 rounded-full bg-tv-live animate-pulse flex-shrink-0" aria-hidden="true" />}
     </button>
 );
+
+const sameChannel = (a, b) => !!a && !!b && (a === b || (a.url ? a.url === b.url : a.name === b.name));
 
 /**
  * The channels showing a game, best first, as small chips with their logos. When the guide or an event
  * channel names the game, only those: a broadcaster has many channels that aren't showing it.
  * matches is null while they're being looked for.
  */
-const Watch = ({ matches, shownCount = 2 }) => {
+const Watch = ({ game, matches, shownCount = 2 }) => {
     const [expanded, setExpanded] = useState(false);
+    // The channel playing in the video bar, when it was started from this game
+    const playing = useStore((s) => s.selectedChannel);
+    const watchingThis = useSportsStore((s) => s.watching?.id === game.id);
     if (!matches) {
         return (
             <p className="flex items-center gap-1.5 text-xs text-tv-subtle">
@@ -167,18 +186,21 @@ const Watch = ({ matches, shownCount = 2 }) => {
     const list = confirmed.length ? confirmed : matches;
     if (!list.length) return <p className="text-xs text-tv-subtle">Not found on your channels</p>;
 
-    const shown = expanded ? list : list.slice(0, shownCount);
+    const isPlaying = (m) => watchingThis && sameChannel(m.channel, playing);
+    // Keep the playing channel in view even when it's past the first few
+    const shown = expanded ? list : list.filter((m, i) => i < shownCount || isPlaying(m));
+    const play = (channel) => playChannel(channel, game, list.map((m) => m.channel));
     return (
         <div className="flex flex-wrap gap-1.5">
-            {shown.map((m) => <ChannelChip key={m.channel.url || m.channel.name} match={m} />)}
-            {list.length > shownCount && (
+            {shown.map((m) => <ChannelChip key={m.channel.url || m.channel.name} match={m} onPlay={play} playing={isPlaying(m)} />)}
+            {list.length > shown.length || expanded ? (
                 <button
                     onClick={() => setExpanded((v) => !v)}
                     className="px-2.5 py-1 rounded-lg text-xs font-medium text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
                 >
-                    {expanded ? 'Show less' : `+${list.length - shownCount} more`}
+                    {expanded ? 'Show less' : `+${list.length - shown.length} more`}
                 </button>
-            )}
+            ) : null}
         </div>
     );
 };
@@ -230,7 +252,7 @@ const LiveCard = ({ game, matches, followedKeys }) => {
                     <div className="h-full bg-tv-live" style={{ width: `${progress * 100}%` }} />
                 </div>
             )}
-            <div className="mt-auto"><Watch matches={matches} shownCount={3} /></div>
+            <div className="mt-auto"><Watch game={game} matches={matches} shownCount={3} /></div>
         </article>
     );
 };
@@ -267,7 +289,7 @@ const GameTile = ({ game, matches, now, followedKeys }) => {
             ) : (
                 <p className="text-[0.8125rem] font-semibold text-tv-text leading-snug">{game.name}</p>
             )}
-            {!final && <div className="mt-auto pt-0.5"><Watch matches={matches} /></div>}
+            {!final && <div className="mt-auto pt-0.5"><Watch game={game} matches={matches} /></div>}
         </article>
     );
 };
@@ -291,7 +313,7 @@ const TeamCard = ({ team, game, matches, today, editing, onUnfollow }) => {
             <div className="flex-1 min-w-0 flex flex-col gap-1">
                 <span className="font-semibold text-tv-text truncate">{team.name}</span>
                 <span className={`text-xs truncate ${tone}`}>{line}</span>
-                {game && game.state !== 'post' && <div className="pt-1"><Watch matches={matches} /></div>}
+                {game && game.state !== 'post' && <div className="pt-1"><Watch game={game} matches={matches} /></div>}
             </div>
             {editing && (
                 <button

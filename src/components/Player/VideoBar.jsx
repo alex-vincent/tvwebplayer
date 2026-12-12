@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
 import { usePlayback } from '../../store/usePlaybackStore';
+import { useGameStreams } from '../../store/useSportsStore';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
 import { formatClock } from '../../utils/xtreamVod';
 import Player from './Player';
 import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
-import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw } from 'lucide-react';
+import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward } from 'lucide-react';
 
 /**
  * Renders the playing video (Live TV channel, or movie/episode) once, for the whole app, into
@@ -66,6 +67,8 @@ const VideoBar = ({ kind }) => {
     const status = usePlayback((s) => s.status);
     const controls = usePlayback((s) => s.controls);
     const live = useLiveText(kind === 'live' ? channel : null);
+    // Played from Sports: the game, and the other channels showing it
+    const streams = useGameStreams(kind === 'live' ? channel : null);
     const shown = kind === 'live' ? !!channel : !!vodItem;
 
     // Scroll over the volume control to turn it up or down, in ten steps, like the radio bar
@@ -77,7 +80,10 @@ const VideoBar = ({ kind }) => {
 
     if (!shown) return null;
 
-    const text = kind === 'live' ? live : {
+    const text = kind === 'live' ? (streams ? {
+        title: channel.name,
+        subtitle: streams.channels.length > 1 ? `${streams.title} · ${streams.index + 1} of ${streams.channels.length}` : streams.title,
+    } : live) : {
         title: vodItem.series ? vodItem.series.name : vodItem.title,
         subtitle: vodItem.series ? `${vodItem.subtitle} · ${vodItem.title}` : vodItem.subtitle,
     };
@@ -100,6 +106,7 @@ const VideoBar = ({ kind }) => {
     const current = status?.current || 0;
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const label = kind === 'live' ? 'Live TV' : vodItem.type === 'movie' ? 'Movies' : 'Series';
+    const nextStream = () => useStore.getState().setSelectedChannel(streams.next);
 
     return (
         <div
@@ -174,6 +181,16 @@ const VideoBar = ({ kind }) => {
                 )}
 
                 <div className="flex items-center justify-end gap-1 min-w-0">
+                    {streams?.next && (
+                        <button
+                            onClick={nextStream}
+                            aria-label={`Next stream: ${streams.next.name}`}
+                            title={`Next stream: ${streams.next.name}`}
+                            className={iconBtn}
+                        >
+                            <SkipForward size={17} />
+                        </button>
+                    )}
                     {pipSupported && (
                         <button onClick={() => controls?.togglePip()} aria-label="Picture in picture" title="Picture in picture" className={`${iconBtn} hidden sm:flex`}>
                             <PictureInPicture size={17} />

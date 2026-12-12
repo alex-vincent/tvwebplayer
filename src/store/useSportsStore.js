@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { idbPersistStorage } from '../utils/idbStorage';
+import { useStore } from './useStore';
 
 const MAX_HIDDEN_GAMES = 300;
 
@@ -11,6 +12,9 @@ export const useSportsStore = create(
             followed: [], // [{ key: 'epl:359', league: 'epl', id, name, short, abbr, logo }]
             hiddenLeagues: [], // league ids, as in LEAGUES
             hiddenGames: [], // game ids ('epl:740123'), newest last
+            // The game last played from Sports and the channels showing it, so the player can switch
+            // between them: { id, title, channels: [channel] } or null. Not saved.
+            watching: null,
 
             toggleFollow: (team) => set((s) => ({
                 followed: s.followed.some((f) => f.key === team.key)
@@ -24,6 +28,7 @@ export const useSportsStore = create(
             showLeague: (id) => set((s) => ({ hiddenLeagues: s.hiddenLeagues.filter((x) => x !== id) })),
             hideGame: (id) => set((s) => ({ hiddenGames: [...s.hiddenGames.filter((x) => x !== id), id].slice(-MAX_HIDDEN_GAMES) })),
             showGames: (ids) => set((s) => ({ hiddenGames: s.hiddenGames.filter((x) => !ids.includes(x)) })),
+            setWatching: (watching) => set({ watching }),
         }),
         {
             name: 'iptv-sports',
@@ -33,3 +38,25 @@ export const useSportsStore = create(
         }
     )
 );
+
+const sameChannel = (a, b) => a === b || (a.url ? a.url === b.url : a.name === b.name);
+
+// Playing a channel that isn't showing the game (picked from the guide, say) ends it
+useStore.subscribe((s, prev) => {
+    const { watching, setWatching } = useSportsStore.getState();
+    if (!watching || s.selectedChannel === prev.selectedChannel) return;
+    if (!s.selectedChannel || !watching.channels.some((c) => sameChannel(c, s.selectedChannel))) setWatching(null);
+});
+
+/**
+ * The game played from Sports while `channel` is one of the channels showing it:
+ * { id, title, channels, index (of `channel`), next (the channel after it) }. Otherwise null.
+ */
+export const useGameStreams = (channel) => {
+    const watching = useSportsStore((s) => s.watching);
+    if (!watching || !channel) return null;
+    const index = watching.channels.findIndex((c) => sameChannel(c, channel));
+    if (index < 0) return null;
+    const { channels } = watching;
+    return { ...watching, index, next: channels.length > 1 ? channels[(index + 1) % channels.length] : null };
+};
