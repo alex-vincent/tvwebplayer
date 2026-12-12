@@ -5,6 +5,7 @@ import { useSportsStore } from '../../store/useSportsStore';
 import { fetchDay, fetchAhead, matchChannelsAsync, progressOf, isSoccer, LEAGUES, DAY } from '../../utils/sports';
 import { loadEPG } from '../../utils/xmltvParser';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
+import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
 import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X } from 'lucide-react';
 
 const MINUTE = 60 * 1000;
@@ -17,6 +18,7 @@ const STATUSES = [
     { id: 'upcoming', label: 'Upcoming' },
     { id: 'results', label: 'Results' },
 ];
+const STATUS_IDS = STATUSES.map((s) => s.id).join();
 
 // Upcoming games are grouped by when they start
 const BANDS = [
@@ -469,6 +471,7 @@ const SportsView = () => {
     const dayStart = dayAt(today, offset);
     const isToday = offset === 0;
     const [status, setStatus] = useState('all');
+    const statusPill = useSlidingIndicator(status, STATUS_IDS);
     const [picked, setPicked] = useState([]); // league ids, and 'following'
     const [showAll, setShowAll] = useState(false); // games that aren't on your channels too
     const [editingTeams, setEditingTeams] = useState(false);
@@ -590,18 +593,24 @@ const SportsView = () => {
                     </nav>
 
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
-                        <div role="group" aria-label="Show" className="flex flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border">
+                        <div ref={statusPill.navRef} role="group" aria-label="Show" className="relative flex gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border">
+                            <span
+                                ref={statusPill.pillRef}
+                                aria-hidden="true"
+                                className={`${SLIDING_PILL_CLASS} rounded-[0.4375rem] ${status === 'live' ? 'bg-tv-live/15' : 'bg-tv-hover'}`}
+                            />
                             {STATUSES.map((s) => {
                                 const on = status === s.id;
                                 const isLive = s.id === 'live';
                                 return (
                                     <button
                                         key={s.id}
+                                        ref={statusPill.tabRef(s.id)}
                                         onClick={() => setStatus(s.id)}
                                         aria-pressed={on}
-                                        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-[0.4375rem] text-xs font-semibold whitespace-nowrap transition ${on
-                                            ? (isLive ? 'bg-tv-live/15 text-tv-live' : 'bg-tv-hover text-tv-text')
-                                            : 'text-tv-muted hover:text-tv-text'}`}
+                                        className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-[0.4375rem] text-xs font-semibold whitespace-nowrap transition-colors duration-300 ${on
+                                            ? (isLive ? 'text-tv-live' : 'text-tv-text')
+                                            : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
                                     >
                                         {isLive && <span className="w-[7px] h-[7px] rounded-full bg-tv-live" aria-hidden="true" />}
                                         {s.label}{isLive && ` ${liveCount}`}
