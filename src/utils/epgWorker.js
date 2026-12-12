@@ -1,12 +1,13 @@
 /**
  * EPG worker: downloads and parses an XMLTV file off the main thread.
  *
- * Input:  { url, keys: string[], from: ms, to: ms }
+ * Input:  { url, keys: string[], from: ms, to: ms, pastKeys?: string[], pastFrom?: ms }
  * Output: { ok: true, data: { channelKey: [{ title, description, startMs, endMs }] }, programmes }
  *      or { ok: false, error }
  *
  * Only channels whose id is in `keys` (when given) and programmes overlapping
- * [from, to] are kept, which keeps memory and storage small.
+ * [from, to] are kept, which keeps memory and storage small. Channels in `pastKeys` (those with
+ * catch-up) keep programmes from pastFrom instead.
  */
 
 const PROGRAMME_RE = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/g;
@@ -58,8 +59,9 @@ const readText = async (response) => {
     return new TextDecoder().decode(buffer);
 };
 
-const parse = (xml, keys, from, to) => {
+const parse = (xml, keys, from, to, pastKeys, pastFrom) => {
     const wanted = keys && keys.length ? new Set(keys) : null;
+    const past = pastKeys && pastKeys.length && pastFrom < from ? new Set(pastKeys) : null;
     const data = {};
     let programmes = 0;
 
@@ -74,7 +76,7 @@ const parse = (xml, keys, from, to) => {
         const endMs = parseTime(attr(attrs, 'stop'));
         if (!Number.isFinite(startMs)) continue;
         const end = Number.isFinite(endMs) ? endMs : startMs;
-        if (end < from || startMs > to) continue;
+        if (end < (past?.has(channel) ? pastFrom : from) || startMs > to) continue;
 
         const body = match[2];
         const title = decode(body.match(TITLE_RE)?.[1]);
@@ -96,7 +98,7 @@ const parse = (xml, keys, from, to) => {
 };
 
 self.onmessage = async (event) => {
-    const { url, keys, from, to } = event.data;
+    const { url, keys, from, to, pastKeys, pastFrom } = event.data;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 120000);
 
@@ -121,7 +123,7 @@ self.onmessage = async (event) => {
             throw new Error(`Response does not appear to be XMLTV: ${xml.slice(0, 120)}`);
         }
 
-        const { data, programmes } = parse(xml, keys, from, to);
+        const { data, programmes } = parse(xml, keys, from, to, pastKeys, pastFrom);
         self.postMessage({ ok: true, data, programmes });
     } catch (err) {
         self.postMessage({ ok: false, error: err.message || String(err) });
