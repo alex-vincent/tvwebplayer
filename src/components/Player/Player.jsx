@@ -483,7 +483,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
-    // Also when docked: the channel info beside the video (with its own switcher) hides when it's narrow
+    // Docked too: this is the only place to switch between a game's channels
     const showStreams = !!streams && streams.channels.length > 1;
     const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
 
