@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import Player from '../Player/Player';
+import { VideoSlot } from '../Player/videoHost';
+import { usePlayback } from '../../store/usePlaybackStore';
 import EPGGrid from '../Dashboard/EPGGrid';
 import ChannelInfo from './ChannelInfo';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
@@ -29,7 +30,9 @@ const readDockShare = () => {
 /**
  * YouTube-style watch page. The video fills the screen; scrolling down (or pressing G)
  * shrinks it into a panel at the top left, with channel info beside it and the TV guide below.
- * The video element is never remounted, so playback carries on while it moves.
+ * The video element is never remounted, so playback carries on while it moves. The player itself
+ * is rendered once for the whole app (PlaybackHost) and shown here in a VideoSlot, so it also
+ * carries on, in the bar at the bottom, while you browse other tabs.
  * Fullscreen applies to this whole page, so the guide stays reachable in fullscreen too.
  * With no channel picked yet, the dock shows an empty video panel above the guide, with the
  * guide's first channel (and what's on it now) beside it; the first channel picked plays there,
@@ -272,6 +275,32 @@ const WatchPage = ({ channel }) => {
         }
     };
 
+    // Native listeners: the player is rendered elsewhere in the React tree (and only shown here),
+    // so React's touch events from it never reach this box
+    const touch = useRef({});
+    touch.current = { onTouchStart, onTouchMove, onTouchEnd };
+    useEffect(() => {
+        const box = videoBoxRef.current;
+        const on = (name) => (e) => touch.current[name](e);
+        const handlers = { touchstart: on('onTouchStart'), touchmove: on('onTouchMove'), touchend: on('onTouchEnd'), touchcancel: on('onTouchEnd') };
+        Object.entries(handlers).forEach(([type, fn]) => box.addEventListener(type, fn, { passive: true }));
+        return () => Object.entries(handlers).forEach(([type, fn]) => box.removeEventListener(type, fn));
+    }, []);
+
+    // The shared player takes its settings from this page while it's here
+    useLayoutEffect(() => {
+        usePlayback.setState({
+            liveSlot: {
+                fullscreenTargetRef: portrait ? undefined : pageRef,
+                docked,
+                bare: miniMode,
+                onShowGuide: portrait ? undefined : scrollToGuide,
+                onExpand: portrait ? undefined : scrollToVideo,
+            },
+        });
+    }, [portrait, docked, miniMode, scrollToGuide, scrollToVideo]);
+    useLayoutEffect(() => () => usePlayback.setState({ liveSlot: null }), []);
+
     // G toggles between the full video and the guide
     useEffect(() => {
         const onKey = (e) => {
@@ -298,23 +327,12 @@ const WatchPage = ({ channel }) => {
                 <div ref={dockRef} className={`relative flex bg-tv-bg border-b border-tv-border ${portrait ? 'flex-col' : ''}`}>
                     <div
                         ref={videoBoxRef}
-                        onTouchStart={onTouchStart}
-                        onTouchMove={onTouchMove}
-                        onTouchEnd={onTouchEnd}
-                        onTouchCancel={onTouchEnd}
                         className={`h-full flex-shrink-0 bg-black ${portrait ? 'touch-none' : ''} ${miniMode
                             ? 'fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
                             : 'relative'}`}
                     >
                         {hasVideo ? (
-                            <Player
-                                channel={channel}
-                                fullscreenTargetRef={portrait ? undefined : pageRef}
-                                docked={docked}
-                                bare={miniMode}
-                                onShowGuide={portrait ? undefined : scrollToGuide}
-                                onExpand={portrait ? undefined : scrollToVideo}
-                            />
+                            <VideoSlot />
                         ) : (
                             <div className="h-full w-full flex flex-col items-center justify-center gap-2 px-4 text-center text-white/60 text-sm">
                                 <Tv size={28} aria-hidden="true" />

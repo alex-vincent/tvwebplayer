@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
+import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer, relabelAacMain } from '../../utils/dolbyTranscoder';
@@ -78,8 +79,10 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
 /**
  * docked: the video is the small panel above the guide; hides the title bar and programme details.
  * onShowGuide / onExpand: scroll to the guide / back to the full video (watch page only).
+ * mini: playing in the bar at the bottom while another tab is open: just the picture (the bar
+ * has the controls), and no keyboard shortcuts.
  */
-const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, onShowGuide, onExpand }) => {
+const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mini = false, onShowGuide, onExpand }) => {
     const { url: streamUrl, name: title, group, logo } = channel;
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -433,6 +436,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
 
     // Keyboard shortcuts
     useEffect(() => {
+        if (mini) return undefined;
         const onKey = (e) => {
             if (e.target.closest?.('input, textarea')) return;
             const actions = {
@@ -452,7 +456,20 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls]);
+    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini]);
+
+    const setVolumeTo = useCallback((v) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = v;
+        video.muted = v === 0;
+    }, []);
+
+    // For the bar at the bottom
+    usePublishPlayback(
+        { playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume },
+        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip },
+    );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen;
@@ -476,8 +493,15 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
                 <canvas ref={frameRef} className="w-full h-full object-contain" />
             </div>
 
+            {/* In the bar: just a small spinner (the bar says what's wrong) */}
+            {mini && isBuffering && !error && !blocked && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <Loader2 className="animate-spin text-white/80" size={20} aria-hidden="true" />
+                </div>
+            )}
+
             {/* Center status: buffering, blocked or error */}
-            {(blocked || error || (isBuffering && !error)) && (
+            {!mini && (blocked || error || (isBuffering && !error)) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
                     {blocked || error ? (
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/70 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
@@ -503,7 +527,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
             )}
 
             {/* First-time Dolby decoder download */}
-            {dolbyStatus === 'loading' && !error && (
+            {dolbyStatus === 'loading' && !error && !mini && (
                 <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading Dolby audio decoder (first time only)…
@@ -511,7 +535,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
             )}
 
             {/* Unplayable audio notice (doesn't block the picture) */}
-            {audioIssue && !error && (
+            {audioIssue && !error && !mini && (
                 <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="flex-1 space-y-2">
@@ -534,7 +558,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, on
 
             {/* Controls overlay (hidden in the mini player, which has its own) */}
             <div
-                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare ? 'hidden' : ''}`}
+                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare || mini ? 'hidden' : ''}`}
             >
                 {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
                 {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>

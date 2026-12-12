@@ -13,8 +13,8 @@ const vodTitle = (item) => (item.series
  * Names what's playing in the browser tab (and the desktop app's window), the way YouTube shows
  * the video's title: "What's on · Channel - Plexify". Just "Plexify" with nothing playing.
  *
- * liveChannel: the Live TV channel on screen, if any. vodItem: the movie or episode on screen.
- * The video on screen wins; otherwise the radio, which keeps playing on every tab.
+ * liveChannel: the Live TV channel playing, if any. vodItem: the movie or episode playing.
+ * Both keep playing on every tab (in the bar at the bottom), as does the radio.
  */
 export const usePageTitle = ({ liveChannel, vodItem }) => {
     const xmltvData = useStore((s) => s.xmltvData);

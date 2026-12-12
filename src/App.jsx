@@ -8,6 +8,7 @@ import VodView from './components/Vod/VodView'
 import SportsView from './components/Sports/SportsView'
 import RadioView from './components/Radio/RadioView'
 import RadioBar from './components/Radio/RadioBar'
+import VideoBar, { PlaybackHost } from './components/Player/VideoBar'
 import { usePageTitle } from './components/Layout/usePageTitle'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
@@ -48,11 +49,17 @@ function App() {
     const showPlaylistManager = forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable));
     const showLive = !showPlaylistManager && !showVod && !showSports && !showRadio;
 
-    // Name what's playing in the browser tab, like YouTube does
+    // A video keeps playing while you browse the other tabs, in the bar at the bottom
     const vodPlaying = useVodStore((s) => s.playing);
+    const vodMinimized = useVodStore((s) => s.vodMinimized);
+    const vodOnScreen = !showPlaylistManager && showVod && !!vodPlaying && !vodMinimized;
+    const liveOnScreen = showLive && !!selectedChannel;
+    const videoBar = vodPlaying ? (vodOnScreen ? null : 'vod') : selectedChannel && !liveOnScreen ? 'live' : null;
+
+    // Name what's playing in the browser tab, like YouTube does
     usePageTitle({
-        liveChannel: ready && showLive ? selectedChannel : null,
-        vodItem: ready && !showPlaylistManager && showVod ? vodPlaying : null,
+        liveChannel: ready ? selectedChannel : null,
+        vodItem: ready ? vodPlaying : null,
     });
 
     // Apply theme/accent/size once saved settings have loaded
@@ -149,8 +156,10 @@ function App() {
                 )}
             </main>
             </div>
-            {/* Keeps playing while you browse the other tabs */}
+            {/* Keep playing while you browse the other tabs */}
             <RadioBar />
+            {videoBar && <VideoBar kind={videoBar} />}
+            <PlaybackHost mini={!!videoBar} />
         </div>
     );
 }

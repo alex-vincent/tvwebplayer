@@ -24,6 +24,7 @@ export const useVodStore = create(
             sort: 'default',
             detail: null, // { type, id, name, poster } of the open movie/series page
             playing: null, // what the VOD player is playing, see playVod
+            vodMinimized: false, // playing in the bar at the bottom while you browse
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
             myList: [], // [{ type, id, source, name, poster, year, rating }]
             mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
@@ -53,15 +54,15 @@ export const useVodStore = create(
                     : { radioEnabled, section: 'live' }));
             },
 
+            // Whatever's playing keeps playing, in the bar at the bottom
             setSection: (section) => {
-                if (section !== 'live') useStore.getState().setSelectedChannel(null);
                 useStore.getState().setForceShowPlaylistManager(false);
-                set({ section, detail: null, playing: null, search: '' });
+                set({ section, detail: null, search: '', vodMinimized: true });
             },
 
             setCategory: (type, id) => {
                 useStore.getState().setForceShowPlaylistManager(false);
-                set((s) => ({ category: { ...s.category, [type]: id }, detail: null, playing: null, search: '' }));
+                set((s) => ({ category: { ...s.category, [type]: id }, detail: null, vodMinimized: true, search: '' }));
             },
             setSearch: (search) => set({ search, detail: null }),
             setSort: (sort) => set({ sort }),
@@ -73,8 +74,16 @@ export const useVodStore = create(
              * item: { key, type: 'movie'|'episode', id, url, title, subtitle?, poster?, backdrop?,
              *         series?: { id, name, poster }, season?, episode?, next? (another item) }
              */
-            playVod: (item) => set({ playing: item }),
-            stopVod: () => set({ playing: null }),
+            // minimized: keep it in the bar (the next episode starting while you browse)
+            playVod: (item, minimized = false) => set({ playing: item, vodMinimized: minimized }),
+            stopVod: () => set({ playing: null, vodMinimized: false }),
+            // Back from the bar to the full player, on the Movies or Series tab
+            expandVod: () => {
+                const { playing } = get();
+                if (!playing) return;
+                useStore.getState().setForceShowPlaylistManager(false);
+                set({ section: playing.type === 'movie' ? 'movie' : 'series', vodMinimized: false, search: '' });
+            },
 
             saveProgress: (key, entry) => set((s) => {
                 const progress = { ...s.progress, [key]: { ...s.progress[key], ...entry, updated: Date.now() } };

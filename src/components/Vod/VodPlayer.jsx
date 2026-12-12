@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
+import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource } from '../../utils/vodSources';
 import { episodeItem } from './VodDetail';
@@ -49,8 +50,12 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
     </button>
 );
 
-/** Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support. */
-const VodPlayer = ({ item }) => {
+/**
+ * Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support.
+ * mini: playing in the bar at the bottom while another tab is open: just the picture (the bar
+ * has the controls), and no keyboard shortcuts.
+ */
+const VodPlayer = ({ item, mini = false }) => {
     const { stopVod, playVod, saveProgress } = useVodStore.getState();
     const sourceId = item.source || item.series?.source;
     const source = useMemo(() => getSource(sourceId), [sourceId]);
@@ -134,7 +139,8 @@ const VodPlayer = ({ item }) => {
         setCountdown(null);
         // Keep the subtitles you're watching with for the next episode
         const track = subTracks.find((t) => t.number === subtitle);
-        playVod({ ...next, subtitleChoice: track ? { language: track.language, label: track.label, forced: track.forced, hearingImpaired: /sdh/i.test(track.label) } : null });
+        // Started from the bar, it stays in the bar
+        playVod({ ...next, subtitleChoice: track ? { language: track.language, label: track.label, forced: track.forced, hearingImpaired: /sdh/i.test(track.label) } : null }, useVodStore.getState().vodMinimized);
     }, [next, playVod, save, subTracks, subtitle]);
 
     // Count down to the next episode once this one ends
@@ -374,6 +380,7 @@ const VodPlayer = ({ item }) => {
     }, [save, stopVod]);
 
     useEffect(() => {
+        if (mini) return undefined;
         const onKey = (e) => {
             if (e.target.closest?.('input:not([type="range"]), textarea, select')) return;
             if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -396,7 +403,20 @@ const VodPlayer = ({ item }) => {
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [togglePlay, seekBy, changeVolume, toggleMute, toggleFullscreen, playNext, toggleSubtitles, leave, revealControls]);
+    }, [togglePlay, seekBy, changeVolume, toggleMute, toggleFullscreen, playNext, toggleSubtitles, leave, revealControls, mini]);
+
+    const setVolumeTo = useCallback((v) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = v;
+        video.muted = v === 0;
+    }, []);
+
+    // For the bar at the bottom
+    usePublishPlayback(
+        { playing: isPlaying, buffering: isBuffering && !error, error, muted: isMuted, volume, current: Math.floor(time.current), duration: Math.floor(time.duration || 0) },
+        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip },
+    );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const controlsVisible = showControls || !isPlaying || !!error || countdown != null || subMenuOpen;
@@ -421,10 +441,17 @@ const VodPlayer = ({ item }) => {
                 onClick={togglePlay}
             />
 
-            <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />
+            {!mini && <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
+
+            {/* In the bar: just a small spinner (the bar says what's wrong) */}
+            {mini && isBuffering && !error && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <Loader2 className="animate-spin text-white/80" size={20} aria-hidden="true" />
+                </div>
+            )}
 
             {/* Buffering / error */}
-            {(error || isBuffering) && (
+            {!mini && (error || isBuffering) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
                     {error ? (
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/75 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
@@ -446,7 +473,7 @@ const VodPlayer = ({ item }) => {
             )}
 
             {/* First-time audio converter download */}
-            {converter?.state === 'loading' && !error && (
+            {converter?.state === 'loading' && !error && !mini && (
                 <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading the {converter.name} audio converter (first time only)…
@@ -454,7 +481,7 @@ const VodPlayer = ({ item }) => {
             )}
 
             {/* No sound / no picture */}
-            {notice && !error && (
+            {notice && !error && !mini && (
                 <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/80 border border-white/15 text-white text-sm backdrop-blur">
                     {notice === 'audio'
                         ? <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
@@ -476,7 +503,7 @@ const VodPlayer = ({ item }) => {
             )}
 
             {/* Up next */}
-            {countdown != null && next && (
+            {countdown != null && next && !mini && (
                 <div className="absolute right-4 sm:right-8 bottom-28 sm:bottom-32 z-30 w-[min(22rem,calc(100%-2rem))] p-4 rounded-xl bg-black/85 border border-white/15 text-white backdrop-blur shadow-2xl" onClick={(e) => e.stopPropagation()}>
                     <p className="text-xs font-medium text-white/70">Up next in {countdown}s</p>
                     <p className="mt-1 font-semibold truncate">{next.subtitle} · {next.title}</p>
@@ -490,7 +517,7 @@ const VodPlayer = ({ item }) => {
             )}
 
             {/* Controls */}
-            <div className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'}`}>
+            <div className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${mini ? 'hidden' : ''}`}>
                 <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 flex items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <button
                         onClick={(e) => { e.stopPropagation(); leave(); }}
