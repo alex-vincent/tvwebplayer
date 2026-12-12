@@ -222,13 +222,16 @@ const RadioBar = () => {
                 onWaiting={() => setStatus((s) => (s === 'error' ? s : 'loading'))}
                 onPause={() => setStatus((s) => (s === 'error' || s === 'loading' ? s : 'paused'))}
             />
-            <div className="max-w-[1600px] mx-auto h-16 px-2 sm:px-4 flex items-center gap-2 sm:gap-3">
+            {/* Phones: one row, controls on the right. Wider screens: song on the left, play
+                controls in the middle, volume and extras on the right. The `order` classes keep
+                the phone order (song, lyrics, favorite, play controls, close) from one markup. */}
+            <div className="max-w-[1600px] mx-auto h-16 px-2 sm:px-4 flex items-center gap-2 sm:gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-6">
                 {/* Station and song: opens the song and lyrics panel */}
                 <button
                     onClick={() => setLyricsOpen(!lyricsOpen)}
                     aria-expanded={lyricsOpen}
                     title={track ? `${track.title} by ${track.artist}. Show lyrics` : 'Song and lyrics'}
-                    className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
+                    className="order-1 flex-1 min-w-0 md:justify-self-start md:max-w-full flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
                 >
                     <TrackArt track={track} station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
                     <span className="flex-1 min-w-0">
@@ -248,45 +251,52 @@ const RadioBar = () => {
                     </span>
                 </button>
 
-                <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
-                    className={`${iconBtn} ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
-                    <Mic2 size={17} />
-                </button>
-                <button onClick={() => toggleFavorite(station.url)} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-                    className={`${iconBtn} hidden sm:flex ${favorite ? '!text-yellow-400' : ''}`}>
-                    <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
-                </button>
-                <button onClick={() => step(-1)} disabled={queue.length < 2} aria-label="Previous station" title="Previous station" className={`${iconBtn} hidden sm:flex`}>
-                    <SkipBack size={18} fill="currentColor" />
-                </button>
-                <button
-                    onClick={() => setPaused(!isPaused)}
-                    aria-label={isPaused ? 'Play' : 'Pause'}
-                    title={isPaused ? 'Play' : 'Pause'}
-                    className="w-10 h-10 flex items-center justify-center rounded-full bg-tv-text text-tv-bg hover:opacity-90 transition flex-shrink-0"
-                >
-                    {isPaused || status === 'error' ? <Play size={18} fill="currentColor" className="translate-x-px" /> : <Pause size={18} fill="currentColor" />}
-                </button>
-                <button onClick={() => step(1)} disabled={queue.length < 2} aria-label="Next station" title="Next station" className={iconBtn}>
-                    <SkipForward size={18} fill="currentColor" />
-                </button>
-
-                <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
-                    <button onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
-                        {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                {/* Play controls: centered on wider screens */}
+                <div className="order-3 flex items-center gap-2 sm:gap-3 flex-shrink-0">
+                    <button onClick={() => step(-1)} disabled={queue.length < 2} aria-label="Previous station" title="Previous station" className={`${iconBtn} hidden sm:flex`}>
+                        <SkipBack size={18} fill="currentColor" />
                     </button>
-                    <input
-                        type="range" min="0" max="1" step="0.02"
-                        value={muted ? 0 : volume}
-                        onChange={(e) => { setVolume(Number(e.target.value)); setMuted(false); }}
-                        aria-label="Volume"
-                        className="flex-1 min-w-0 accent-[rgb(var(--c-accent))] cursor-pointer"
-                    />
+                    <button
+                        onClick={() => setPaused(!isPaused)}
+                        aria-label={isPaused ? 'Play' : 'Pause'}
+                        title={isPaused ? 'Play' : 'Pause'}
+                        className="w-10 h-10 flex items-center justify-center rounded-full bg-tv-text text-tv-bg hover:opacity-90 transition flex-shrink-0"
+                    >
+                        {isPaused || status === 'error' ? <Play size={18} fill="currentColor" className="translate-x-px" /> : <Pause size={18} fill="currentColor" />}
+                    </button>
+                    <button onClick={() => step(1)} disabled={queue.length < 2} aria-label="Next station" title="Next station" className={iconBtn}>
+                        <SkipForward size={18} fill="currentColor" />
+                    </button>
                 </div>
 
-                <button onClick={stopRadio} aria-label="Stop radio" title="Stop radio" className={iconBtn}>
-                    <X size={18} />
-                </button>
+                {/* Extras: part of the main row on phones, their own right-hand group on wider screens */}
+                <div className="contents md:order-4 md:flex md:items-center md:justify-end md:gap-1 md:min-w-0">
+                    <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
+                        className={`${iconBtn} order-2 md:order-none ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
+                        <Mic2 size={17} />
+                    </button>
+                    <button onClick={() => toggleFavorite(station.url)} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                        className={`${iconBtn} order-2 md:order-none hidden sm:flex ${favorite ? '!text-yellow-400' : ''}`}>
+                        <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
+                    </button>
+
+                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
+                        <button onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
+                            {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                        </button>
+                        <input
+                            type="range" min="0" max="1" step="0.02"
+                            value={muted ? 0 : volume}
+                            onChange={(e) => { setVolume(Number(e.target.value)); setMuted(false); }}
+                            aria-label="Volume"
+                            className="flex-1 min-w-0 accent-[rgb(var(--c-accent))] cursor-pointer"
+                        />
+                    </div>
+
+                    <button onClick={stopRadio} aria-label="Stop radio" title="Stop radio" className={`${iconBtn} order-4 md:order-none`}>
+                        <X size={18} />
+                    </button>
+                </div>
             </div>
         </div>
     );
