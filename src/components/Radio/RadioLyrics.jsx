@@ -242,10 +242,6 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
             </header>
 
             <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain thin-scrollbar px-5">{body}</div>
-
-            <footer className="px-3.5 py-2.5 border-t border-tv-border text-[0.6875rem] text-tv-subtle truncate">
-                {track?.source === 'identify' ? 'Found by Shazam · lyrics from LRCLIB' : 'Lyrics from LRCLIB'}
-            </footer>
         </section>
     );
 };
