@@ -36,7 +36,8 @@ function App() {
     const hasServers = useVodStore((s) => s.mediaServers.length > 0);
     const sportsEnabled = useVodStore((s) => s.sportsEnabled);
     const vodAvailable = useVodAvailable();
-    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
+    const radioEnabled = useVodStore((s) => s.radioEnabled);
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0) && radioEnabled;
     // With only a media server (no TV playlist) there's no Live TV or Sports to show: open Movies instead
     const isVodSection = (s) => s === 'movie' || s === 'series';
     const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
