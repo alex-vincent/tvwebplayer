@@ -3,5 +3,8 @@
   "framework": "vite",
   "installCommand": "ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": {
+    "api/playlist.js": { "maxDuration": 30 }
+  }
 }

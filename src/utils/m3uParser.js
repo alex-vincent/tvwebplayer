@@ -1,4 +1,5 @@
-import { requireHttps } from './urlPolicy';
+import { requireHttps, isElectron } from './urlPolicy';
+import { parseCloudLink, dropboxDirectUrl, folderMessage } from './cloudPlaylist';
 
 /**
  * Simple yet robust M3U Parser
@@ -43,18 +44,79 @@ export const parseM3U = (m3uString) => {
     return channels;
 };
 
+const looksLikeWebPage = (text) => /^\s*<(!doctype|html|head|body)\b/i.test(text);
+
+// A response from a server that doesn't allow this site, can't be reached, or isn't a playlist
+const fetchText = async (url) => {
+    let response;
+    try {
+        response = await fetch(url);
+    } catch {
+        throw new Error(isElectron
+            ? "The playlist server couldn't be reached. Check the URL and your internet connection."
+            : "The playlist server couldn't be reached, or it doesn't allow other sites to load its files (CORS). Check the URL, or use the desktop app, which doesn't have this limit.");
+    }
+    if (!response.ok) throw new Error(`The playlist server answered with an error (${response.status}). Check the URL.`);
+    return response.text();
+};
+
+// Dropbox's direct download host allows web pages; null when it refuses this file
+const fetchDropboxDirect = async (link) => {
+    try {
+        const response = await fetch(dropboxDirectUrl(link));
+        if (!response.ok || /text\/html/i.test(response.headers.get('content-type') || '')) return null;
+        return await response.text();
+    } catch {
+        return null;
+    }
+};
+
+// Google Drive and Dropbox files the page can't download itself go through the app's own server
+// (/api/playlist), or in the desktop app through its main process (electron/main.cjs)
+const fetchViaApp = async (url) => {
+    if (isElectron) {
+        const { ipcRenderer } = window.require('electron');
+        const result = await ipcRenderer.invoke('cloud-playlist:download', url);
+        if (result?.error) throw new Error(result.error);
+        return result.text;
+    }
+    let response;
+    try {
+        response = await fetch('/api/playlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url }),
+        });
+        if (response.ok) return await response.text();
+    } catch {
+        throw new Error('The download stopped partway. The playlist may be too large, or the connection dropped. Try again.');
+    }
+    const error = await response.json().then((b) => b?.error, () => null);
+    throw new Error(error || `The playlist couldn't be downloaded (${response.status}). Try again later.`);
+};
+
+const fetchPlaylistText = async (url) => {
+    const link = parseCloudLink(url);
+    if (!link) return fetchText(url);
+    if (link.folder) throw new Error(folderMessage(link));
+    if (link.host === 'dropbox') {
+        const text = await fetchDropboxDirect(link);
+        if (text != null) return text;
+    }
+    return fetchViaApp(url);
+};
+
 /**
- * Fetch and parse playlist from URL
- * Note: Fetched directly; the server must allow CORS requests from this site.
+ * Fetch and parse playlist from URL.
+ * Fetched directly, so the server must allow requests from this site (CORS), except Google Drive and
+ * Dropbox share links, which are handled in src/utils/cloudPlaylist.js. Errors are sentences for the user.
  */
 export const fetchPlaylist = async (url) => {
     requireHttps(url, 'The playlist URL');
-    try {
-        const response = await fetch(url);
-        const m3uData = await response.text();
-        return parseM3U(m3uData);
-    } catch (error) {
-        console.error("Error fetching playlist:", error);
-        throw error;
+    const text = await fetchPlaylistText(url);
+    const channels = parseM3U(text);
+    if (channels.length === 0 && looksLikeWebPage(text)) {
+        throw new Error('That link opens a web page, not an M3U playlist. Use the link to the playlist file itself.');
     }
+    return channels;
 };

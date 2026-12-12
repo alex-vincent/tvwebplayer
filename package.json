@@ -48,7 +48,8 @@
     },
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/**/*",
+      "src/utils/cloudPlaylist.js"
     ],
     "win": {
       "target": "nsis"

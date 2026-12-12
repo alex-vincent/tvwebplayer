@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, continueWatching, progressFraction } from '../../store/useVodStore';
 import { sortItems, SORTS, formatClock, vodKey } from '../../utils/xtreamVod';
@@ -41,6 +41,89 @@ const useCatalog = (sources, type, categoryId, query) => {
     }, [sources, type, what, query, categoryId, attempt]);
 
     return { ...state, retry: () => setAttempt((n) => n + 1) };
+};
+
+const PARALLEL_PAGES = 6;
+const NO_SOURCES = []; // stable, so useCatalog stays idle while a paged source is shown
+
+/**
+ * Loads a large category a page at a time, only where the grid is looking. For sources with
+ * `page()` (Silo): the first page gives the size, so the grid has its full height at once, and
+ * the pages around what's on screen (plus one ahead) load in parallel as you scroll. The source
+ * sorts, since the whole list is never here. `items` has `null` for titles not loaded yet.
+ */
+const usePagedCatalog = (source, type, categoryId, sort) => {
+    const sourceRef = useRef(source);
+    sourceRef.current = source;
+    const sourceId = source?.page ? source.id : null;
+    const [state, setState] = useState({ total: 0, pages: {}, loading: false, error: null });
+    const [attempt, setAttempt] = useState(0);
+    const run = useRef(null);
+
+    const pump = useCallback(() => {
+        const r = run.current;
+        const src = sourceRef.current;
+        if (!r || !src?.page || r.failed) return;
+        const size = src.pageSize;
+        const [from, to] = r.range;
+        for (let offset = Math.floor(from / size) * size; offset < to && r.inFlight.size < PARALLEL_PAGES; offset += size) {
+            if (offset >= r.total) break;
+            if (r.loaded.has(offset) || r.inFlight.has(offset)) continue;
+            r.inFlight.add(offset);
+            src.page(r.type, r.categoryId, r.sort, offset).then(
+                (page) => {
+                    if (run.current !== r) return;
+                    r.inFlight.delete(offset);
+                    r.loaded.add(offset);
+                    // The size comes from the first page; a short last page (or a server that
+                    // doesn't count) settles it
+                    if (page.total != null) r.total = page.total;
+                    if (!page.hasMore) r.total = offset + page.items.length;
+                    else if (page.total == null) r.total = Math.max(r.total, offset + page.items.length + size);
+                    setState((s) => ({ ...s, total: r.total, loading: false, pages: { ...s.pages, [offset]: page.items } }));
+                    pump();
+                },
+                (err) => {
+                    if (run.current !== r) return;
+                    r.inFlight.delete(offset);
+                    r.failed = true;
+                    setState((s) => ({ ...s, loading: false, error: err.message || 'Network error' }));
+                },
+            );
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!sourceId) {
+            run.current = null;
+            setState({ total: 0, pages: {}, loading: false, error: null });
+            return undefined;
+        }
+        const size = sourceRef.current.pageSize;
+        const r = { type, categoryId, sort, total: size, range: [0, size], inFlight: new Set(), loaded: new Set(), failed: false };
+        run.current = r;
+        setState({ total: 0, pages: {}, loading: true, error: null });
+        pump();
+        return () => { if (run.current === r) run.current = null; };
+    }, [sourceId, type, categoryId, sort, attempt, pump]);
+
+    /** The grid reports which titles it shows; load those pages and the next one. */
+    const showRange = useCallback((from, to) => {
+        const r = run.current;
+        if (!r) return;
+        r.range = [from, to + (sourceRef.current?.pageSize || 0)];
+        pump();
+    }, [pump]);
+
+    const items = useMemo(() => {
+        const out = new Array(state.total).fill(null);
+        for (const [offset, list] of Object.entries(state.pages)) {
+            list.forEach((item, i) => { if (+offset + i < out.length) out[+offset + i] = item; });
+        }
+        return out;
+    }, [state.pages, state.total]);
+
+    return { items, total: state.total, loading: state.loading, error: state.error, showRange, retry: () => setAttempt((n) => n + 1) };
 };
 
 /**
@@ -245,12 +328,19 @@ const VodBrowser = ({ type }) => {
     })));
     const { categories } = useVodCategories(type);
     const searching = search.length > 0;
-    const { items, loading, error, retry } = useCatalog(sources, type, categoryId, searching ? search : '');
+
+    // Sources that page (Silo) load a category where the grid looks; the rest load it whole
+    const where = !searching && categoryId && categoryId !== MY_LIST ? parseCategoryKey(categoryId) : null;
+    const pagedSource = where ? sources.find((s) => s.id === where.sourceId && s.page) || null : null;
+    const paged = usePagedCatalog(pagedSource, type, where?.categoryId, sort);
+    const whole = useCatalog(pagedSource ? NO_SOURCES : sources, type, categoryId, searching ? search : '');
+    const { loading, error, retry } = pagedSource ? paged : whole;
 
     const shown = useMemo(() => {
-        const list = categoryId === MY_LIST && !searching ? myList.filter((x) => x.type === type) : items;
+        if (pagedSource) return paged.items; // already in order
+        const list = categoryId === MY_LIST && !searching ? myList.filter((x) => x.type === type) : whole.items;
         return sortItems(list, sort);
-    }, [items, myList, categoryId, searching, sort, type]);
+    }, [pagedSource, paged.items, whole.items, myList, categoryId, searching, sort, type]);
 
     if (!searching && !categoryId) return <Home type={type} onOpen={openDetail} />;
 
@@ -277,7 +367,15 @@ const VodBrowser = ({ type }) => {
         </>
     );
 
-    return <PosterGrid items={shown} onOpen={openDetail} header={header} resetKey={`${type}|${categoryId}|${search}|${sort}`} />;
+    return (
+        <PosterGrid
+            items={shown}
+            onOpen={openDetail}
+            header={header}
+            resetKey={`${type}|${categoryId}|${search}|${sort}`}
+            onRange={pagedSource ? paged.showRange : undefined}
+        />
+    );
 };
 
 export default VodBrowser;
