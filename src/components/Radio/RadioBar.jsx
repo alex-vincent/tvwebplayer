@@ -222,43 +222,41 @@ const RadioBar = () => {
                 onWaiting={() => setStatus((s) => (s === 'error' ? s : 'loading'))}
                 onPause={() => setStatus((s) => (s === 'error' || s === 'loading' ? s : 'paused'))}
             />
-            <div className="max-w-[1600px] mx-auto h-16 px-2 sm:px-4 flex items-center gap-2 sm:gap-3">
-                {/* Station and song: opens the song and lyrics panel */}
-                <button
-                    onClick={() => setLyricsOpen(!lyricsOpen)}
-                    aria-expanded={lyricsOpen}
-                    title={track ? `${track.title} by ${track.artist}. Show lyrics` : 'Song and lyrics'}
-                    className="flex-1 min-w-0 flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
-                >
-                    <TrackArt track={track} station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
-                    <span className="flex-1 min-w-0">
-                        <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : station.name}</span>
-                        <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
-                            {status === 'error' ? (
-                                <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
-                            ) : status === 'loading' && !paused ? (
-                                <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
-                            ) : (
-                                <>
-                                    {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
-                                    <span className="truncate">{track ? [track.artist, station.name].filter(Boolean).join(' · ') : station.group}</span>
-                                </>
-                            )}
+            {/* Three columns at every width, the outer two sharing the leftover space equally, so the
+                play button stays in the exact middle of the bar. Previous and next sit in the outer
+                columns right beside it: song and previous on the left, next and extras on the right. */}
+            {/* `relative` + background: the lyrics panel slides down behind this row when swiped away */}
+            <div className="relative bg-tv-surface max-w-[1600px] mx-auto h-16 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                    {/* Station and song: opens the song and lyrics panel */}
+                    <button
+                        onClick={() => setLyricsOpen(!lyricsOpen)}
+                        aria-expanded={lyricsOpen}
+                        title={track ? `${track.title} by ${track.artist}. Show lyrics` : 'Song and lyrics'}
+                        className="mr-auto min-w-0 flex items-center gap-2 sm:gap-3 -my-1 py-1 pr-2 -ml-1 pl-1 rounded-lg hover:bg-tv-hover/60 transition text-left"
+                    >
+                        <TrackArt track={track} station={station} className="w-11 h-11 rounded-lg flex-shrink-0" iconSize={18} />
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-sm font-semibold text-tv-text truncate">{track ? track.title : station.name}</span>
+                            <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
+                                {status === 'error' ? (
+                                    <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">This station couldn't be played. It may be offline.</span></>
+                                ) : status === 'loading' && !paused ? (
+                                    <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Tuning in…</span></>
+                                ) : (
+                                    <>
+                                        {!isPaused && <EqBars className="text-tv-accent-fg flex-shrink-0" />}
+                                        <span className="truncate">{track ? [track.artist, station.name].filter(Boolean).join(' · ') : station.group}</span>
+                                    </>
+                                )}
+                            </span>
                         </span>
-                    </span>
-                </button>
+                    </button>
+                    <button onClick={() => step(-1)} disabled={queue.length < 2} aria-label="Previous station" title="Previous station" className={`${iconBtn} hidden sm:flex`}>
+                        <SkipBack size={18} fill="currentColor" />
+                    </button>
+                </div>
 
-                <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
-                    className={`${iconBtn} ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
-                    <Mic2 size={17} />
-                </button>
-                <button onClick={() => toggleFavorite(station.url)} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-                    className={`${iconBtn} hidden sm:flex ${favorite ? '!text-yellow-400' : ''}`}>
-                    <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
-                </button>
-                <button onClick={() => step(-1)} disabled={queue.length < 2} aria-label="Previous station" title="Previous station" className={`${iconBtn} hidden sm:flex`}>
-                    <SkipBack size={18} fill="currentColor" />
-                </button>
                 <button
                     onClick={() => setPaused(!isPaused)}
                     aria-label={isPaused ? 'Play' : 'Pause'}
@@ -267,26 +265,37 @@ const RadioBar = () => {
                 >
                     {isPaused || status === 'error' ? <Play size={18} fill="currentColor" className="translate-x-px" /> : <Pause size={18} fill="currentColor" />}
                 </button>
-                <button onClick={() => step(1)} disabled={queue.length < 2} aria-label="Next station" title="Next station" className={iconBtn}>
-                    <SkipForward size={18} fill="currentColor" />
-                </button>
 
-                <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
-                    <button onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
-                        {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                <div className="flex items-center gap-1 min-w-0">
+                    <button onClick={() => step(1)} disabled={queue.length < 2} aria-label="Next station" title="Next station" className={`${iconBtn} mr-auto`}>
+                        <SkipForward size={18} fill="currentColor" />
                     </button>
-                    <input
-                        type="range" min="0" max="1" step="0.02"
-                        value={muted ? 0 : volume}
-                        onChange={(e) => { setVolume(Number(e.target.value)); setMuted(false); }}
-                        aria-label="Volume"
-                        className="flex-1 min-w-0 accent-[rgb(var(--c-accent))] cursor-pointer"
-                    />
-                </div>
+                    <button onClick={() => setLyricsOpen(!lyricsOpen)} aria-pressed={lyricsOpen} aria-label="Lyrics" title="Lyrics"
+                        className={`${iconBtn} ${lyricsOpen ? '!text-tv-text bg-tv-hover' : ''}`}>
+                        <Mic2 size={17} />
+                    </button>
+                    <button onClick={() => toggleFavorite(station.url)} aria-pressed={favorite} aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'} title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                        className={`${iconBtn} hidden sm:flex ${favorite ? '!text-yellow-400' : ''}`}>
+                        <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
+                    </button>
 
-                <button onClick={stopRadio} aria-label="Stop radio" title="Stop radio" className={iconBtn}>
-                    <X size={18} />
-                </button>
+                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
+                        <button onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
+                            {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
+                        </button>
+                        <input
+                            type="range" min="0" max="1" step="0.02"
+                            value={muted ? 0 : volume}
+                            onChange={(e) => { setVolume(Number(e.target.value)); setMuted(false); }}
+                            aria-label="Volume"
+                            className="flex-1 min-w-0 accent-[rgb(var(--c-accent))] cursor-pointer"
+                        />
+                    </div>
+
+                    <button onClick={stopRadio} aria-label="Stop radio" title="Stop radio" className={iconBtn}>
+                        <X size={18} />
+                    </button>
+                </div>
             </div>
         </div>
     );
