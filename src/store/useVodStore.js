@@ -17,6 +17,7 @@ export const useVodStore = create(
         (set, get) => ({
             vodEnabled: true, // Settings toggle: show Movies and Series
             sportsEnabled: true, // Settings toggle: show the Sports tab
+            radioEnabled: true, // Settings toggle: show the Radio tab
             section: 'live', // 'live' | 'sports' | 'radio' | 'movie' | 'series'
             category: { movie: null, series: null }, // selected category id per type; null = home
             search: '',
@@ -43,6 +44,14 @@ export const useVodStore = create(
             setSportsEnabled: (sportsEnabled) => set((s) => (sportsEnabled || s.section !== 'sports'
                 ? { sportsEnabled }
                 : { sportsEnabled, section: 'live' })),
+
+            // Turning it off stops the radio and leaves the Radio page (if open) for Live TV
+            setRadioEnabled: (radioEnabled) => {
+                if (!radioEnabled) useStore.getState().stopRadio();
+                set((s) => (radioEnabled || s.section !== 'radio'
+                    ? { radioEnabled }
+                    : { radioEnabled, section: 'live' }));
+            },
 
             setSection: (section) => {
                 if (section !== 'live') useStore.getState().setSelectedChannel(null);
@@ -100,6 +109,7 @@ export const useVodStore = create(
             partialize: (s) => ({
                 vodEnabled: s.vodEnabled,
                 sportsEnabled: s.sportsEnabled,
+                radioEnabled: s.radioEnabled,
                 section: s.section,
                 category: s.category,
                 sort: s.sort,

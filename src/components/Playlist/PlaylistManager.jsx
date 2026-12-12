@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../../store/useStore';
+import { useStore, selectRadioStations } from '../../store/useStore';
 import { fetchPlaylist } from '../../utils/m3uParser';
 import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } from '../../utils/xtreamClient';
 import { clearVodCache } from '../../utils/xtreamVod';
@@ -680,13 +680,17 @@ const ToggleRow = ({ label, note, checked, onChange, disabled }) => {
     );
 };
 
-/** Which tabs show next to Live TV: Sports, and Movies & series (plus their watch history). */
+/** Which tabs show next to Live TV: Sports, Radio, and Movies & series (plus their watch history). */
 const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
-    const { vodEnabled, setVodEnabled, sportsEnabled, setSportsEnabled, progress, clearProgress, serverCount } = useVodStore(useShallow((s) => ({
+    const {
+        vodEnabled, setVodEnabled, sportsEnabled, setSportsEnabled, radioEnabled, setRadioEnabled, progress, clearProgress, serverCount,
+    } = useVodStore(useShallow((s) => ({
         vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, sportsEnabled: s.sportsEnabled, setSportsEnabled: s.setSportsEnabled,
+        radioEnabled: s.radioEnabled, setRadioEnabled: s.setRadioEnabled,
         progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
     })));
     const hasVodSource = hasXtreamLogin || serverCount > 0; // any source of movies & series
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
     const historyCount = Object.keys(progress).length;
 
     return (
@@ -697,6 +701,13 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
                 checked={sportsEnabled && hasChannels}
                 disabled={!hasChannels}
                 onChange={setSportsEnabled}
+            />
+            <ToggleRow
+                label="Radio"
+                note={hasRadio ? 'Radio and music stations from your playlist' : 'Needs a playlist with radio stations'}
+                checked={radioEnabled && hasRadio}
+                disabled={!hasRadio}
+                onChange={setRadioEnabled}
             />
             <ToggleRow
                 label="Movies & series"
@@ -1118,8 +1129,8 @@ const PlaylistManager = () => {
                     <MediaServers />
                 </Section>
 
-                {/* Movies & series */}
-                <Section compact icon={Clapperboard} title="Sports, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
+                {/* Tabs next to Live TV */}
+                <Section compact icon={Clapperboard} title="Sports, radio, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
                     <SectionSettings hasXtream={!!xtreamCredentials} hasChannels={hasChannels} />
                 </Section>
 

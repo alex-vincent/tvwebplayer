@@ -50,7 +50,8 @@ const TopBar = () => {
     const vodAvailable = useVodAvailable();
     const hasChannels = useStore((s) => s.channels.length > 0);
     const sportsEnabled = useVodStore((s) => s.sportsEnabled);
-    const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
+    const radioEnabled = useVodStore((s) => s.radioEnabled);
+    const hasRadio = useStore((s) => selectRadioStations(s).length > 0) && radioEnabled;
     const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable
         : s.needs === 'radio' ? hasRadio
             : hasChannels && (s.id !== 'sports' || sportsEnabled)));
