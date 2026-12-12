@@ -119,7 +119,7 @@ const VideoBar = ({ kind }) => {
                             <Maximize2 size={18} className="text-white opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
                         </button>
                     </div>
-                    <button onClick={expand} title={`Back to ${label}`} className="min-w-0 flex-1 text-left -my-1 py-1 px-1 -ml-1 rounded-lg hover:bg-tv-hover/60 transition">
+                    <button onClick={expand} title={`Back to ${label}`} className="mr-auto min-w-0 text-left -my-1 py-1 px-1 -ml-1 rounded-lg hover:bg-tv-hover/60 transition">
                         <span className="block text-sm font-semibold text-tv-text truncate">{text.title}</span>
                         <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
                             {error ? (
@@ -165,7 +165,15 @@ const VideoBar = ({ kind }) => {
                 )}
 
                 <div className="flex items-center justify-end gap-1 min-w-0">
-                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0 mr-auto">
+                    {pipSupported && (
+                        <button onClick={() => controls?.togglePip()} aria-label="Picture in picture" title="Picture in picture" className={`${iconBtn} hidden sm:flex`}>
+                            <PictureInPicture size={17} />
+                        </button>
+                    )}
+                    <button onClick={expand} aria-label={`Back to ${label}`} title={`Back to ${label}`} className={`${iconBtn} hidden sm:flex`}>
+                        <Maximize2 size={17} />
+                    </button>
+                    <div className="hidden md:flex items-center gap-1 w-36 flex-shrink-0">
                         <button onClick={() => controls?.toggleMute()} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} className={iconBtn}>
                             {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
                         </button>
@@ -177,14 +185,6 @@ const VideoBar = ({ kind }) => {
                             className="flex-1 min-w-0 accent-[rgb(var(--c-accent))] cursor-pointer"
                         />
                     </div>
-                    {pipSupported && (
-                        <button onClick={() => controls?.togglePip()} aria-label="Picture in picture" title="Picture in picture" className={`${iconBtn} hidden sm:flex`}>
-                            <PictureInPicture size={17} />
-                        </button>
-                    )}
-                    <button onClick={expand} aria-label={`Back to ${label}`} title={`Back to ${label}`} className={`${iconBtn} hidden sm:flex`}>
-                        <Maximize2 size={17} />
-                    </button>
                     <button onClick={close} aria-label="Stop video" title="Stop video" className={iconBtn}>
                         <X size={18} />
                     </button>
