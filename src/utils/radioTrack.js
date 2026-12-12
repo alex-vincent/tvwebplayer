@@ -8,7 +8,7 @@
  * startedAt is when the song started, in Date.now() terms, if known; lyrics follow it.
  */
 
-import { signatureFromAudioBlob, shazamTagUrl, shazamTagBody, trackFromShazam } from './shazam';
+import { signatureFromPcm, shazamTagUrl, shazamTagBody, trackFromShazam } from './shazam';
 import { isElectron } from './urlPolicy';
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -126,83 +126,76 @@ export const fetchLyrics = ({ artist, title, durationMs }) => {
 
 export const IDENTIFY_SECONDS = 12; // what Shazam fingerprints (ShazamIO's default)
 
-const webAudioTaps = new WeakMap(); // audio element → MediaStream, for browsers without captureStream
-
-/** The audio element's sound as a MediaStream, without changing what you hear. */
-const captureAudio = (audio) => {
-    // Chrome, Edge, Electron. (Not Firefox's mozCaptureStream: it mutes the element while recording.)
-    if (audio.captureStream) return audio.captureStream();
-    if (!webAudioTaps.has(audio)) {
-        // Safari and Firefox: route the element through Web Audio once, to the speakers and to a
-        // recordable stream. Only for same-origin audio (hls.js plays from a blob: URL): another
-        // site's stream would come through as silence, and the station would go quiet.
-        const src = audio.currentSrc || '';
-        if (!src.startsWith('blob:') && !src.startsWith(window.location.origin)) throw new Error('cross-origin');
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const source = ctx.createMediaElementSource(audio);
-        const dest = ctx.createMediaStreamDestination();
-        source.connect(ctx.destination);
-        source.connect(dest);
-        webAudioTaps.set(audio, { ctx, stream: dest.stream });
-    }
-    const { ctx, stream } = webAudioTaps.get(audio);
-    if (ctx.state === 'suspended') ctx.resume();
-    return stream;
-};
-
-/** Records what's playing for a few seconds. Resolves { blob, startedAt }. */
+/**
+ * Records what's playing for a few seconds as raw mono samples, for stations whose downloaded
+ * audio can't be read (see streamAudio.js). Only where the browser can copy an element's sound
+ * (Chrome, Edge, Android, the desktop app); nothing here changes what you hear.
+ * Resolves { pcm: Float32Array, sampleRate, startedAt }.
+ */
 export const recordClip = (audio, seconds = IDENTIFY_SECONDS) => new Promise((resolve, reject) => {
-    if (typeof MediaRecorder === 'undefined') {
-        reject(new Error("This browser can't record audio."));
-        return;
-    }
-    let stream;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let ctx, source;
     try {
-        const tracks = captureAudio(audio).getAudioTracks();
-        if (!tracks.length) throw new Error('no audio');
-        stream = new MediaStream(tracks);
+        if (!audio.captureStream || !AudioCtx) throw new Error('unsupported');
+        const stream = audio.captureStream();
+        if (!stream.getAudioTracks().length) throw new Error('no audio track');
+        ctx = new AudioCtx();
+        source = ctx.createMediaStreamSource(stream);
     } catch {
-        reject(new Error("This station's audio can't be sampled in the browser."));
+        reject(new Error("This station can't be sampled on this device."));
         return;
     }
-    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported?.(t));
-    const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    ctx.resume?.().catch(() => {});
+    const recorder = ctx.createScriptProcessor(4096, 1, 1); // one input channel mixes down to mono
     const chunks = [];
+    let length = 0;
     const startedAt = Date.now();
-    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    recorder.onerror = () => reject(new Error('Recording failed.'));
-    recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' });
-        if (blob.size < 2000) reject(new Error("Couldn't hear anything to identify."));
-        else resolve({ blob, startedAt });
+    recorder.onaudioprocess = (e) => {
+        const data = e.inputBuffer.getChannelData(0);
+        chunks.push(new Float32Array(data));
+        length += data.length;
     };
-    recorder.start();
-    setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, seconds * 1000);
+    source.connect(recorder);
+    recorder.connect(ctx.destination); // it only runs while connected; it outputs silence
+    setTimeout(() => {
+        recorder.onaudioprocess = null;
+        source.disconnect();
+        recorder.disconnect();
+        const sampleRate = ctx.sampleRate;
+        ctx.close();
+        const pcm = new Float32Array(length);
+        let offset = 0, peak = 0;
+        for (const c of chunks) { pcm.set(c, offset); offset += c.length; }
+        for (let i = 0; i < pcm.length; i += 7) peak = Math.max(peak, Math.abs(pcm[i]));
+        if (length < sampleRate * 3 || peak < 1e-4) reject(new Error("Couldn't hear anything to identify."));
+        else resolve({ pcm, sampleRate, startedAt });
+    }, seconds * 1000);
 });
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Asks Shazam: straight from the desktop app; through our /api/shazam function on the web (no CORS). */
 const askShazam = async (signature) => {
     const json = { 'Content-Type': 'application/json' };
-    const response = isElectron
-        ? await fetch(shazamTagUrl(), { method: 'POST', headers: json, body: JSON.stringify(shazamTagBody(signature)) })
-        : await fetch('/api/shazam', {
-            method: 'POST',
-            headers: json,
-            body: JSON.stringify({ signature, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-        });
-    if (response.status === 429) throw new Error('Shazam is busy. Try again in a minute.');
-    if (!response.ok) throw new Error(`Shazam returned an error (${response.status}).`);
-    return response.json();
+    // The web function already retries when Shazam is busy; the desktop app does it here
+    for (let attempt = 0; ; attempt++) {
+        const response = isElectron
+            ? await fetch(shazamTagUrl(), { method: 'POST', headers: json, body: JSON.stringify(shazamTagBody(signature)) })
+            : await fetch('/api/shazam', {
+                method: 'POST',
+                headers: json,
+                body: JSON.stringify({ signature, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+            });
+        if (response.status === 429 && isElectron && attempt < 2) { await wait(800 * (attempt + 1)); continue; }
+        if (response.status === 429) throw new Error('Shazam is busy. Try again in a minute.');
+        if (!response.ok) throw new Error(`Shazam returned an error (${response.status}).`);
+        return response.json();
+    }
 };
 
 /** Identifies a clip with Shazam. Resolves a track, or null if nothing matched. */
-const identifyWithShazam = async ({ blob, startedAt }) => {
-    let signature;
-    try {
-        signature = await signatureFromAudioBlob(blob);
-    } catch {
-        throw new Error("Couldn't read the recorded audio.");
-    }
+const identifyWithShazam = async ({ pcm, sampleRate, startedAt }) => {
+    const signature = signatureFromPcm(pcm, sampleRate);
     const found = trackFromShazam(await askShazam(signature));
     if (!found) return null;
     const { offsetSeconds, ...track } = found;
@@ -214,5 +207,8 @@ const identifyWithShazam = async ({ blob, startedAt }) => {
     };
 };
 
-/** Identifies a clip with Shazam (free, no key). Resolves a track, or null if nothing matched. */
+/**
+ * Identifies mono samples ({ pcm, sampleRate, startedAt: when they were heard }) with Shazam
+ * (free, no key). Resolves a track, or null if nothing matched.
+ */
 export const identifyClip = identifyWithShazam;

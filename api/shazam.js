@@ -49,14 +49,21 @@ export default async function handler(req, res) {
     if (typeof body.timezone === 'string' && /^[A-Za-z0-9_+\-/]{1,64}$/.test(body.timezone)) request.timezone = body.timezone;
 
     try {
-        const upstream = await fetch(shazamTagUrl(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(request),
-            signal: AbortSignal.timeout(15000),
-        });
-        const text = await upstream.text();
-        return send(res, upstream.status, text || '{}');
+        // Shazam often answers 429 (too many requests) to servers; a moment later it usually works
+        for (let attempt = 0; ; attempt++) {
+            const upstream = await fetch(shazamTagUrl(), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(request),
+                signal: AbortSignal.timeout(5000),
+            });
+            if (upstream.status === 429 && attempt < 3) {
+                await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+                continue;
+            }
+            const text = await upstream.text();
+            return send(res, upstream.status, text || '{}');
+        }
     } catch {
         return send(res, 502, { error: 'Shazam could not be reached' });
     }
