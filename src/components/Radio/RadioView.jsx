@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
+import ScrollRow from './ScrollRow';
 import {
     stationLogos, rememberSiriusXmLogo, looksLikeSiriusXm, loadSiriusXmChannels, siriusXmChannelFor,
     subscribeSiriusXm, siriusXmVersion, genreLabel,
@@ -290,7 +291,7 @@ const RadioView = () => {
                     </div>
 
                     {/* All clears every filter; favorites, a source and a genre can be combined */}
-                    <nav aria-label="Radio category" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
+                    <ScrollRow as="nav" aria-label="Radio category" className="flex gap-1.5 -mx-1 px-1 pb-0.5">
                         <Chip active={showingAll} onClick={() => { setGroup('All'); setSource('All'); setGenre(null); }}>All {stations.length}</Chip>
                         {favoriteStations.length > 0 && (
                             <Chip active={activeGroup === 'Favorites'} onClick={() => setGroup(activeGroup === 'Favorites' ? 'All' : 'Favorites')}>
@@ -301,15 +302,15 @@ const RadioView = () => {
                         {sources.length > 1 && sources.map(([g, n]) => (
                             <Chip key={g} active={activeSource === g} onClick={() => setSource(activeSource === g ? 'All' : g)}>{g} {n}</Chip>
                         ))}
-                    </nav>
+                    </ScrollRow>
                     {genres.length > 0 && (
-                        <nav aria-label="Genre" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 -mt-0.5">
+                        <ScrollRow as="nav" aria-label="Genre" className="flex gap-1.5 -mx-1 px-1 pb-0.5 -mt-0.5">
                             {genres.map(([g, n]) => (
                                 <Chip key={g} active={activeGenre === g} onClick={() => setGenre(activeGenre === g ? null : g)}>
                                     {genreLabel(g)} <span className="opacity-70">{n}</span>
                                 </Chip>
                             ))}
-                        </nav>
+                        </ScrollRow>
                     )}
                 </div>
             </div>
@@ -318,11 +319,11 @@ const RadioView = () => {
                 {showRecent && (
                     <section aria-labelledby="radio-recent" className="flex flex-col gap-2.5 px-2 sm:px-0">
                         <h2 id="radio-recent" className="text-[0.8125rem] font-semibold text-tv-subtle">Jump back in</h2>
-                        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-2 px-2 sm:mx-0 sm:px-0 sm:flex-wrap">
+                        <ScrollRow className="flex gap-2 -mx-2 px-2 sm:mx-0 sm:px-0">
                             {recentStations.map((s) => (
                                 <RecentStation key={s.url} station={s} info={details.get(s.url)} playing={playing?.url === s.url} onPlay={() => onPlay(s)} />
                             ))}
-                        </div>
+                        </ScrollRow>
                     </section>
                 )}
 
