@@ -6,7 +6,7 @@ import { create } from 'zustand';
  * into while you browse other tabs. Not saved.
  *
  * status: { playing, buffering, error, muted, volume, current?, duration? } from the player
- * controls: { togglePlay, toggleMute, setVolume, retry, togglePip } that work on the player
+ * controls: { togglePlay, toggleMute, setVolume, retry, togglePip, seekTo } that work on the player
  * liveSlot: the watch page's props for the Live TV player while that page is on screen
  */
 export const usePlayback = create(() => ({
@@ -15,7 +15,7 @@ export const usePlayback = create(() => ({
     liveSlot: null,
 }));
 
-const CONTROL_NAMES = ['togglePlay', 'toggleMute', 'setVolume', 'retry', 'togglePip'];
+const CONTROL_NAMES = ['togglePlay', 'toggleMute', 'setVolume', 'retry', 'togglePip', 'seekTo'];
 
 /** Called by a video player: hands its controls and state to the bar. */
 export const usePublishPlayback = (status, controls) => {

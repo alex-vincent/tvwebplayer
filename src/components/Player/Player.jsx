@@ -529,7 +529,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume,
             ...(isReplay ? { current: time.current, duration: time.duration } : {}),
         },
-        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip },
+        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;

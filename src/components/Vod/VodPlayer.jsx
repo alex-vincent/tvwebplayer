@@ -415,7 +415,7 @@ const VodPlayer = ({ item, mini = false }) => {
     // For the bar at the bottom
     usePublishPlayback(
         { playing: isPlaying, buffering: isBuffering && !error, error, muted: isMuted, volume, current: Math.floor(time.current), duration: Math.floor(time.duration || 0) },
-        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip },
+        { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
