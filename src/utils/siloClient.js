@@ -7,15 +7,20 @@
  *    A PIN-locked profile also needs X-Profile-Token, from POST /profiles/{id}/verify-pin. That
  *    token doesn't expire on its own: it lasts as long as the login session and the profile's PIN.
  *  - Browse: /user/libraries, /catalog (paged by cursor; q= searches), /catalog/items/{id},
- *    /catalog/series/{id}/seasons/{n}/episodes.
+ *    /catalog/series/{id}/seasons/{n}/episodes. Libraries can hold tens of thousands of titles
+ *    (about 1.5 KB each), so they're read a page at a time where the viewer is looking: seek=
+ *    jumps to any position, so pages load in parallel, and Silo sorts them.
  *  - Play: POST /direct-download/links mints a short-lived link to the original file that a
  *    <video> (or fetch with Range) can use without headers. Links are re-minted when they expire.
  */
 import { requireHttps } from './urlPolicy';
 
 const DEFAULT_PROFILE = 'Main';
-const PAGE = 200;
+const PAGE = 200; // Silo's largest page
 const MAX_ITEMS = 5000;
+
+// The app's sort options as Silo sort terms ("Provider order" has always been A-Z for Silo)
+const SORT_TERMS = { default: 'title', name: 'title', added: '-added_at', rating: '-rating', year: '-year' };
 
 const deviceId = (() => {
     const KEY = 'iptv-device-id';
@@ -190,6 +195,8 @@ const sessionOf = (server) => ({
 });
 
 /** Builds an API bound to one saved server; onSession(tokens) persists refreshed tokens. */
+export const SILO_PAGE_SIZE = PAGE;
+
 export const siloApi = (server, sourceId, onSession) => {
     let session = sessionOf(server);
     const keep = (next) => { session = { ...session, ...next }; onSession?.(next); };
@@ -258,6 +265,27 @@ export const siloApi = (server, sourceId, onSession) => {
         },
 
         items: async (type, libraryId) => (await catalog({ library_id: libraryId, type, sort: 'title' })).map(card),
+
+        /**
+         * One page of a library, sorted by Silo, starting at `offset`. The first page also
+         * carries the library's size (`total`); later pages skip counting it.
+         */
+        page: async (type, libraryId, sort, offset = 0) => {
+            const data = await get('/catalog', {
+                library_id: libraryId,
+                type,
+                sort: SORT_TERMS[sort] || 'title',
+                limit: PAGE,
+                seek: offset > 0 ? offset : null,
+                skip_total: offset > 0 ? 'true' : null,
+                image_size: 'medium',
+            });
+            return {
+                items: (data?.items || []).map(card),
+                total: offset > 0 || typeof data?.total !== 'number' ? null : data.total,
+                hasMore: !!data?.page?.has_more,
+            };
+        },
 
         search: async (type, query) => (await catalog({ q: query, type })).map(card),
 
