@@ -1,5 +1,20 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
+
+// Google Drive refuses downloads requested by the page (even here, where the page skips CORS checks),
+// so Google Drive and Dropbox playlists are downloaded here. See src/utils/cloudPlaylist.js.
+// Only those hosts' file links are accepted, so the page can't use this to fetch anything else.
+let cloudPlaylist;
+ipcMain.handle('cloud-playlist:download', async (_event, url) => {
+    try {
+        cloudPlaylist ??= import(pathToFileURL(path.join(__dirname, '../src/utils/cloudPlaylist.js')).href);
+        const { downloadCloudPlaylistText } = await cloudPlaylist;
+        return { text: await downloadCloudPlaylistText(url) };
+    } catch (err) {
+        return { error: err?.name === 'CloudPlaylistError' ? err.message : "The playlist couldn't be downloaded. Try again later." };
+    }
+});
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require('electron-squirrel-startup')) {
