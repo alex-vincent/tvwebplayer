@@ -8,6 +8,7 @@ import VodView from './components/Vod/VodView'
 import SportsView from './components/Sports/SportsView'
 import RadioView from './components/Radio/RadioView'
 import RadioBar from './components/Radio/RadioBar'
+import { usePageTitle } from './components/Layout/usePageTitle'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
 import { requestPersistentStorage } from './utils/idbStorage'
@@ -44,6 +45,15 @@ function App() {
     const showVod = vodAvailable && isVodSection(section);
     const showSports = hasChannels && sportsEnabled && section === 'sports';
     const showRadio = hasRadio && section === 'radio';
+    const showPlaylistManager = forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable));
+    const showLive = !showPlaylistManager && !showVod && !showSports && !showRadio;
+
+    // Name what's playing in the browser tab, like YouTube does
+    const vodPlaying = useVodStore((s) => s.playing);
+    usePageTitle({
+        liveChannel: ready && showLive ? selectedChannel : null,
+        vodItem: ready && !showPlaylistManager && showVod ? vodPlaying : null,
+    });
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
@@ -125,7 +135,7 @@ function App() {
             <Sidebar />
             {/* isolate: nothing inside (e.g. the docked video) can stack above the sidebar overlay */}
             <main className="flex-1 h-full min-w-0 relative isolate">
-                {(forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable))) ? (
+                {showPlaylistManager ? (
                     <PlaylistManager />
                 ) : showVod ? (
                     <VodView type={section} />
