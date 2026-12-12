@@ -1,10 +1,11 @@
 /**
  * Sports schedule (ESPN's public scoreboard) and finding the games on your channels.
  *
- * A game is matched to a channel in three ways, strongest first:
+ * A game is matched to a channel in four ways, strongest first:
  *  - guide:   the channel's TV guide has a programme at game time naming both teams
  *  - event:   the channel's own name names both teams (providers' event / PPV channels)
  *  - network: the channel is named after a broadcaster ESPN lists for the game (ESPN, TNT, CBS…)
+ *  - rights:  the channel belongs to a broadcaster outside the US that has the competition (beIN, Canal+)
  */
 import { findProgrammes } from './xmltvParser';
 
@@ -13,6 +14,9 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
+// rights: broadcasters outside the US that ESPN doesn't list (see RIGHTS_HOLDERS): beIN Sports
+// holds all of these in the Middle East & North Africa and most of them in France, Canal+ the
+// Premier League, European cups and F1 in France.
 export const LEAGUES = [
     { id: 'nfl', label: 'NFL', path: 'football/nfl' },
     { id: 'ncaaf', label: 'College Football', path: 'football/college-football' },
@@ -22,26 +26,31 @@ export const LEAGUES = [
     { id: 'nhl', label: 'NHL', path: 'hockey/nhl' },
     { id: 'mlb', label: 'MLB', path: 'baseball/mlb' },
     { id: 'cfl', label: 'CFL', path: 'football/cfl' },
-    { id: 'epl', label: 'Premier League', path: 'soccer/eng.1' },
-    { id: 'ucl', label: 'Champions League', path: 'soccer/uefa.champions' },
-    { id: 'uel', label: 'Europa League', path: 'soccer/uefa.europa' },
-    { id: 'laliga', label: 'LaLiga', path: 'soccer/esp.1' },
-    { id: 'seriea', label: 'Serie A', path: 'soccer/ita.1' },
-    { id: 'bundesliga', label: 'Bundesliga', path: 'soccer/ger.1' },
-    { id: 'ligue1', label: 'Ligue 1', path: 'soccer/fra.1' },
+    { id: 'epl', label: 'Premier League', path: 'soccer/eng.1', rights: ['bein', 'canal+'] },
+    { id: 'ucl', label: 'Champions League', path: 'soccer/uefa.champions', rights: ['bein', 'canal+'] },
+    { id: 'uel', label: 'Europa League', path: 'soccer/uefa.europa', rights: ['bein', 'canal+'] },
+    { id: 'laliga', label: 'LaLiga', path: 'soccer/esp.1', rights: ['bein'] },
+    { id: 'seriea', label: 'Serie A', path: 'soccer/ita.1', rights: ['bein'] },
+    { id: 'bundesliga', label: 'Bundesliga', path: 'soccer/ger.1', rights: ['bein'] },
+    { id: 'ligue1', label: 'Ligue 1', path: 'soccer/fra.1', rights: ['bein', 'ligue 1+'] },
     { id: 'mls', label: 'MLS', path: 'soccer/usa.1' },
     { id: 'ufc', label: 'UFC', path: 'mma/ufc' },
-    { id: 'f1', label: 'Formula 1', path: 'racing/f1' },
+    { id: 'f1', label: 'Formula 1', path: 'racing/f1', rights: ['canal+'] },
 ];
 
 /* ------------------------------------------------------------------ text */
 
-/** Lower case, no accents or punctuation (keeps "+", as in ESPN+), single spaces. */
+/**
+ * Lower case, no accents or punctuation (keeps "+", as in ESPN+), single spaces.
+ * Arabic letters are kept, without vowel marks and with the alef / hamza / taa marbuta
+ * variants folded together, so Arabic TV guides can be matched too.
+ */
 export const norm = (text) => (text || '')
     .toLowerCase()
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .normalize('NFD').replace(/[̀-ًͯ-ٰٟـ]/g, '')
+    .replace(/ٱ/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9+]+/g, ' ')
+    .replace(/[^a-z0-9+ء-ي]+/g, ' ')
     .trim();
 
 const uniq = (list) => [...new Set(list.filter(Boolean))];
@@ -49,8 +58,131 @@ const uniq = (list) => [...new Set(list.filter(Boolean))];
 // Too common to identify a team on their own
 const GENERIC = new Set(['city', 'united', 'real', 'state', 'athletic', 'sporting', 'fc', 'sc', 'cf', 'club', 'the']);
 
-const teamAliases = (team) => uniq([team.displayName, team.shortDisplayName, team.name, team.alternateName].map(norm))
-    .filter((a) => a.length >= 3 && !GENERIC.has(a));
+/**
+ * Other names TV guides use for soccer clubs, by ESPN's display name: English short forms,
+ * the French names on beIN Sports / Canal+ France, and the Arabic names on beIN Sports MENA.
+ */
+const CLUB_NAMES = {
+    // Premier League
+    'Arsenal': ['آرسنال', 'أرسنال'],
+    'Aston Villa': ['أستون فيلا'],
+    'AFC Bournemouth': ['بورنموث'],
+    'Brentford': ['برينتفورد'],
+    'Brighton & Hove Albion': ['برايتون'],
+    'Burnley': ['بيرنلي'],
+    'Chelsea': ['تشيلسي'],
+    'Crystal Palace': ['كريستال بالاس'],
+    'Everton': ['إيفرتون'],
+    'Fulham': ['فولهام'],
+    'Leeds United': ['ليدز'],
+    'Liverpool': ['ليفربول'],
+    'Manchester City': ['مانشستر سيتي'],
+    'Manchester United': ['Man United', 'Man Utd', 'مانشستر يونايتد'],
+    'Newcastle United': ['نيوكاسل'],
+    'Nottingham Forest': ["Nott'm Forest", 'Nottingham', 'نوتنغهام فورست', 'نوتينغهام فورست'],
+    'Sunderland': ['سندرلاند'],
+    'Tottenham Hotspur': ['Tottenham', 'توتنهام'],
+    'West Ham United': ['West Ham', 'وست هام'],
+    'Wolverhampton Wanderers': ['Wolves', 'Wolverhampton', 'وولفرهامبتون'],
+    // LaLiga
+    'Alavés': ['ألافيس'],
+    'Athletic Club': ['Athletic Bilbao', 'Bilbao', 'أتلتيك بلباو', 'بلباو'],
+    'Atlético Madrid': ['Atlético de Madrid', 'Atleti', 'أتلتيكو مدريد'],
+    'Barcelona': ['Barcelone', 'Barça', 'برشلونة'],
+    'Celta Vigo': ['Celta', 'سيلتا فيغو'],
+    'Deportivo': ['La Corogne', 'ديبورتيفو'],
+    'Elche': ['إلتشي'],
+    'Espanyol': ['إسبانيول'],
+    'Getafe': ['خيتافي'],
+    'Girona': ['Gérone', 'جيرونا'],
+    'Las Palmas': ['لاس بالماس'],
+    'Levante': ['ليفانتي'],
+    'Málaga': ['ملقة', 'مالاغا'],
+    'Mallorca': ['Majorque', 'مايوركا'],
+    'Osasuna': ['أوساسونا'],
+    'Racing Santander': ['Santander', 'راسينغ سانتاندير'],
+    'Rayo Vallecano': ['رايو فاييكانو'],
+    'Real Betis': ['ريال بيتيس'],
+    'Real Madrid': ['ريال مدريد'],
+    'Real Sociedad': ['ريال سوسيداد'],
+    'Sevilla': ['Séville', 'إشبيلية'],
+    'Valencia': ['Valence', 'فالنسيا'],
+    'Villarreal': ['فياريال'],
+    // Serie A
+    'AC Milan': ['ميلان'],
+    'AS Roma': ['Roma', 'Rome', 'AS Rome', 'روما'],
+    'Atalanta': ['Atalanta Bergame', 'أتالانتا'],
+    'Bologna': ['Bologne', 'بولونيا'],
+    'Cagliari': ['كالياري'],
+    'Como': ['Côme', 'كومو'],
+    'Fiorentina': ['فيورنتينا'],
+    'Genoa': ['Gênes', 'جنوى'],
+    'Internazionale': ['Inter', 'إنتر ميلان', 'الإنتر'],
+    'Juventus': ['Juve', 'يوفنتوس'],
+    'Lazio': ['لاتسيو'],
+    'Lecce': ['ليتشي'],
+    'Napoli': ['Naples', 'نابولي'],
+    'Parma': ['Parme', 'بارما'],
+    'Sassuolo': ['ساسولو'],
+    'Torino': ['تورينو'],
+    'Udinese': ['أودينيزي'],
+    'Venezia': ['Venise', 'فينيسيا'],
+    // Bundesliga
+    'Bayer Leverkusen': ['ليفركوزن'],
+    'Bayern Munich': ['Bayern München', 'بايرن ميونخ', 'بايرن ميونيخ'],
+    'Borussia Dortmund': ['BVB', 'دورتموند'],
+    'Borussia Mönchengladbach': ['Mönchengladbach', 'مونشنغلادباخ'],
+    'Eintracht Frankfurt': ['Francfort', 'فرانكفورت'],
+    'FC Augsburg': ['Augsbourg', 'أوغسبورغ'],
+    'FC Cologne': ['Köln', 'كولن'],
+    'Hamburg SV': ['Hamburger SV', 'Hambourg', 'هامبورغ'],
+    'Mainz': ['Mayence', 'ماينز'],
+    'RB Leipzig': ['Leipzig', 'لايبزيغ'],
+    'SC Freiburg': ['Fribourg', 'فرايبورغ'],
+    'Schalke 04': ['شالكه'],
+    'TSG Hoffenheim': ['هوفنهايم'],
+    '1. FC Union Berlin': ['يونيون برلين'],
+    'VfB Stuttgart': ['شتوتغارت'],
+    'VfL Wolfsburg': ['Wolfsbourg', 'فولفسبورغ'],
+    'Werder Bremen': ['Brême', 'بريمن'],
+    // Ligue 1
+    'AJ Auxerre': ['أوكسير'],
+    'AS Monaco': ['موناكو'],
+    'Angers': ['أنجيه'],
+    'Brest': ['بريست'],
+    'Le Havre AC': ['Le Havre', 'لوهافر'],
+    'Lens': ['لانس'],
+    'Lille': ['LOSC', 'ليل'],
+    'Lorient': ['لوريان'],
+    'Lyon': ['ليون'],
+    'Marseille': ['مارسيليا'],
+    'Nantes': ['نانت'],
+    'Nice': ['نيس'],
+    'Paris FC': ['باريس إف سي'],
+    'Paris Saint-Germain': ['Paris SG', 'Paris St-Germain', 'باريس سان جيرمان'],
+    'Stade Rennais': ['رين'],
+    'Strasbourg': ['ستراسبورغ'],
+    'Toulouse': ['تولوز'],
+    // Elsewhere in Europe
+    'Ajax Amsterdam': ['Ajax', 'أياكس'],
+    'Benfica': ['بنفيكا'],
+    'Celtic': ['سيلتيك'],
+    'Club Brugge': ['Club Bruges', 'Bruges', 'كلوب بروج'],
+    'FC Copenhagen': ['Copenhague', 'كوبنهاغن'],
+    'FC Porto': ['Porto', 'بورتو'],
+    'Fenerbahce': ['فنربخشة'],
+    'Galatasaray': ['غلطة سراي', 'جلطة سراي'],
+    'PSV Eindhoven': ['PSV', 'آيندهوفن'],
+    'Shakhtar Donetsk': ['شاختار'],
+    'Sporting CP': ['Sporting Portugal', 'Sporting Lisbon', 'Sporting Lisbonne', 'سبورتينغ لشبونة'],
+};
+const clubNames = new Map(Object.entries(CLUB_NAMES).map(([name, others]) => [norm(name), others]));
+
+const teamAliases = (team) => {
+    const names = [team.displayName, team.shortDisplayName, team.name, team.alternateName];
+    return uniq([...names, ...(clubNames.get(norm(team.displayName)) || [])].map(norm))
+        .filter((a) => a.length >= 3 && !GENERIC.has(a));
+};
 
 /** "Etihad Airways Abu Dhabi Grand Prix" -> ["dhabi grand prix", "abu dhabi grand prix", "dhabi gp", …] */
 const grandPrixAliases = (name) => {
@@ -184,14 +316,19 @@ const buildMatcher = (games) => {
     const found = (text) => {
         const words = norm(text).split(' ');
         let set = null;
-        for (let i = 0; i < words.length; i++) {
-            const candidates = byFirstWord.get(words[i]);
-            if (!candidates) continue;
+        const at = (i, first) => {
+            const candidates = byFirstWord.get(first);
+            if (!candidates) return;
             for (const { words: aw, id } of candidates) {
                 let ok = true;
                 for (let k = 1; k < aw.length; k++) if (words[i + k] !== aw[k]) { ok = false; break; }
                 if (ok) (set ||= new Set()).add(id);
             }
+        };
+        for (let i = 0; i < words.length; i++) {
+            at(i, words[i]);
+            // Arabic writes "and" as a prefix: "ليفربول ومانشستر سيتي"
+            if (words[i].length > 3 && words[i][0] === 'و') at(i, words[i].slice(1));
         }
         return set;
     };
@@ -244,6 +381,28 @@ const isNetworkChannel = (nameNorm, phrase) => {
         if (!NOT_AFTER.has(next) || phrase.includes(' sports')) return true;
         from = at + 1;
     }
+};
+
+/** The word after `brand` in a channel name (null for the last word), for each time it occurs. */
+const wordsAfter = (words, brands) => words.flatMap((w, i) => (brands.includes(w) ? [words[i + 1] ?? null] : []));
+
+// beIN and Canal+ also have film, series and kids channels
+const BEIN_OTHER = new Set(['movies', 'movie', 'series', 'drama', 'gourmet', 'box', 'junior', 'jeem', 'baraem', 'fatafeat', 'cinema', 'home']);
+const CANAL_OTHER = new Set(['cinema', 'cinemas', 'series', 'docs', 'doc', 'kids', 'family', 'grand', 'decale', 'premiere', 'box', 'action', 'comedie', 'pop']);
+
+/** Rights holders of LEAGUES[].rights: whether a (normalised) channel name is one of their sports channels. */
+const RIGHTS_HOLDERS = {
+    // "beIN Sports 1", "beIN SPORTS MAX 4", "BEIN 2 FHD", "beINSports HD"
+    'bein': (name) => {
+        const words = name.replace(/\bbein ?sports?\b/g, 'bein sports').split(' ');
+        return wordsAfter(words, ['bein']).some((next) => !BEIN_OTHER.has(next));
+    },
+    // "Canal+", "CANAL+ SPORT 360", "Canal+ Foot", "Canal Plus Sport"; not Canal+ Cinéma
+    'canal+': (name) => {
+        const words = name.replace(/\bcanal ?(\+|plus\b) ?/g, 'canal+ ').trim().split(' ');
+        return wordsAfter(words, ['canal+']).some((next) => !CANAL_OTHER.has(next));
+    },
+    'ligue 1+': (name) => isNetworkChannel(name, 'ligue 1+'),
 };
 
 /**
@@ -313,7 +472,20 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
         }
     }
 
-    const rank = { guide: 0, event: 1, network: 2 };
+    // Rights holders ESPN doesn't list (beIN Sports, Canal+…), after its own broadcasters
+    const holders = uniq(games.flatMap((g) => g.league.rights || []));
+    if (holders.length) {
+        const byHolder = new Map(holders.map((h) => [h, []]));
+        for (const channel of channels) {
+            const nameNorm = norm(channel.name);
+            for (const h of holders) if (RIGHTS_HOLDERS[h](nameNorm)) byHolder.get(h).push(channel);
+        }
+        for (const game of games) {
+            for (const h of game.league.rights || []) byHolder.get(h).forEach((c) => add(game, c, 'rights'));
+        }
+    }
+
+    const rank = { guide: 0, event: 1, network: 2, rights: 3 };
     for (const list of Object.values(result)) {
         list.sort((a, b) => rank[a.how] - rank[b.how]
             || Number(favoriteSet.has(b.channel.name)) - Number(favoriteSet.has(a.channel.name))
