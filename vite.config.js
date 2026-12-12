@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 // In `vite` dev, serve the Vercel functions in api/ at the same paths they have in production
 const devApi = {
@@ -18,6 +21,10 @@ const devApi = {
 export default defineConfig({
   base: './',
   plugins: [react(), devApi],
+  // The app's version, for services that ask apps to name themselves (LRCLIB)
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   // FFmpeg WebAssembly starts its own worker and loads its core by URL, which breaks if pre-bundled
   optimizeDeps: {
     exclude: ['@ffmpeg/ffmpeg'],

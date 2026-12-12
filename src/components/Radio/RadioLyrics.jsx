@@ -1,20 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fetchLyrics } from '../../utils/radioTrack';
+import { fetchLyrics, LyricsBusyError } from '../../utils/radioTrack';
 import { TrackArt } from './RadioView';
 import { X, Loader2, Music } from 'lucide-react';
 
-/** Lyrics for the song, loaded when it changes. */
+/** Lyrics for the song, loaded when it changes, and again once LRCLIB stops asking us to wait. */
 const useLyrics = (track) => {
     const [state, setState] = useState({ status: 'idle' });
     const key = track ? `${track.artist}\n${track.title}` : '';
     useEffect(() => {
         if (!track) { setState({ status: 'idle' }); return; }
         let cancelled = false;
-        setState({ status: 'loading' });
-        fetchLyrics(track)
-            .then((lyrics) => { if (!cancelled) setState(lyrics ? { status: 'ready', lyrics } : { status: 'missing' }); })
-            .catch(() => { if (!cancelled) setState({ status: 'error' }); });
-        return () => { cancelled = true; };
+        let retry;
+        const load = () => {
+            setState({ status: 'loading' });
+            fetchLyrics(track)
+                .then((lyrics) => { if (!cancelled) setState(lyrics ? { status: 'ready', lyrics } : { status: 'missing' }); })
+                .catch((err) => {
+                    if (cancelled) return;
+                    if (err instanceof LyricsBusyError) {
+                        setState({ status: 'busy' });
+                        retry = setTimeout(load, Math.max(1000, err.retryAt - Date.now() + 250));
+                    } else {
+                        setState({ status: 'error' });
+                    }
+                });
+        };
+        load();
+        return () => { cancelled = true; clearTimeout(retry); };
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
     return state;
 };
@@ -185,8 +197,13 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
                 <p className="text-sm font-semibold text-tv-text">Finding out what's playing…</p>
             </div>
         );
-    } else if (lyrics.status === 'loading' || lyrics.status === 'idle') {
-        body = <div className="flex items-center justify-center gap-2 h-full text-sm text-tv-muted" role="status"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Finding lyrics…</div>;
+    } else if (lyrics.status === 'loading' || lyrics.status === 'idle' || lyrics.status === 'busy') {
+        body = (
+            <div className="flex items-center justify-center gap-2 h-full text-sm text-tv-muted" role="status">
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                {lyrics.status === 'busy' ? 'Lyrics service is busy. Trying again shortly…' : 'Finding lyrics…'}
+            </div>
+        );
     } else if (lyrics.status !== 'ready' || (!synced && !lyrics.lyrics.plain && !lyrics.lyrics.instrumental)) {
         body = (
             <div className="flex flex-col items-center justify-center gap-2 h-full text-center px-6">
