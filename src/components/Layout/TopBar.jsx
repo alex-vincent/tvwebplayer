@@ -112,11 +112,8 @@ const TopBar = () => {
     const activeSection = forceShowPlaylistManager ? null : section;
     const { navRef, pillRef, tabRef } = useSlidingIndicator(activeSection, sections.map((x) => x.id).join());
 
-    const openSettings = () => {
-        useStore.getState().setSelectedChannel(null);
-        useVodStore.getState().stopVod();
-        useStore.getState().setForceShowPlaylistManager(true);
-    };
+    // Anything playing carries on in the bar at the bottom
+    const openSettings = () => useStore.getState().setForceShowPlaylistManager(true);
 
     return (
         <header className="h-12 flex-shrink-0 flex items-center gap-2 px-2 sm:px-3 bg-tv-bg z-30">

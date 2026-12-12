@@ -73,7 +73,7 @@ const VodCategoryNav = ({ type, onPick }) => {
     const { categoryId, myListCount, onBrowse } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type],
         myListCount: s.myList.filter((x) => x.type === type).length,
-        onBrowse: !s.detail && !s.playing && !s.search,
+        onBrowse: !s.detail && (!s.playing || s.vodMinimized) && !s.search,
     })));
     const forceShowPlaylistManager = useStore((s) => s.forceShowPlaylistManager);
     const { groups, categories, loading, error } = useVodCategories(type);
@@ -184,7 +184,7 @@ const Sidebar = () => {
         section: s.section,
         setSection: s.setSection,
         setVodCategory: s.setCategory,
-        vodPlaying: !!s.playing,
+        vodPlaying: !!s.playing && !s.vodMinimized,
         vodCategoryOpen: (s.section === 'movie' || s.section === 'series') && !!s.category[s.section],
     })));
     const inVod = vodAvailable && (section === 'movie' || section === 'series');
@@ -244,9 +244,7 @@ const Sidebar = () => {
     const sidebarGroups = ['All', 'Favorites', ...groups.filter(g => g !== 'All' && !hiddenSet.has(g))];
 
     const openHiddenSettings = () => {
-        setSelectedChannel(null);
-        useVodStore.getState().stopVod();
-        setForceShowPlaylistManager(true);
+        setForceShowPlaylistManager(true); // anything playing carries on in the bar at the bottom
         closeOnSmallScreen();
         // Settings renders on the next frames: wait for the section, then bring it into view
         const started = Date.now();
@@ -262,7 +260,8 @@ const Sidebar = () => {
 
     // Desktop: collapsed = slim icon rail (hidden while watching, so video gets the full width).
     // Phones/tablets: the panel slides over the content and is fully hidden when closed.
-    const inPlayer = inVod ? vodPlaying : !!selectedChannel;
+    // (a video playing in the bar at the bottom doesn't count)
+    const inPlayer = !forceShowPlaylistManager && (inVod ? vodPlaying : section === 'live' && !!selectedChannel);
     const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod && section !== 'sports';
     const sizeClasses = isSidebarOpen
         ? 'max-w-[85vw] translate-x-0 overflow-hidden'
