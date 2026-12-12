@@ -313,8 +313,9 @@ const buildMatcher = (games) => {
     };
     const rules = games.map((g) => g.rules.map((rule) => rule.map((group) => group.map(idOf))));
 
-    const found = (text) => {
-        const words = norm(text).split(' ');
+    /** Same as found, for text that has been through norm() already. */
+    const foundNorm = (normText) => {
+        const words = normText.split(' ');
         let set = null;
         const at = (i, first) => {
             const candidates = byFirstWord.get(first);
@@ -333,7 +334,7 @@ const buildMatcher = (games) => {
         return set;
     };
     const matches = (gameIndex, set) => rules[gameIndex].some((rule) => rule.every((group) => group.some((id) => set.has(id))));
-    return { found, matches, any: ids.size > 0 };
+    return { foundNorm, matches, any: ids.size > 0 };
 };
 
 // Broadcaster names as ESPN writes them -> how channels are usually named
@@ -406,10 +407,50 @@ const RIGHTS_HOLDERS = {
 };
 
 /**
- * For each game, the channels showing it: { [gameId]: [{ channel, how, programme? }] }, best first.
- * Guide matches need the programme to be on at kickoff.
+ * What only depends on the channel list, kept per list so opening Sports again, or another day,
+ * doesn't redo it: each channel's normalised name, and the channels of each broadcaster and rights holder.
  */
-export const matchChannels = (games, channels, xmltvData, favorites = []) => {
+const channelIndexes = new WeakMap();
+const channelIndex = (channels) => {
+    let index = channelIndexes.get(channels);
+    if (!index) {
+        index = { names: channels.map((c) => norm(c.name)), networks: new Map(), holders: new Map() };
+        channelIndexes.set(channels, index);
+    }
+    return index;
+};
+const networkChannels = (channels, network) => {
+    const index = channelIndex(channels);
+    if (!index.networks.has(network)) {
+        const phrases = networkPhrases(network);
+        index.networks.set(network, channels.filter((_, i) => phrases.some((p) => isNetworkChannel(index.names[i], p))));
+    }
+    return index.networks.get(network);
+};
+const holderChannels = (channels, holder) => {
+    const index = channelIndex(channels);
+    if (!index.holders.has(holder)) {
+        index.holders.set(holder, channels.filter((_, i) => RIGHTS_HOLDERS[holder](index.names[i])));
+    }
+    return index.holders.get(holder);
+};
+
+/** Index of the first value in a sorted list that is >= x. */
+const lowerBound = (sorted, x) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] < x) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+};
+
+/**
+ * The matching, as steps: it yields every so often so a caller can pause between them
+ * and keep the page responsive. Returns { [gameId]: [{ channel, how, programme? }] }.
+ */
+function* matchSteps(games, channels, xmltvData, favorites) {
     const result = Object.fromEntries(games.map((g) => [g.id, []]));
     if (!games.length || !channels.length) return result;
     const matcher = buildMatcher(games);
@@ -422,9 +463,13 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
         result[game.id].push({ channel, how, programme });
     };
 
+    const { names } = channelIndex(channels);
+    yield;
+
     if (matcher.any) {
         const first = games[0].startMs - HOUR;
         const last = games[games.length - 1].startMs + HOUR;
+        const kickoffs = games.map((g) => g.startMs).sort((a, b) => a - b);
 
         // Channels sharing one guide (HD / FHD / 4K copies) are scanned once
         const byGuide = new Map();
@@ -441,52 +486,38 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
                 if (p.endMs < first || p.startMs > last) continue;
                 // On at kickoff (allowing for a late start or a guide that runs a little off)
                 const on = (game) => p.startMs <= game.startMs + 45 * MINUTE && p.endMs >= game.startMs + 10 * MINUTE;
-                const named = (text) => {
-                    const set = matcher.found(text);
+                // Most programmes aren't on at any kickoff: skip them before reading their text
+                const k = kickoffs[lowerBound(kickoffs, p.startMs - 45 * MINUTE)];
+                if (k === undefined || k > p.endMs - 10 * MINUTE) continue;
+                const named = (normText) => {
+                    const set = matcher.foundNorm(normText);
                     return set ? games.filter((game, i) => on(game) && matcher.matches(i, set)) : [];
                 };
                 // A title naming a game wins: guides sometimes carry another game's description
-                const title = `${p.title} ${p.subTitle || ''}`;
+                const title = norm(`${p.title} ${p.subTitle || ''}`);
                 let found = named(title);
-                if (!found.length && p.description) found = named(`${title} ${p.description}`);
+                if (!found.length && p.description) found = named(`${title} ${norm(p.description)}`.trim());
                 for (const game of found) owners.forEach((c) => add(game, c, 'guide', p));
             }
+            yield;
         }
 
-        for (const channel of channels) {
-            const set = matcher.found(channel.name);
-            if (!set) continue;
-            games.forEach((game, i) => { if (matcher.matches(i, set)) add(game, channel, 'event'); });
+        for (let c = 0; c < channels.length; c++) {
+            const set = matcher.foundNorm(names[c]);
+            if (set) games.forEach((game, i) => { if (matcher.matches(i, set)) add(game, channels[c], 'event'); });
+            if (c % 1000 === 999) yield;
         }
     }
 
-    // Broadcasters: every distinct network once over all channels
-    const networks = uniq(games.flatMap((g) => g.broadcasts));
-    if (networks.length) {
-        const byNetwork = new Map(networks.map((n) => [n, []]));
-        const phrases = networks.map((n) => [n, networkPhrases(n)]);
-        for (const channel of channels) {
-            const nameNorm = norm(channel.name);
-            for (const [network, list] of phrases) {
-                if (list.some((p) => isNetworkChannel(nameNorm, p))) byNetwork.get(network).push(channel);
-            }
-        }
-        for (const game of games) {
-            for (const network of game.broadcasts) byNetwork.get(network).forEach((c) => add(game, c, 'network'));
-        }
+    // Broadcasters, then rights holders ESPN doesn't list (beIN Sports, Canal+…).
+    // Each one's channels are found once over all channels, and kept for next time.
+    for (const game of games) {
+        for (const network of game.broadcasts) networkChannels(channels, network).forEach((c) => add(game, c, 'network'));
+        yield;
     }
-
-    // Rights holders ESPN doesn't list (beIN Sports, Canal+…), after its own broadcasters
-    const holders = uniq(games.flatMap((g) => g.league.rights || []));
-    if (holders.length) {
-        const byHolder = new Map(holders.map((h) => [h, []]));
-        for (const channel of channels) {
-            const nameNorm = norm(channel.name);
-            for (const h of holders) if (RIGHTS_HOLDERS[h](nameNorm)) byHolder.get(h).push(channel);
-        }
-        for (const game of games) {
-            for (const h of game.league.rights || []) byHolder.get(h).forEach((c) => add(game, c, 'rights'));
-        }
+    for (const game of games) {
+        for (const h of game.league.rights || []) holderChannels(channels, h).forEach((c) => add(game, c, 'rights'));
+        yield;
     }
 
     const rank = { guide: 0, event: 1, network: 2, rights: 3 };
@@ -497,4 +528,40 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
             || a.channel.name.localeCompare(b.channel.name));
     }
     return result;
+}
+
+/**
+ * For each game, the channels showing it: { [gameId]: [{ channel, how, programme? }] }, best first.
+ * Guide matches need the programme to be on at kickoff.
+ */
+export const matchChannels = (games, channels, xmltvData, favorites = []) => {
+    const steps = matchSteps(games, channels, xmltvData, favorites);
+    for (;;) {
+        const step = steps.next();
+        if (step.done) return step.value;
+    }
+};
+
+const SLICE_MS = 8;
+// One slice per frame, just after the browser draws it (rAF doesn't run in a hidden tab: use a timer there)
+const nextTask = () => new Promise((resolve) => {
+    if (document.hidden) setTimeout(resolve, 0);
+    else requestAnimationFrame(() => setTimeout(resolve, 0));
+});
+
+/**
+ * matchChannels without freezing the page: works in slices of a few milliseconds, letting the
+ * browser draw and handle input in between. Resolves to null if the signal aborts first.
+ */
+export const matchChannelsAsync = async (games, channels, xmltvData, favorites = [], signal) => {
+    const steps = matchSteps(games, channels, xmltvData, favorites);
+    for (;;) {
+        await nextTask();
+        if (signal?.aborted) return null;
+        const until = performance.now() + SLICE_MS;
+        do {
+            const step = steps.next();
+            if (step.done) return step.value;
+        } while (performance.now() < until);
+    }
 };
