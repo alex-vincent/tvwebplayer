@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
+import { useGameStreams } from '../../store/useSportsStore';
 import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer, relabelAacMain } from '../../utils/dolbyTranscoder';
@@ -9,7 +10,8 @@ import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2
+    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
+    ListVideo, SkipForward, Tv
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 1500;
@@ -108,6 +110,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     // For the Stream info panel: { format, audio: [{label, playable}], convertMs, error }
     const [streamInfo, setStreamInfo] = useState({ format: null, audio: [], convertMs: null, error: null });
     const [infoOpen, setInfoOpen] = useState(false);
+    // Played from Sports: the other channels showing the same game
+    const streams = useGameStreams(channel);
+    const [streamsMenuOpen, setStreamsMenuOpen] = useState(false);
     const controlsTimeout = useRef(null);
     // Channel switching: the previous channel's last frame stays up until the new one is playing,
     // instead of a black screen
@@ -137,6 +142,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     };
 
     const leave = useCallback(() => setSelectedChannel(null), [setSelectedChannel]);
+    const playStream = useCallback((next) => {
+        setStreamsMenuOpen(false);
+        if (next) setSelectedChannel(next);
+    }, [setSelectedChannel]);
+    const nextStream = streams?.next;
     // On the watch page, "back to guide" docks the video above the guide and keeps it playing;
     // once docked (or without a watch page) it closes the video
     const backToGuide = useCallback(() => (onShowGuide && !docked ? onShowGuide() : leave()), [onShowGuide, docked, leave]);
@@ -443,6 +453,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 ' ': togglePlay, k: togglePlay, K: togglePlay,
                 m: toggleMute, M: toggleMute,
                 f: toggleFullscreen, F: toggleFullscreen,
+                ...(nextStream ? { n: () => playStream(nextStream), N: () => playStream(nextStream) } : {}),
                 ArrowUp: () => changeVolume(0.1),
                 ArrowDown: () => changeVolume(-0.1),
                 Backspace: backToGuide,
@@ -456,7 +467,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini]);
+    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini, nextStream, playStream]);
 
     const setVolumeTo = useCallback((v) => {
         const video = videoRef.current;
@@ -472,7 +483,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
-    const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen;
+    const showStreams = !!streams && streams.channels.length > 1 && !docked;
+    const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
 
     return (
         <div
@@ -507,14 +519,30 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/70 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
                             <AlertTriangle className="mx-auto text-amber-400" size={28} aria-hidden="true" />
                             <p>{blocked ? insecureUrlMessage('This channel') : error}</p>
-                            {error && (
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
-                                >
-                                    <RotateCcw size={16} aria-hidden="true" />
-                                    Try again
-                                </button>
+                            {(error || nextStream) && (
+                                <div className="flex flex-wrap justify-center gap-2">
+                                    {nextStream && (
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); playStream(nextStream); }}
+                                            title={`Another channel showing ${streams.title} (N)`}
+                                            className="inline-flex items-center gap-2 max-w-full px-4 py-2 rounded-lg bg-white text-black font-medium hover:bg-white/90"
+                                        >
+                                            <SkipForward size={16} aria-hidden="true" className="flex-shrink-0" />
+                                            <span className="truncate">Try {nextStream.name}</span>
+                                        </button>
+                                    )}
+                                    {error && (
+                                        <button
+                                            onClick={(e) => { e.stopPropagation(); setReloadKey((k) => k + 1); }}
+                                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium ${nextStream
+                                                ? 'bg-white/10 text-white border border-white/20 hover:bg-white/20'
+                                                : 'bg-white text-black hover:bg-white/90'}`}
+                                        >
+                                            <RotateCcw size={16} aria-hidden="true" />
+                                            Try again
+                                        </button>
+                                    )}
+                                </div>
                             )}
                             {!docked && <p className="text-white/60 text-xs">{blocked ? 'It can still play in VLC:' : 'Or play it in VLC:'}</p>}
                             <ExternalPlayerButtons url={streamUrl} title={title} onBeforeOpen={stopForExternal} light={blocked} />
@@ -581,7 +609,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold mr-2">
                                     <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
                                 </span>
-                                {group}
+                                {streams ? streams.title : group}
                                 {dolbyStatus === 'active' && (
                                     <span
                                         className="ml-2 px-1.5 py-0.5 rounded border border-white/25 text-[0.625rem] font-semibold tracking-wide text-white/80 align-middle"
@@ -675,8 +703,49 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                     ) : <span />}
 
                     <div className={`flex items-center justify-end ${docked ? 'gap-0' : 'gap-1 sm:gap-3'}`}>
+                        {showStreams && (
+                            <div className="relative">
+                                <button
+                                    onClick={(e) => { e.stopPropagation(); setStreamsMenuOpen((open) => !open); setInfoOpen(false); setAudioMenuOpen(false); }}
+                                    aria-label={`Channels showing ${streams.title}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={streamsMenuOpen}
+                                    title={`Channels showing ${streams.title} (N for the next one)`}
+                                    className="flex items-center gap-1.5 p-2 sm:px-3 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition"
+                                >
+                                    <ListVideo size={22} aria-hidden="true" />
+                                    <span className="hidden sm:inline text-sm font-medium tabular-nums">{streams.index + 1} of {streams.channels.length}</span>
+                                </button>
+                                {streamsMenuOpen && (
+                                    <div
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                    >
+                                        <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Channels showing {streams.title}</p>
+                                        <ul role="menu" aria-label={`Channels showing ${streams.title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
+                                            {streams.channels.map((c, i) => (
+                                                <li key={c.url || c.name} role="none">
+                                                    <button
+                                                        role="menuitemradio"
+                                                        aria-checked={i === streams.index}
+                                                        onClick={() => playStream(i === streams.index ? null : c)}
+                                                        className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-white/10"
+                                                    >
+                                                        <Check size={16} className={`flex-shrink-0 ${i === streams.index ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />
+                                                        <span className="w-6 h-6 rounded bg-white/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                                                            {c.logo ? <img src={c.logo} alt="" className="w-5 h-5 object-contain" /> : <Tv size={12} className="text-white/50" aria-hidden="true" />}
+                                                        </span>
+                                                        <span className="flex-1 truncate">{c.name}</span>
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                         <div className="relative">
-                            <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); }}>
+                            <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); setStreamsMenuOpen(false); }}>
                                 <Info size={22} />
                             </IconButton>
                             {infoOpen && (
@@ -722,7 +791,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         </div>
                         {audioTracks.length > 1 && (
                             <div className="relative">
-                                <IconButton label="Audio track" onClick={() => { setAudioMenuOpen((open) => !open); setInfoOpen(false); }}>
+                                <IconButton label="Audio track" onClick={() => { setAudioMenuOpen((open) => !open); setInfoOpen(false); setStreamsMenuOpen(false); }}>
                                     <Languages size={22} />
                                 </IconButton>
                                 {audioMenuOpen && (
