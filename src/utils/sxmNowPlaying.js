@@ -4,8 +4,11 @@
  * Source: xmplaylist.com's play feed, the last 1,000 plays across all channels (about the last
  * 20 minutes), so one request covers nearly every channel. Like the channel list (siriusxm.js) it
  * is unofficial and may change; when it can't be reached, cards show the channel's genre instead.
- * xmplaylist allows 60 requests a minute and caches the feed for two minutes, so it's asked at
- * most every two minutes, and only while the Radio tab is open and the window is visible.
+ * xmplaylist allows 60 requests a minute and caches the feed for two minutes, so asking more often
+ * only gets the same copy back. Instead it's asked again just after the copy it sent goes stale
+ * (its Cache-Control max-age minus its Age), when xmplaylist makes a new one: so songs show up
+ * at most about two minutes late, a minute on average, for one download every two minutes.
+ * Only while the Radio tab is open and the window is visible.
  * The desktop app asks xmplaylist directly; the web app goes through /api/sxm-now-playing, which
  * also slims the 1.4 MB feed down to a few kB.
  */
@@ -13,10 +16,26 @@ import { isElectron } from './urlPolicy.js';
 
 export const SXM_FEED_URL = 'https://xmplaylist.com/api/feed';
 
-const REFRESH_MS = 2 * 60 * 1000;
+// Never sooner or later than this after a download, whatever the copy says about itself
+const MIN_WAIT_MS = 15 * 1000;
+const MAX_WAIT_MS = 2 * 60 * 1000;
+// Asking a moment after the copy goes stale, so the cache in between has let it go too
+const SLACK_MS = 3000;
+const RETRY_MS = 60 * 1000;
 const TIMEOUT_MS = 10000;
 // A song older than this is probably over: the channel may be on a talk break or the feed behind
 const CURRENT_MS = 12 * 60 * 1000;
+
+/**
+ * Seconds until a response's cached copy goes stale: its Cache-Control max-age less its Age
+ * (how long a cache has held it), or null when it doesn't say. May be 0 or less.
+ */
+export const secondsFresh = (headers) => {
+    const maxAge = /(?:^|[\s,])max-age=(\d+)/i.exec(headers.get('cache-control') || '');
+    if (!maxAge) return null;
+    const age = Number.parseInt(headers.get('age'), 10);
+    return Number(maxAge[1]) - (Number.isFinite(age) ? age : 0);
+};
 
 const text = (s) => (typeof s === 'string' ? s.trim() : '');
 
@@ -46,21 +65,24 @@ const listeners = new Set();
 let users = 0;
 let timer = null;
 let inFlight = null;
-let lastFetch = 0;
+let nextAt = 0; // when the copy we have goes stale, so it's worth asking again
 
 const download = async () => {
     const response = await fetch(isElectron ? SXM_FEED_URL : '/api/sxm-now-playing', { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!response.ok) throw new Error(`SiriusXM feed: ${response.status}`);
+    const fresh = secondsFresh(response.headers);
     const json = await response.json();
     // The desktop app gets xmplaylist's full feed, the web function an already slim one
-    return Array.isArray(json?.results) ? slimFeed(json) : json;
+    return { next: Array.isArray(json?.results) ? slimFeed(json) : json, fresh };
 };
 
 const refresh = () => {
-    if (inFlight || document.hidden || Date.now() - lastFetch < REFRESH_MS - 5000) return inFlight;
-    lastFetch = Date.now();
+    if (inFlight || document.hidden || Date.now() < nextAt) return inFlight;
+    nextAt = Date.now() + RETRY_MS; // if it fails
     inFlight = download()
-        .then((next) => {
+        .then(({ next, fresh }) => {
+            const wait = fresh === null ? MAX_WAIT_MS : fresh * 1000 + SLACK_MS;
+            nextAt = Date.now() + Math.min(Math.max(wait, MIN_WAIT_MS), MAX_WAIT_MS);
             if (!next || typeof next !== 'object') return;
             plays = next;
             version++;
@@ -71,18 +93,29 @@ const refresh = () => {
     return inFlight;
 };
 
-const onVisible = () => { if (!document.hidden) refresh(); };
+// Refreshes when due, then waits for the next time it will be
+const tick = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (!users || document.hidden) return; // onVisible picks it up again
+    Promise.resolve(refresh()).finally(() => {
+        if (!users || document.hidden || inFlight) return;
+        clearTimeout(timer);
+        timer = setTimeout(tick, Math.max(nextAt - Date.now(), 1000));
+    });
+};
+
+const onVisible = () => { if (!document.hidden) tick(); };
 
 /** Starts keeping the feed fresh; the returned function stops it (once nothing else needs it). */
 export const startSxmNowPlaying = () => {
     if (users++ === 0) {
-        refresh();
-        timer = setInterval(refresh, REFRESH_MS);
+        tick();
         document.addEventListener('visibilitychange', onVisible);
     }
     return () => {
         if (--users > 0) return;
-        clearInterval(timer);
+        clearTimeout(timer);
         timer = null;
         document.removeEventListener('visibilitychange', onVisible);
     };
