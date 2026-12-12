@@ -88,9 +88,50 @@ export const parseLrc = (lrc) => {
 
 const lyricsCache = new Map();
 
+/*
+ * LRCLIB's rules (https://lrclib.net/docs, "Implementation requirements"): apps name themselves,
+ * and after a 429 or 503 they wait at least the Retry-After seconds, plus a little random extra,
+ * or they can be banned for a while. Browsers don't let a page set User-Agent, so the app
+ * uses the Lrclib-Client header LRCLIB accepts instead (it allows that header from web pages).
+ */
+const LRCLIB_HEADERS = {
+    'Lrclib-Client': `radio-player ${typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}`,
+};
+let lrclibPausedUntil = 0;
+
+/** Thrown while LRCLIB has asked us to wait; retryAt says when (Date.now() terms). */
+export class LyricsBusyError extends Error {
+    constructor(retryAt) {
+        super('LRCLIB is busy. Lyrics will load in a moment.');
+        this.retryAt = retryAt;
+    }
+}
+
+/** Seconds from a Retry-After header ("120" or an HTTP date), or null. */
+const retryAfterSeconds = (value) => {
+    if (!value) return null;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds);
+    const at = Date.parse(value);
+    return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1000) : null;
+};
+
+const askLrclib = async (path) => {
+    if (Date.now() < lrclibPausedUntil) throw new LyricsBusyError(lrclibPausedUntil);
+    const response = await fetch(`https://lrclib.net/api/${path}`, { headers: LRCLIB_HEADERS });
+    if (response.status === 429 || response.status === 503) {
+        // Without the header: a minute for too many requests, a few seconds when overloaded
+        const seconds = retryAfterSeconds(response.headers.get('Retry-After')) ?? (response.status === 429 ? 60 : 5);
+        const until = Date.now() + Math.max(1, seconds) * 1000 * (1 + Math.random() * 0.3);
+        lrclibPausedUntil = Math.max(lrclibPausedUntil, until);
+        throw new LyricsBusyError(lrclibPausedUntil);
+    }
+    return response;
+};
+
 /**
  * Lyrics for a song: { synced: [{ t, text }] | null, plain: string | null, instrumental } or null
- * if LRCLIB doesn't have it.
+ * if LRCLIB doesn't have it. Rejects with LyricsBusyError while LRCLIB asks us to wait.
  */
 export const fetchLyrics = ({ artist, title, durationMs }) => {
     const key = `${clean(artist)}\n${clean(title)}`.toLowerCase();
@@ -106,11 +147,11 @@ export const fetchLyrics = ({ artist, title, durationMs }) => {
         if (artist) {
             const exact = new URLSearchParams(params);
             if (durationMs) exact.set('duration', String(Math.round(durationMs / 1000)));
-            const r = await fetch(`https://lrclib.net/api/get?${exact}`);
+            const r = await askLrclib(`get?${exact}`);
             if (r.ok) return toLyrics(await r.json());
         }
         // No exact match (or no artist): search, preferring results with timed lyrics
-        const r = await fetch(`https://lrclib.net/api/search?${params}`);
+        const r = await askLrclib(`search?${params}`);
         if (!r.ok) return null;
         const results = await r.json();
         return toLyrics(results.find((x) => x.syncedLyrics) || results.find((x) => x.plainLyrics) || results[0]);
