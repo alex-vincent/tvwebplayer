@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
@@ -26,6 +26,59 @@ const IconButton = ({ label, onClick, active, children }) => (
         {children}
     </button>
 );
+
+/**
+ * A pill behind the section tabs that slides and stretches to the selected tab.
+ * Placed straight on the element (no re-render per move); jumps without sliding on first show,
+ * on resize and when coming back from Settings, so it only animates when the user switches tabs.
+ */
+const useSlidingIndicator = (activeId, ids) => {
+    const navRef = useRef(null);
+    const pillRef = useRef(null);
+    const tabRefs = useRef({});
+    const shown = useRef(false);
+    const active = useRef(activeId);
+    active.current = activeId;
+
+    const place = (animate) => {
+        const pill = pillRef.current;
+        if (!navRef.current || !pill) { shown.current = false; return; }
+        const tab = active.current && tabRefs.current[active.current];
+        if (!tab) {
+            pill.style.opacity = '0';
+            shown.current = false;
+            return;
+        }
+        pill.style.transition = animate ? '' : 'none';
+        pill.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
+        pill.style.width = `${tab.offsetWidth}px`;
+        pill.style.height = `${tab.offsetHeight}px`;
+        pill.style.opacity = '1';
+        if (!animate) {
+            pill.getBoundingClientRect(); // apply the jump before turning transitions back on
+            pill.style.transition = '';
+        }
+        shown.current = true;
+    };
+
+    useLayoutEffect(() => place(shown.current), [activeId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Labels hide on narrow screens and the font can load late: follow without sliding.
+    // An observer reports once as soon as it starts watching; that first report is skipped.
+    useLayoutEffect(() => {
+        if (!navRef.current) return undefined;
+        let started = false;
+        const observer = new ResizeObserver(() => {
+            if (started) place(false);
+            started = true;
+        });
+        observer.observe(navRef.current);
+        Object.values(tabRefs.current).forEach((el) => el && observer.observe(el));
+        return () => observer.disconnect();
+    }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    return { navRef, pillRef, tabRef: (id) => (el) => { tabRefs.current[id] = el; } };
+};
 
 /** Which playlist source is in use, for the account chip. */
 const useSource = () => useStore(useShallow((s) => {
@@ -56,6 +109,8 @@ const TopBar = () => {
         : s.needs === 'radio' ? hasRadio
             : hasChannels && (s.id !== 'sports' || sportsEnabled)));
     const source = useSource();
+    const activeSection = forceShowPlaylistManager ? null : section;
+    const { navRef, pillRef, tabRef } = useSlidingIndicator(activeSection, sections.map((x) => x.id).join());
 
     const openSettings = () => {
         useStore.getState().setSelectedChannel(null);
@@ -77,19 +132,25 @@ const TopBar = () => {
 
             {/* Center: sections */}
             {sections.length > 1 && (
-                <nav role="tablist" aria-label="Section" className="flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                <nav ref={navRef} role="tablist" aria-label="Section" className="relative flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                    <span
+                        ref={pillRef}
+                        aria-hidden="true"
+                        className="absolute top-0 left-0 rounded-md bg-tv-text/15 opacity-0 pointer-events-none will-change-transform transition-[transform,width,height,opacity] duration-[420ms] ease-[cubic-bezier(0.34,1.3,0.5,1)]"
+                    />
                     {sections.map(({ id, label, icon: Icon }) => {
-                        const active = section === id && !forceShowPlaylistManager;
+                        const active = activeSection === id;
                         return (
                             <button
                                 key={id}
+                                ref={tabRef(id)}
                                 role="tab"
                                 aria-selected={active}
                                 aria-label={label}
                                 title={label}
                                 onClick={() => setSection(id)}
-                                className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition ${active
-                                    ? 'bg-tv-text/15 text-tv-text'
+                                className={`relative flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition-colors duration-300 ${active
+                                    ? 'text-tv-text'
                                     : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
                             >
                                 {/* Up 1px: Geist's letters sit a little high in their line, so a centred icon looks low */}
