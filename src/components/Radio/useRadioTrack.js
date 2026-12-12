@@ -40,11 +40,11 @@ export const useStreamMetadata = (audioRef, station) => {
     }, [station?.url]); // eslint-disable-line react-hooks/exhaustive-deps
 };
 
-/** Fills in album art, album and an Apple Music link for the song on now. */
+/** Fills in album art and album for the song on now. */
 export const useSongDetails = (track) => {
     const key = track ? `${track.artist}\n${track.title}` : '';
     useEffect(() => {
-        if (!track || (track.art && track.links?.apple)) return;
+        if (!track || track.art) return;
         let cancelled = false;
         lookupSong(track).then((info) => {
             const current = useStore.getState().radioTrack;
@@ -62,8 +62,8 @@ export const useSongDetails = (track) => {
 };
 
 /**
- * Identify: records a few seconds of the station and asks AudD what it is.
- * state: idle | listening | searching | nomatch | error | needs-token
+ * Identify: records a few seconds of the station and asks Shazam what it is.
+ * state: idle | listening | searching | nomatch | error
  */
 export const useIdentify = (audioRef, station) => {
     const [result, setResult] = useState({ state: 'idle' });
@@ -81,8 +81,6 @@ export const useIdentify = (audioRef, station) => {
 
     const identify = useCallback(async () => {
         const audio = audioRef.current;
-        const token = useStore.getState().radioIdentifyToken;
-        if (!token) { setResult({ state: 'needs-token' }); return; }
         if (!audio || audio.paused) { setResult({ state: 'error', message: 'Play the station first.' }); return; }
         const id = ++run.current;
         setResult({ state: 'listening' });
@@ -90,7 +88,7 @@ export const useIdentify = (audioRef, station) => {
             const clip = await recordClip(audio);
             if (id !== run.current) return;
             setResult({ state: 'searching' });
-            const track = await identifyClip(clip, token);
+            const track = await identifyClip(clip);
             if (id !== run.current) return;
             if (!track) { setResult({ state: 'nomatch' }); return; }
             useStore.getState().setRadioTrack(track);
@@ -102,17 +100,4 @@ export const useIdentify = (audioRef, station) => {
 
     const dismiss = useCallback(() => setResult({ state: 'idle' }), []);
     return { ...result, busy: result.state === 'listening' || result.state === 'searching', identify, dismiss };
-};
-
-/** Opens Settings at the Radio section (for the AudD token). */
-export const openRadioSettings = () => {
-    useStore.getState().setRadioLyricsOpen(false);
-    useStore.getState().setForceShowPlaylistManager(true);
-    const started = Date.now();
-    const scroll = () => {
-        const el = document.getElementById('radio-settings');
-        if (el) { el.scrollIntoView({ block: 'start' }); el.querySelector('input')?.focus({ preventScroll: true }); }
-        else if (Date.now() - started < 2000) requestAnimationFrame(scroll);
-    };
-    setTimeout(scroll, 50);
 };

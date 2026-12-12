@@ -1,12 +1,15 @@
 /**
  * What song is on the radio: from the stream's own metadata, or by identifying a recorded clip
- * (AudD), plus artwork and links (iTunes Search) and lyrics (LRCLIB). All three services
- * allow requests straight from the browser.
+ * (Shazam, see shazam.js), plus artwork and links
+ * (iTunes Search) and lyrics (LRCLIB).
  *
  * A track: { artist, title, album?, art?, durationMs?, startedAt?, source: 'stream' | 'identify',
  *            links: { apple?, spotify?, songlink? } }
  * startedAt is when the song started, in Date.now() terms, if known; lyrics follow it.
  */
+
+import { signatureFromAudioBlob, shazamTagUrl, shazamTagBody, trackFromShazam } from './shazam';
+import { isElectron } from './urlPolicy';
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
@@ -69,9 +72,6 @@ export const lookupSong = async ({ artist, title }) => {
     return promise;
 };
 
-export const spotifySearchUrl = ({ artist, title }) =>
-    `https://open.spotify.com/search/${encodeURIComponent(clean(`${artist} ${title}`))}`;
-
 /* ---------- Lyrics (LRCLIB) ---------- */
 
 /** "[01:23.45] line" → [{ t: seconds, text }], in order. */
@@ -122,9 +122,9 @@ export const fetchLyrics = ({ artist, title, durationMs }) => {
     return promise;
 };
 
-/* ---------- Identify (record a clip, ask AudD) ---------- */
+/* ---------- Identify (record a clip, ask Shazam) ---------- */
 
-export const IDENTIFY_SECONDS = 8;
+export const IDENTIFY_SECONDS = 12; // what Shazam fingerprints (ShazamIO's default)
 
 const webAudioTaps = new WeakMap(); // audio element → MediaStream, for browsers without captureStream
 
@@ -180,43 +180,39 @@ export const recordClip = (audio, seconds = IDENTIFY_SECONDS) => new Promise((re
     setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, seconds * 1000);
 });
 
-/** "01:23" or "1:02:03" → seconds. */
-const timecodeSeconds = (tc) => String(tc || '').split(':').reduce((sum, n) => sum * 60 + (Number(n) || 0), 0);
+/** Asks Shazam: straight from the desktop app; through our /api/shazam function on the web (no CORS). */
+const askShazam = async (signature) => {
+    const json = { 'Content-Type': 'application/json' };
+    const response = isElectron
+        ? await fetch(shazamTagUrl(), { method: 'POST', headers: json, body: JSON.stringify(shazamTagBody(signature)) })
+        : await fetch('/api/shazam', {
+            method: 'POST',
+            headers: json,
+            body: JSON.stringify({ signature, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+        });
+    if (response.status === 429) throw new Error('Shazam is busy. Try again in a minute.');
+    if (!response.ok) throw new Error(`Shazam returned an error (${response.status}).`);
+    return response.json();
+};
 
-/**
- * Sends a clip to AudD (needs the user's API token). Resolves a track, or null if nothing matched.
- */
-export const identifyClip = async ({ blob, startedAt }, token) => {
-    const form = new FormData();
-    form.append('api_token', token);
-    form.append('return', 'apple_music,spotify');
-    form.append('file', blob, `clip.${/mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm'}`);
-    const response = await fetch('https://api.audd.io/', { method: 'POST', body: form });
-    if (!response.ok) throw new Error(`The identify service returned ${response.status}.`);
-    const data = await response.json();
-    if (data.status !== 'success') {
-        const code = data.error?.error_code;
-        throw new Error(code === 900 || code === 901 || code === 19
-            ? 'Your AudD API token was refused. Check it in Settings.'
-            : data.error?.error_message || 'The identify service returned an error.');
+/** Identifies a clip with Shazam. Resolves a track, or null if nothing matched. */
+const identifyWithShazam = async ({ blob, startedAt }) => {
+    let signature;
+    try {
+        signature = await signatureFromAudioBlob(blob);
+    } catch {
+        throw new Error("Couldn't read the recorded audio.");
     }
-    const r = data.result;
-    if (!r) return null;
-    const apple = r.apple_music;
-    const spotify = r.spotify;
+    const found = trackFromShazam(await askShazam(signature));
+    if (!found) return null;
+    const { offsetSeconds, ...track } = found;
     return {
-        artist: r.artist,
-        title: r.title,
-        album: r.album || apple?.albumName || spotify?.album?.name,
-        art: spotify?.album?.images?.[0]?.url || apple?.artwork?.url?.replace('{w}', '600').replace('{h}', '600'),
-        durationMs: spotify?.duration_ms || apple?.durationInMillis,
-        // The clip started this far into the song
-        startedAt: startedAt - timecodeSeconds(r.timecode) * 1000,
+        ...track,
+        // Shazam says where in the song the fingerprinted part starts
+        startedAt: startedAt + (signature.segmentStartSeconds || 0) * 1000 - offsetSeconds * 1000,
         source: 'identify',
-        links: {
-            apple: apple?.url,
-            spotify: spotify?.external_urls?.spotify,
-            songlink: r.song_link,
-        },
     };
 };
+
+/** Identifies a clip with Shazam (free, no key). Resolves a track, or null if nothing matched. */
+export const identifyClip = identifyWithShazam;
