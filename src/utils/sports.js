@@ -338,6 +338,19 @@ export const progressOf = (game) => {
     return null;
 };
 
+// About how long a game is on air from its start time, in minutes (soccer and the rest: see replayWindow)
+const ON_AIR = { nfl: 210, ncaaf: 225, cfl: 195, nba: 165, wnba: 135, ncaam: 150, nhl: 165, mlb: 195, ufc: 300, f1: 150 };
+
+/**
+ * The stretch of a channel's catch-up to play for a finished game: from just before the start
+ * to its usual length later, or to the end of the guide's programme for it if that's later.
+ */
+export const replayWindow = (game, programme) => {
+    const startMs = !game.timeKnown && programme ? programme.startMs : game.startMs - 5 * MINUTE;
+    const minutes = ON_AIR[game.league.id] ?? (isSoccer(game) ? 130 : 180);
+    return { startMs, endMs: Math.max(startMs + minutes * MINUTE, programme?.endMs || 0) };
+};
+
 /* ------------------------------------------------------------- matching */
 
 /** Finds which game aliases occur in a text, as whole words. */

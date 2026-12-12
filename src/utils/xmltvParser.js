@@ -3,8 +3,11 @@
  */
 import EpgWorker from './epgWorker.js?worker&inline';
 import { requireHttps } from './urlPolicy';
+import { catchupDays } from './catchup';
 
 const HOUR = 60 * 60 * 1000;
+// Channels with catch-up keep this much of their past guide, so earlier games can be found on them
+const CATCHUP_GUIDE_MS = 4 * 24 * HOUR;
 
 /** Keys a channel may be listed under in an XMLTV file. */
 const channelKeys = (channel) => {
@@ -18,13 +21,15 @@ const channelKeys = (channel) => {
 
 /**
  * Download and parse an XMLTV file in a background worker.
- * Keeps only the given channels and programmes from 2h ago to 36h ahead.
+ * Keeps only the given channels and programmes from 2h ago to 36h ahead (4 days ago for channels
+ * with catch-up, whose past programmes can still be played).
  * @returns {Promise<Object>} { channelKey: [{ title, description, startMs, endMs }] }
  */
 export const loadEPG = (url, channels = []) => {
     requireHttps(url, 'The EPG URL');
 
     const keys = [...new Set(channels.flatMap(channelKeys))];
+    const pastKeys = [...new Set(channels.filter((c) => catchupDays(c) > 0).flatMap(channelKeys))];
     const now = Date.now();
 
     return new Promise((resolve, reject) => {
@@ -42,7 +47,7 @@ export const loadEPG = (url, channels = []) => {
             worker.terminate();
             reject(new Error(event.message || 'EPG worker failed'));
         };
-        worker.postMessage({ url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR });
+        worker.postMessage({ url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS });
     });
 };
 

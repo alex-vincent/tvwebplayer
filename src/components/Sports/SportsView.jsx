@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
-import { useSportsStore } from '../../store/useSportsStore';
-import { fetchDay, fetchAhead, matchChannelsAsync, progressOf, isSoccer, LEAGUES, DAY } from '../../utils/sports';
+import { useSportsStore, sameChannel } from '../../store/useSportsStore';
+import { fetchDay, fetchAhead, matchChannelsAsync, progressOf, isSoccer, replayWindow, LEAGUES, DAY } from '../../utils/sports';
+import { replayChannel, catchupDays } from '../../utils/catchup';
 import { loadEPG } from '../../utils/xmltvParser';
-import { xtreamXmltvUrl } from '../../utils/xtreamClient';
+import { xtreamXmltvUrl, fetchXtreamCatchup } from '../../utils/xtreamClient';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
-import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X } from 'lucide-react';
+import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X, History } from 'lucide-react';
 
 const MINUTE = 60 * 1000;
-const DAYS_BACK = 1; // Yesterday, for results
+// Results of the last few days: games on channels with catch-up can be played back from them
+const DAYS_BACK = 3;
 const DAYS_AHEAD = 7;
 
 const STATUSES = [
@@ -62,7 +64,9 @@ const playChannel = (channel, game, channels) => {
     useStore.getState().setSelectedChannel(channel);
 };
 
-const channelHint = ({ channel, how, programme }) => (how === 'guide'
+const channelHint = ({ channel, how, programme, replay }) => (replay
+    ? `Replay on ${channel.name}, from ${timeOf(replay.replay.startMs)}`
+    : how === 'guide'
     ? `${channel.name}: ${programme.title}${programme.subTitle ? ` (${programme.subTitle})` : ''} at ${timeOf(programme.startMs)}`
     : how === 'event' ? `${channel.name}: event channel`
         : how === 'rights' ? `${channel.name}: has this competition in some countries` : `${channel.name}: broadcaster`);
@@ -140,6 +144,21 @@ const GameMenu = ({ game, className = '' }) => {
 // Found in the guide or the channel's own name; the rest are channels of the game's broadcasters
 const CONFIRMED = new Set(['guide', 'event']);
 
+/**
+ * The channels a finished game can be played back from, with their catch-up: the matches that have
+ * it, each with `replay`, the channel to play. Those found in the guide or by name if there are any.
+ */
+const replaysFor = (game, matches, now) => {
+    if (game.state !== 'post' || !matches?.length) return [];
+    const list = matches.flatMap((m) => {
+        const { startMs, endMs } = replayWindow(game, m.programme);
+        const replay = replayChannel(m.channel, startMs, endMs, gameTitle(game), now);
+        return replay ? [{ ...m, replay }] : [];
+    });
+    const confirmed = list.filter((m) => CONFIRMED.has(m.how));
+    return confirmed.length ? confirmed : list;
+};
+
 const ChannelLogo = ({ src }) => {
     const [failed, setFailed] = useState(false);
     return src && !failed
@@ -150,7 +169,7 @@ const ChannelLogo = ({ src }) => {
 /** A channel showing the game, with its logo: plays it. playing: it's the one in the video bar. */
 const ChannelChip = ({ match, onPlay, playing }) => (
     <button
-        onClick={() => { if (!playing) onPlay(match.channel); }}
+        onClick={() => { if (!playing) onPlay(match); }}
         title={playing ? `Playing ${match.channel.name}` : channelHint(match)}
         aria-current={playing ? 'true' : undefined}
         className={`flex items-center gap-1.5 min-w-0 max-w-full pl-1 pr-2.5 py-1 rounded-lg border transition text-left ${playing
@@ -161,39 +180,44 @@ const ChannelChip = ({ match, onPlay, playing }) => (
             <ChannelLogo src={match.channel.logo} />
         </span>
         <span className="truncate text-xs font-medium text-tv-text">{match.channel.name}</span>
-        {playing && <span className="w-1.5 h-1.5 rounded-full bg-tv-live animate-pulse flex-shrink-0" aria-hidden="true" />}
+        {playing && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${match.replay ? 'bg-tv-accent-fg' : 'bg-tv-live animate-pulse'}`} aria-hidden="true" />}
     </button>
 );
-
-const sameChannel = (a, b) => !!a && !!b && (a === b || (a.url ? a.url === b.url : a.name === b.name));
 
 /**
  * The channels showing a game, best first, as small chips with their logos. When the guide or an event
  * channel names the game, only those: a broadcaster has many channels that aren't showing it.
- * matches is null while they're being looked for.
+ * matches is null while they're being looked for. replays (from replaysFor): the game is over and
+ * these play it back from the channels' catch-up.
  */
-const Watch = ({ game, matches, shownCount = 2 }) => {
+const Watch = ({ game, matches, replays = null, shownCount = 2 }) => {
     const [expanded, setExpanded] = useState(false);
     // The channel playing in the video bar, when it was started from this game
     const playing = useStore((s) => s.selectedChannel);
     const watchingThis = useSportsStore((s) => s.watching?.id === game.id);
-    if (!matches) {
+    if (!matches && !replays) {
         return (
             <p className="flex items-center gap-1.5 text-xs text-tv-subtle">
                 <Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /> Finding channels…
             </p>
         );
     }
-    const confirmed = matches.filter((m) => CONFIRMED.has(m.how));
-    const list = confirmed.length ? confirmed : matches;
-    if (!list.length) return <p className="text-xs text-tv-subtle">Not found on your channels</p>;
+    const confirmed = replays ? [] : matches.filter((m) => CONFIRMED.has(m.how));
+    const list = replays || (confirmed.length ? confirmed : matches);
+    if (!list.length) return replays ? null : <p className="text-xs text-tv-subtle">Not found on your channels</p>;
 
-    const isPlaying = (m) => watchingThis && sameChannel(m.channel, playing);
+    const streamOf = (m) => m.replay || m.channel;
+    const isPlaying = (m) => watchingThis && sameChannel(streamOf(m), playing);
     // Keep the playing channel in view even when it's past the first few
     const shown = expanded ? list : list.filter((m, i) => i < shownCount || isPlaying(m));
-    const play = (channel) => playChannel(channel, game, list.map((m) => m.channel));
+    const play = (m) => playChannel(streamOf(m), game, list.map(streamOf));
     return (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+            {replays && (
+                <span className="flex items-center gap-1 pr-0.5 text-[0.6875rem] font-semibold text-tv-muted">
+                    <History size={12} aria-hidden="true" /> Replay
+                </span>
+            )}
             {shown.map((m) => <ChannelChip key={m.channel.url || m.channel.name} match={m} onPlay={play} playing={isPlaying(m)} />)}
             {list.length > shown.length || expanded ? (
                 <button
@@ -262,6 +286,7 @@ const LiveCard = ({ game, matches, followedKeys }) => {
 /** A small card for a game later on, or one that's over. */
 const GameTile = ({ game, matches, now, followedKeys }) => {
     const final = game.state === 'post';
+    const replays = final ? replaysFor(game, matches, now) : null;
     const soon = game.startMs - now;
     const fav = game.teams.some((t) => followedKeys.has(t.key));
     const when = final ? (game.detail || 'Final') : game.timeKnown ? timeOf(game.startMs) : 'Time TBD';
@@ -291,15 +316,17 @@ const GameTile = ({ game, matches, now, followedKeys }) => {
             ) : (
                 <p className="text-[0.8125rem] font-semibold text-tv-text leading-snug">{game.name}</p>
             )}
-            {!final && <div className="mt-auto pt-0.5"><Watch game={game} matches={matches} /></div>}
+            {(!final || replays.length > 0) && <div className="mt-auto pt-0.5"><Watch game={game} matches={matches} replays={replays} /></div>}
         </article>
     );
 };
 
 /** A team you follow and its game now, today or next. */
-const TeamCard = ({ team, game, matches, today, editing, onUnfollow }) => {
+const TeamCard = ({ team, game, matches, today, now, editing, onUnfollow }) => {
     let line = 'No games in the next week';
     let tone = 'text-tv-subtle';
+    // A game that's over: played back from catch-up, if its channels have it
+    const replays = game?.state === 'post' ? replaysFor(game, matches, now) : null;
     if (game) {
         const me = game.teams.find((t) => t.key === team.key);
         const them = game.teams.find((t) => t.key !== team.key);
@@ -315,7 +342,7 @@ const TeamCard = ({ team, game, matches, today, editing, onUnfollow }) => {
             <div className="flex-1 min-w-0 flex flex-col gap-1">
                 <span className="font-semibold text-tv-text truncate">{team.name}</span>
                 <span className={`text-xs truncate ${tone}`}>{line}</span>
-                {game && game.state !== 'post' && <div className="pt-1"><Watch game={game} matches={matches} /></div>}
+                {game && (!replays || replays.length > 0) && <div className="pt-1"><Watch game={game} matches={matches} replays={replays} /></div>}
             </div>
             {editing && (
                 <button
@@ -392,6 +419,31 @@ const useGuide = () => {
     return { hasGuide: !!xmltvData, canLoad: !!epgUrl, ...state, load };
 };
 
+let catchupLookup = null; // the Xtream server asked once per session, see useXtreamCatchup
+
+/**
+ * Xtream channels saved before catch-up was read don't say whether they have it: ask the server
+ * once, then reload the guide so their past programmes are kept (see loadEPG).
+ */
+const useXtreamCatchup = (reloadGuide) => {
+    const creds = useStore((s) => s.xtreamCredentials);
+    const unknown = useStore((s) => {
+        const first = s.channels[0];
+        return !!s.xtreamCredentials?.url && !!first?.url?.startsWith(s.xtreamCredentials.url) && first.catchup === undefined;
+    });
+    useEffect(() => {
+        if (!unknown || catchupLookup) return;
+        const { url, user, pass } = creds;
+        catchupLookup = fetchXtreamCatchup(url, user, pass).then((byId) => {
+            const { channels, xtreamCredentials } = useStore.getState();
+            if (xtreamCredentials?.url !== url) return;
+            const updated = channels.map((c) => (byId.has(String(c.id)) ? { ...c, catchup: byId.get(String(c.id)) } : c));
+            useStore.setState({ channels: updated });
+            if (updated.some((c) => catchupDays(c) > 0) && useStore.getState().xmltvData) reloadGuide();
+        }).catch((err) => console.warn('Could not check catch-up:', err));
+    }, [unknown]); // eslint-disable-line react-hooks/exhaustive-deps
+};
+
 /**
  * Finding the games on a big playlist and guide takes a moment, and this page is rebuilt every time
  * Sports is opened: keep the last result of each list (the day's games, your teams' next games),
@@ -464,6 +516,7 @@ const SportsView = () => {
         toggleFollow: s.toggleFollow, showLeague: s.showLeague, showGames: s.showGames,
     })));
     const guide = useGuide();
+    useXtreamCatchup(guide.load);
     const [now, setNow] = useState(() => Date.now());
     const today = startOfDay(now);
     // Days from today: after midnight "Today" moves on with the clock
@@ -549,6 +602,7 @@ const SportsView = () => {
     const showTeams = isToday && status === 'all' && followed.length > 0 && picked.every((id) => id === 'following');
 
     const others = matches ? unhidden.length - mine.length : 0;
+    const replayable = matches ? mine.filter((g) => replaysFor(g, matches[g.id], now).length > 0).length : 0;
     const hiddenHere = hiddenGames.filter((id) => games.some((g) => g.id === id));
     const days = Array.from({ length: DAYS_BACK + DAYS_AHEAD }, (_, i) => i - DAYS_BACK);
     const nothing = !live.length && !upcoming.length && !finished.length;
@@ -566,7 +620,7 @@ const SportsView = () => {
                             {data.loading && !games.length ? 'Loading the schedule…'
                                 : !games.length ? ''
                                     : !matches ? 'Finding games on your channels…'
-                                        : `${mine.length} ${mine.length === 1 ? 'game' : 'games'} on your channels`}
+                                        : `${mine.length} ${mine.length === 1 ? 'game' : 'games'} on your channels${replayable ? ` · ${replayable} to replay` : ''}`}
                         </span>
                         {(data.loading || finding) && games.length > 0 && <Loader2 size={14} className="animate-spin text-tv-subtle flex-shrink-0" aria-label="Updating" />}
                     </div>
@@ -681,6 +735,7 @@ const SportsView = () => {
                                             game={game}
                                             matches={game && teamMatches ? teamMatches[game.id] || [] : null}
                                             today={today}
+                                            now={now}
                                             editing={editingTeams}
                                             onUnfollow={() => toggleFollow(team)}
                                         />
@@ -707,7 +762,7 @@ const SportsView = () => {
                         {finished.length > 0 && (
                             <Section title={isToday ? 'Finished' : 'Results'} count={finished.length}>
                                 <div className={tileGrid}>
-                                    {finished.map((g) => <GameTile key={g.id} game={g} matches={null} now={now} followedKeys={followedKeys} />)}
+                                    {finished.map((g) => <GameTile key={g.id} game={g} matches={matches ? matches[g.id] || [] : null} now={now} followedKeys={followedKeys} />)}
                                 </div>
                             </Section>
                         )}

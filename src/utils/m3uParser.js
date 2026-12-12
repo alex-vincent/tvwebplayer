@@ -1,5 +1,13 @@
 import { requireHttps, isElectron } from './urlPolicy';
 import { parseCloudLink, dropboxDirectUrl, folderMessage } from './cloudPlaylist';
+import { parseCatchup } from './catchup';
+
+// name="value" attributes of an #EXTM3U or #EXTINF line, names in lower case
+const attributesOf = (text) => {
+    const attrs = {};
+    for (const m of text.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[m[1].toLowerCase()] = m[2].trim();
+    return attrs;
+};
 
 /**
  * Simple yet robust M3U Parser
@@ -10,11 +18,16 @@ export const parseM3U = (m3uString) => {
     const lines = m3uString.split('\n');
     const channels = [];
     let currentChannel = null;
+    let currentAttrs = null;
+    // Catch-up given once for the whole playlist, on the #EXTM3U line
+    let playlistAttrs = {};
 
     for (let line of lines) {
         line = line.trim();
 
-        if (line.startsWith('#EXTINF:')) {
+        if (line.startsWith('#EXTM3U')) {
+            playlistAttrs = attributesOf(line);
+        } else if (line.startsWith('#EXTINF:')) {
             // Parse EXTINF metadata
             const info = line.split('#EXTINF:')[1];
             const nameMatch = info.match(/,(.*)$/);
@@ -33,9 +46,13 @@ export const parseM3U = (m3uString) => {
             if (tvgName) currentChannel.tvgName = tvgName;
             // Playlists mark radio stations with radio="true"
             if (/\bradio="(true|1)"/i.test(info)) currentChannel.radio = true;
+            // Catch-up attributes are read once the URL is known
+            currentAttrs = attributesOf(info.replace(/,[^"]*$/, ''));
         } else if (line.startsWith('http') && currentChannel) {
             // Add URL to current channel and push to list
             currentChannel.url = line;
+            const catchup = parseCatchup(currentAttrs, line, playlistAttrs);
+            if (catchup) currentChannel.catchup = catchup;
             channels.push(currentChannel);
             currentChannel = null;
         }

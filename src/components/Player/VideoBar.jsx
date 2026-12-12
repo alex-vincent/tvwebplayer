@@ -10,7 +10,7 @@ import Player from './Player';
 import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
-import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward } from 'lucide-react';
+import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History } from 'lucide-react';
 
 /**
  * Renders the playing video (Live TV channel, or movie/episode) once, for the whole app, into
@@ -53,6 +53,8 @@ const useLiveText = (channel) => {
         return () => clearInterval(timer);
     }, []);
     if (!channel) return null;
+    // A replay from catch-up: what it is, not what's on the channel now
+    if (channel.replay) return { title: channel.name, subtitle: channel.replay.title || channel.group, logo: channel.logo };
     const { current } = getCurrentAndNextProgram(findProgrammes(xmltvData, channel), now);
     return { title: current?.title || channel.name, subtitle: current?.title ? channel.name : channel.group, logo: channel.logo };
 };
@@ -70,6 +72,8 @@ const VideoBar = ({ kind }) => {
     // Played from Sports: the game, and the other channels showing it
     const streams = useGameStreams(kind === 'live' ? channel : null);
     const shown = kind === 'live' ? !!channel : !!vodItem;
+    // A Live TV channel played back from its catch-up: it has a length, like a movie
+    const replay = kind === 'live' && !!channel?.replay;
 
     // Scroll over the volume control to turn it up or down, in ten steps, like the radio bar
     const volumeRef = useWheelVolume(
@@ -115,7 +119,7 @@ const VideoBar = ({ kind }) => {
             className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
         >
             {/* How far through the movie or episode */}
-            {kind === 'vod' && duration > 0 && (
+            {(kind === 'vod' || replay) && duration > 0 && (
                 <div className="absolute -top-px inset-x-0 h-0.5 bg-tv-border" aria-hidden="true">
                     <div className="h-full bg-tv-accent" style={{ width: `${Math.min(100, (current / duration) * 100)}%` }} />
                 </div>
@@ -144,13 +148,17 @@ const VideoBar = ({ kind }) => {
                                 <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Loading…</span></>
                             ) : (
                                 <>
-                                    {kind === 'live' && (
+                                    {replay ? (
+                                        <span className="inline-flex items-center gap-1 text-tv-muted font-semibold flex-shrink-0">
+                                            <History size={12} aria-hidden="true" />REPLAY
+                                        </span>
+                                    ) : kind === 'live' && (
                                         <span className="inline-flex items-center gap-1 text-red-500 font-semibold flex-shrink-0">
                                             <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
                                         </span>
                                     )}
                                     <span className="truncate">
-                                        {kind === 'vod' && duration > 0
+                                        {(kind === 'vod' || replay) && duration > 0
                                             ? [text.subtitle, `${formatClock(current)} / ${formatClock(duration)}`].filter(Boolean).join(' · ')
                                             : text.subtitle}
                                     </span>

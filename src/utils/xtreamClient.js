@@ -21,6 +21,42 @@ export const loginXtream = async (baseUrl, username, password) => {
     }
 };
 
+/**
+ * A stream's catch-up, from its tv_archive fields: null when the server keeps no archive of it.
+ * timeZone: the server's (server_info.timezone), which its timeshift links are in.
+ */
+export const xtreamCatchup = (stream, timeZone) => {
+    const days = Number(stream.tv_archive_duration);
+    return Number(stream.tv_archive) === 1 && days > 0
+        ? { mode: 'xc', days, ...(timeZone ? { timeZone } : {}) }
+        : null;
+};
+
+/** The server's time zone, from the login endpoint ('' when it doesn't say). */
+const fetchXtreamTimeZone = async (baseUrl, username, password) => {
+    const enc = encodeURIComponent;
+    const response = await fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
+    const data = await response.json();
+    return data?.server_info?.timezone || '';
+};
+
+/**
+ * Catch-up of each live stream, by stream id: for channels loaded before catch-up was read.
+ * Returns Map(streamId -> catchup or null).
+ */
+export const fetchXtreamCatchup = async (baseUrl, username, password) => {
+    requireHttps(baseUrl, 'The Xtream server URL');
+    const enc = encodeURIComponent;
+    const [timeZone, streams] = await Promise.all([
+        fetchXtreamTimeZone(baseUrl, username, password).catch(() => ''),
+        fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}&action=get_live_streams`).then((r) => {
+            if (!r.ok) throw new Error(`Server returned ${r.status}`);
+            return r.json();
+        }),
+    ]);
+    return new Map((Array.isArray(streams) ? streams : []).map((s) => [String(s.stream_id), xtreamCatchup(s, timeZone)]));
+};
+
 export const fetchXtreamChannels = async (baseUrl, username, password) => {
     requireHttps(baseUrl, 'The Xtream server URL');
     try {
@@ -35,10 +71,12 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
             categoryOrder[cat.category_id] = index;
         });
 
-        // 2. Fetch streams
+        // 2. Fetch streams, and the server's time zone, which catch-up links are in
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_streams`;
-        const response = await fetch(url);
-        const data = await response.json();
+        const [data, timeZone] = await Promise.all([
+            fetch(url).then((response) => response.json()),
+            fetchXtreamTimeZone(baseUrl, username, password).catch(() => ''),
+        ]);
 
         // Keep the provider's category order, then its channel numbering within each category
         const LAST = Number.MAX_SAFE_INTEGER;
@@ -60,7 +98,9 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
                 logo: stream.stream_icon,
                 group: categoryMap[stream.category_id] || (radio ? 'Radio' : 'Uncategorized'),
                 url: `${baseUrl}/live/${username}/${password}/${stream.stream_id}.m3u8`,
-                epgId: stream.epg_channel_id
+                epgId: stream.epg_channel_id,
+                // Set (null when there's none) on every Xtream channel, so channels saved before can be told apart
+                catchup: xtreamCatchup(stream, timeZone),
             };
             if (radio) {
                 channel.radio = true;

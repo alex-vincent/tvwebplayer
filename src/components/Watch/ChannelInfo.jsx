@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
-import { Monitor, Star, Play, X as XIcon } from 'lucide-react';
+import { formatReplayTime } from '../../utils/catchup';
+import { Monitor, Star, Play, X as XIcon, History } from 'lucide-react';
 
 const UPCOMING_COUNT = 3;
 
@@ -16,7 +17,7 @@ const MIN_WIDTH = 200; // narrower than this (the video was dragged almost full 
 const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
     const narrow = width < 360;
     const phone = width < 480; // under the video on a phone: less space above and below
-    const { name, group, logo } = channel;
+    const { name, group, logo, replay } = channel;
     const xmltvData = useStore((s) => s.xmltvData);
     const isFavorite = useStore((s) => s.favorites.includes(name));
     const toggleFavorite = useStore((s) => s.toggleFavorite);
@@ -27,7 +28,8 @@ const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
         return () => clearInterval(timer);
     }, []);
 
-    const programmes = findProgrammes(xmltvData, channel) || [];
+    // A replay from catch-up isn't what's on now: no guide for it
+    const programmes = (!replay && findProgrammes(xmltvData, channel)) || [];
     const current = programmes.find((p) => p.startMs <= now && p.endMs > now) || null;
     const upcoming = programmes.filter((p) => p.startMs > now).slice(0, UPCOMING_COUNT);
     const progress = current ? Math.min(100, Math.max(0, ((now - current.startMs) / (current.endMs - current.startMs)) * 100)) : 0;
@@ -47,10 +49,16 @@ const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
                 <div className="min-w-0 flex-1">
                     <h2 className={`${narrow ? 'text-sm' : 'text-base lg:text-lg'} font-semibold truncate`} title={name}>{name}</h2>
                     <p className="text-xs text-tv-muted truncate">
-                        <span className="inline-flex items-center gap-1.5 text-tv-text font-medium mr-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Live
-                        </span>
-                        {group}
+                        {replay ? (
+                            <span className="inline-flex items-center gap-1.5 text-tv-text font-medium mr-2">
+                                <History size={12} aria-hidden="true" />Replay
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1.5 text-tv-text font-medium mr-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Live
+                            </span>
+                        )}
+                        {replay ? formatReplayTime(replay.startMs) : group}
                     </p>
                 </div>
                 <button
@@ -103,6 +111,14 @@ const ChannelInfo = ({ channel, onClose, onPlay, width = 600 }) => {
                             {current.description && (
                                 <p className={`mt-2 text-xs lg:text-[0.8125rem] text-tv-muted leading-relaxed ${narrow ? 'line-clamp-2' : 'line-clamp-3'}`}>{current.description}</p>
                             )}
+                        </>
+                    ) : replay ? (
+                        <>
+                            <p className="text-xs text-tv-subtle">Replay from catch-up</p>
+                            <h3 className="text-sm lg:text-base font-semibold mt-0.5 truncate">{replay.title || name}</h3>
+                            <p className="mt-1.5 text-xs text-tv-muted">
+                                From {formatReplayTime(replay.startMs)} to {new Date(replay.endMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                            </p>
                         </>
                     ) : (
                         <p className="text-sm text-tv-subtle">No guide information for this channel.</p>

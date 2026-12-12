@@ -13,7 +13,8 @@ export const useSportsStore = create(
             hiddenLeagues: [], // league ids, as in LEAGUES
             hiddenGames: [], // game ids ('epl:740123'), newest last
             // The game last played from Sports and the channels showing it, so the player can switch
-            // between them: { id, title, channels: [channel] } or null. Not saved.
+            // between them: { id, title, channels: [channel] } or null. For a game that's over, the
+            // channels are replays from their catch-up (channel.replay). Not saved.
             watching: null,
 
             toggleFollow: (team) => set((s) => ({
@@ -39,7 +40,16 @@ export const useSportsStore = create(
     )
 );
 
-const sameChannel = (a, b) => a === b || (a.url ? a.url === b.url : a.name === b.name);
+/**
+ * Whether two channels are the same stream. Replays (see utils/catchup.js) are the same when they
+ * replay the same channel from the same time: their URLs can differ by the time they were made.
+ */
+export const sameChannel = (a, b) => {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.replay || b.replay) return !!a.replay && !!b.replay && a.replay.of === b.replay.of && a.replay.startMs === b.replay.startMs;
+    return a.url ? a.url === b.url : a.name === b.name;
+};
 
 // Playing a channel that isn't showing the game (picked from the guide, say) ends it
 useStore.subscribe((s, prev) => {

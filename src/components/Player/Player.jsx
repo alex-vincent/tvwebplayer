@@ -7,14 +7,23 @@ import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPol
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer, relabelAacMain } from '../../utils/dolbyTranscoder';
 import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
+import { formatClock } from '../../utils/xtreamVod';
+import { formatReplayTime } from '../../utils/catchup';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
-    ListVideo, SkipForward, Tv
+    ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, RotateCw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
+    ListVideo, SkipForward, Tv, History
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 1500;
+const SKIP_SECS = 10; // replays: the arrow keys and skip buttons
+
+/** How much of the video can be played: its duration, or the end of what's seekable when the server serves it as live. */
+const playableLength = (video) => {
+    if (Number.isFinite(video.duration)) return video.duration;
+    return video.seekable.length ? video.seekable.end(video.seekable.length - 1) : 0;
+};
 // Last measured download speed, so a new channel's quality can step up as soon as it has started
 let lastBandwidthEstimate = null;
 const isDolbyCodec = (codec) => /^(ac-3|ec-3|ac3|eac3)$/i.test(codec || '');
@@ -86,6 +95,12 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
  */
 const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mini = false, onShowGuide, onExpand }) => {
     const { url: streamUrl, name: title, group, logo } = channel;
+    // A replay from the channel's catch-up (see utils/catchup.js): it can be paused and seeked like a movie
+    const replay = channel.replay || null;
+    const isReplay = !!replay;
+    const replayRef = useRef(isReplay);
+    replayRef.current = isReplay;
+    const [time, setTime] = useState({ current: 0, duration: 0 });
     const videoRef = useRef(null);
     const containerRef = useRef(null);
     const hlsRef = useRef(null);
@@ -156,7 +171,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         const timer = setInterval(() => setNow(Date.now()), 30 * 1000);
         return () => clearInterval(timer);
     }, []);
-    const { current: nowShowing, next: upNext } = getCurrentAndNextProgram(findProgrammes(xmltvData, channel), now);
+    // (A replay isn't what's on now)
+    const { current: nowShowing, next: upNext } = isReplay ? {} : getCurrentAndNextProgram(findProgrammes(xmltvData, channel), now);
     const progress = nowShowing ? Math.min(100, Math.max(0, ((now - nowShowing.startMs) / (nowShowing.endMs - nowShowing.startMs)) * 100)) : 0;
     const minutesLeft = nowShowing ? Math.max(0, Math.round((nowShowing.endMs - now) / 60000)) : 0;
 
@@ -174,6 +190,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         setCurrentAudioTrack(-1);
         setDolbyStatus(null);
         setStreamInfo({ format: null, audio: [], convertMs: null, error: null });
+        setTime({ current: 0, duration: 0 });
 
         const tryPlay = () => {
             video.play().catch(() => {
@@ -260,6 +277,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 debug: logger,
                 // Always on: even browsers with Dolby support need it, since hls.js can't play E-AC-3 from MPEG-TS
                 fLoader: createDolbyLoader(Hls.DefaultConfig.loader, onDolbyStatus),
+                // A replay starts at its beginning, even when the server serves it as a live playlist
+                ...(replayRef.current ? { lowLatencyMode: false, startPosition: 0 } : {}),
             });
             hlsRef.current = hls;
             hls.loadSource(streamUrl);
@@ -352,6 +371,15 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         const onWaiting = () => setIsBuffering(true);
         const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); setSwitching(false); };
         const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); };
+        // Replays only: how far in (live channels have no length)
+        const onTime = () => {
+            if (!replayRef.current) return;
+            const current = Math.floor(video.currentTime);
+            const duration = Math.floor(playableLength(video));
+            setTime((t) => (t.current === current && t.duration === duration ? t : { current, duration }));
+        };
+        video.addEventListener('timeupdate', onTime);
+        video.addEventListener('durationchange', onTime);
         video.addEventListener('play', onPlay);
         video.addEventListener('pause', onPause);
         video.addEventListener('waiting', onWaiting);
@@ -363,6 +391,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             video.removeEventListener('waiting', onWaiting);
             video.removeEventListener('playing', onPlaying);
             video.removeEventListener('volumechange', onVolume);
+            video.removeEventListener('timeupdate', onTime);
+            video.removeEventListener('durationchange', onTime);
         };
     }, []);
 
@@ -392,7 +422,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         }
         // Live TV: resume at the live point rather than where it was paused
         // (hls.js reports liveSyncPosition only for live streams; native HLS has an infinite duration)
-        const liveEdge = hlsRef.current
+        const liveEdge = replayRef.current ? null : hlsRef.current
             ? hlsRef.current.liveSyncPosition
             : video.duration === Infinity && video.seekable.length ? video.seekable.end(video.seekable.length - 1) - 3 : null;
         if (liveEdge != null && Number.isFinite(liveEdge) && liveEdge - video.currentTime > 5) video.currentTime = liveEdge;
@@ -402,6 +432,19 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const toggleMute = useCallback(() => {
         const video = videoRef.current;
         if (video) video.muted = !video.muted;
+    }, []);
+
+    const seekBy = useCallback((secs) => {
+        const video = videoRef.current;
+        if (!video || !replayRef.current) return;
+        video.currentTime = Math.min(Math.max(0, playableLength(video) - 1), Math.max(0, video.currentTime + secs));
+    }, []);
+
+    const seekTo = useCallback((secs) => {
+        const video = videoRef.current;
+        if (!video || !Number.isFinite(secs)) return;
+        video.currentTime = secs;
+        setTime((t) => ({ ...t, current: secs }));
     }, []);
 
     const changeVolume = useCallback((delta) => {
@@ -448,12 +491,16 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     useEffect(() => {
         if (mini) return undefined;
         const onKey = (e) => {
-            if (e.target.closest?.('input, textarea')) return;
+            if (e.target.closest?.('input:not([type="range"]), textarea')) return;
             const actions = {
                 ' ': togglePlay, k: togglePlay, K: togglePlay,
                 m: toggleMute, M: toggleMute,
                 f: toggleFullscreen, F: toggleFullscreen,
                 ...(nextStream ? { n: () => playStream(nextStream), N: () => playStream(nextStream) } : {}),
+                ...(isReplay ? {
+                    ArrowLeft: () => seekBy(-SKIP_SECS), j: () => seekBy(-SKIP_SECS), J: () => seekBy(-SKIP_SECS),
+                    ArrowRight: () => seekBy(SKIP_SECS), l: () => seekBy(SKIP_SECS), L: () => seekBy(SKIP_SECS),
+                } : {}),
                 ArrowUp: () => changeVolume(0.1),
                 ArrowDown: () => changeVolume(-0.1),
                 Backspace: backToGuide,
@@ -467,7 +514,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini, nextStream, playStream]);
+    }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini, nextStream, playStream, isReplay, seekBy]);
 
     const setVolumeTo = useCallback((v) => {
         const video = videoRef.current;
@@ -478,7 +525,10 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
 
     // For the bar at the bottom
     usePublishPlayback(
-        { playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume },
+        {
+            playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume,
+            ...(isReplay ? { current: time.current, duration: time.duration } : {}),
+        },
         { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip },
     );
 
@@ -607,10 +657,17 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                             <h2 className="text-lg sm:text-2xl font-bold text-white truncate">{title}</h2>
                         </div>
                         <p className="text-xs sm:text-sm text-white/60 truncate max-w-full mt-0.5">
-                                <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold mr-2">
-                                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
-                                </span>
-                                {streams ? streams.title : group}
+                                {isReplay ? (
+                                    <span className="inline-flex items-center gap-1.5 text-white/90 font-semibold mr-2">
+                                        <History size={14} aria-hidden="true" />REPLAY
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold mr-2">
+                                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />LIVE
+                                    </span>
+                                )}
+                                {streams ? streams.title : isReplay && replay.title ? replay.title : group}
+                                {isReplay && <span className="text-white/50"> · {formatReplayTime(replay.startMs)}</span>}
                                 {dolbyStatus === 'active' && (
                                     <span
                                         className="ml-2 px-1.5 py-0.5 rounded border border-white/25 text-[0.625rem] font-semibold tracking-wide text-white/80 align-middle"
@@ -657,6 +714,28 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                             )}
                         </div>
                     )}
+                    {isReplay && (
+                        <div className={`flex items-center gap-3 text-white/80 tabular-nums ${docked ? 'text-[0.6875rem] px-1' : 'text-xs sm:text-sm'}`}>
+                            <span className={`${docked ? 'w-10' : 'w-14'} text-right`}>{formatClock(time.current)}</span>
+                            <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
+                                <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
+                                    <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${time.duration ? (Math.min(time.current, time.duration) / time.duration) * 100 : 0}%` }} />
+                                </div>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={time.duration || 0}
+                                    step={1}
+                                    value={Math.min(time.current, time.duration || 0)}
+                                    onChange={(e) => seekTo(parseFloat(e.target.value))}
+                                    aria-label="Seek"
+                                    aria-valuetext={`${formatClock(time.current)} of ${formatClock(time.duration)}`}
+                                    className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                                />
+                            </div>
+                            <span className={docked ? 'w-10' : 'w-14'}>{formatClock(time.duration)}</span>
+                        </div>
+                    )}
                     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
                     <div className={`flex items-center ${docked ? 'gap-1' : 'gap-3 sm:gap-6'}`}>
                         <button
@@ -667,6 +746,12 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         >
                             {isPlaying ? <Pause fill="currentColor" size={docked ? 16 : 22} /> : <Play fill="currentColor" size={docked ? 16 : 22} />}
                         </button>
+                        {isReplay && !docked && (
+                            <div className="flex items-center -mx-1 sm:-mx-3">
+                                <IconButton label={`Back ${SKIP_SECS} seconds (←)`} onClick={() => seekBy(-SKIP_SECS)}><RotateCcw size={22} /></IconButton>
+                                <IconButton label={`Forward ${SKIP_SECS} seconds (→)`} onClick={() => seekBy(SKIP_SECS)}><RotateCw size={22} /></IconButton>
+                            </div>
+                        )}
 
                         <div className="flex items-center gap-2">
                             <IconButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
@@ -726,7 +811,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                         <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Channels showing {streams.title}</p>
                                         <ul role="menu" aria-label={`Channels showing ${streams.title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
                                             {streams.channels.map((c, i) => (
-                                                <li key={c.url || c.name} role="none">
+                                                <li key={c.replay?.of || c.url || c.name} role="none">
                                                     <button
                                                         role="menuitemradio"
                                                         aria-checked={i === streams.index}
