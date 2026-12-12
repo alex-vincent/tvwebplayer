@@ -1,0 +1,117 @@
+/**
+ * SiriusXM channel artwork for radio stations the playlist gives no logo.
+ *
+ * Source: xmplaylist.com's public channel list. It is unofficial (SiriusXM has no public API),
+ * so it may change or disappear; when it can't be reached, stations keep the plain radio icon.
+ * The desktop app asks xmplaylist directly; the web app goes through /api/sxm-channels, because
+ * xmplaylist doesn't allow requests from web pages (no CORS).
+ */
+import { isElectron } from './urlPolicy.js';
+
+export const SXM_STATIONS_URL = 'https://xmplaylist.com/api/station';
+
+const CACHE_KEY = 'sxmChannels';
+const CACHE_MS = 24 * 60 * 60 * 1000;
+const TIMEOUT_MS = 8000;
+
+// Same idea as RADIO_GROUP in the store: SiriusXM in the station's name or category
+const SXM = /sirius\s?xm|\bsxm\b/i;
+export const looksLikeSiriusXm = (station) => !!station && (SXM.test(station.name || '') || SXM.test(station.group || ''));
+
+/** Keeps what the app needs from xmplaylist's answer: [{ name, number, imageUrl }], https images only. */
+export const slimChannels = (json) => (Array.isArray(json?.results) ? json.results : [])
+    .filter((c) => c && typeof c.name === 'string' && typeof c.imageUrl === 'string' && /^https:\/\//i.test(c.imageUrl))
+    .map((c) => ({ name: c.name, number: c.number == null ? null : String(c.number), imageUrl: c.imageUrl }));
+
+const squash = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * "Radio: SiriusXM Hits 1" -> "siriusxmhits1". Drops labels providers put in front of the name
+ * ("Radio:", "SXM |", "US:", ...) and an "(SXM)" style tag at the end.
+ */
+export const normalizeStationName = (name) => {
+    let s = String(name || '').trim();
+    for (let i = 0; i < 3; i++) {
+        const next = s.replace(/^(?:radio|sirius\s?xm|sxm|xm|usa?|us\s*sxm|music)\s*[:|\-–]\s*/i, '');
+        if (next === s) break;
+        s = next;
+    }
+    s = s.replace(/\s*[([]\s*(?:sirius\s?xm|sxm|xm|radio)\s*[)\]]\s*$/i, '');
+    return squash(s);
+};
+
+// "SiriusXM Hits 1" and "SXM Hits 1" both become "hits1", for providers that shorten the brand
+const withoutBrand = (key) => key.replace(/^(?:siriusxm|sirius|sxm)/, '');
+
+let index = null; // Map: normalized name -> imageUrl
+let version = 0;
+let loading = null;
+const listeners = new Set();
+
+const buildIndex = (channels) => {
+    const exact = new Map();
+    const loose = new Map();
+    for (const c of channels) {
+        const key = squash(c.name);
+        if (!key) continue;
+        if (!exact.has(key)) exact.set(key, c.imageUrl);
+        const short = withoutBrand(key);
+        // A shortened name that two channels share would be a guess, so it isn't used
+        if (short) loose.set(short, loose.has(short) && loose.get(short) !== c.imageUrl ? null : c.imageUrl);
+    }
+    index = { exact, loose };
+    version++;
+    listeners.forEach((l) => l());
+};
+
+const readCache = () => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+        return saved && Array.isArray(saved.channels) ? saved : null;
+    } catch {
+        return null;
+    }
+};
+
+const download = async () => {
+    const response = isElectron
+        ? await fetch(SXM_STATIONS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+        : await fetch('/api/sxm-channels', { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`SiriusXM channel list: ${response.status}`);
+    const json = await response.json();
+    // The desktop app gets xmplaylist's full answer, the web function an already slim array
+    return Array.isArray(json) ? slimChannels({ results: json }) : slimChannels(json);
+};
+
+/** Loads the channel list once per session: from a cache under a day old, otherwise from the web. */
+export const loadSiriusXmChannels = () => {
+    if (loading) return loading;
+    loading = (async () => {
+        const cached = readCache();
+        if (cached?.channels.length) buildIndex(cached.channels);
+        if (cached && Date.now() - cached.at < CACHE_MS) return;
+        try {
+            const channels = await download();
+            if (!channels.length) return;
+            buildIndex(channels);
+            try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), channels })); } catch { /* storage full */ }
+        } catch {
+            // xmplaylist is down or slow: keep the older list if there is one, else the radio icons stay
+        }
+    })();
+    return loading;
+};
+
+/** The SiriusXM artwork for a station, or null (not SiriusXM, no match, or the list isn't loaded). */
+export const siriusXmLogoFor = (station) => {
+    if (!index || !looksLikeSiriusXm(station)) return null;
+    const key = normalizeStationName(station.name);
+    if (!key) return null;
+    return index.exact.get(key) || index.loose.get(withoutBrand(key)) || null;
+};
+
+export const subscribeSiriusXm = (listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+};
+export const siriusXmVersion = () => version;

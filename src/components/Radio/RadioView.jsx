@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
+import { useSiriusXmLogo } from './useSiriusXmLogo';
 
 const PAGE = 240; // stations drawn at a time; big providers list thousands
 
@@ -18,13 +19,21 @@ export const EqBars = ({ paused, className = '' }) => (
     </span>
 );
 
+/**
+ * The playlist's logo; for SiriusXM stations without one (or whose logo won't load), the
+ * channel's SiriusXM artwork; otherwise a radio icon.
+ */
 export const StationLogo = ({ station, className, iconSize = 20 }) => {
-    const [failed, setFailed] = useState(false);
-    useEffect(() => setFailed(false), [station.logo]);
+    const sxmLogo = useSiriusXmLogo(station);
+    const [failed, setFailed] = useState([]);
+    useEffect(() => setFailed((f) => (f.length ? [] : f)), [station.logo, sxmLogo]);
+    const src = [station.logo, sxmLogo].find((url) => url && !failed.includes(url));
+    // SiriusXM artwork is drawn on white, so its tile is white too instead of a box inside a box
+    const onWhite = src && src === sxmLogo && src !== station.logo;
     return (
-        <span className={`flex items-center justify-center overflow-hidden bg-tv-field ${className}`}>
-            {station.logo && !failed
-                ? <img src={station.logo} alt="" loading="lazy" onError={() => setFailed(true)} className="w-full h-full object-contain p-1.5" />
+        <span className={`flex items-center justify-center overflow-hidden ${onWhite ? 'bg-white' : 'bg-tv-field'} ${className}`}>
+            {src
+                ? <img key={src} src={src} alt="" loading="lazy" onError={() => setFailed((f) => [...f, src])} className={`w-full h-full object-contain ${onWhite ? 'p-0.5' : 'p-1.5'}`} />
                 : <Radio size={iconSize} className="text-tv-subtle" aria-hidden="true" />}
         </span>
     );
