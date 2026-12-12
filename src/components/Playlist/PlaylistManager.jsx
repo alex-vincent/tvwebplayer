@@ -891,7 +891,8 @@ const PlaylistManager = () => {
             setChangingSource(false);
             setForceShowPlaylistManager(false);
         } catch (err) {
-            setError(`Couldn't load the playlist: ${err.message || 'network error'}. Check the URL, and that the server allows requests from this site (CORS).`);
+            // fetchPlaylist's errors are whole sentences that say what went wrong and what to do
+            setError(`Couldn't load the playlist. ${err.message || 'Check the URL.'}`);
         } finally {
             setLoading(false);
         }
