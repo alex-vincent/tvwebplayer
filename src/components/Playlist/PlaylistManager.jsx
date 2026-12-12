@@ -16,7 +16,7 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -334,15 +334,31 @@ const MediaServers = () => {
         servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer,
     })));
     const [kind, setKind] = useState('silo');
-    const [form, setForm] = useState({ url: '', user: '', pass: '' });
+    const [form, setForm] = useState({ url: '', user: '', pass: '', pin: '' });
     const [adding, setAdding] = useState(false);
     const [error, setError] = useState(null);
     const [open, setOpen] = useState(false);
+    const [pinFor, setPinFor] = useState(null); // the Silo profile that asked for a PIN
+
+    // A different server or account may pick a different profile, so ask for its PIN afresh
+    const edit = (patch) => {
+        if ('url' in patch || 'user' in patch) {
+            setPinFor(null);
+            patch = { ...patch, pin: '' };
+        }
+        setForm((f) => ({ ...f, ...patch }));
+    };
+    const close = () => {
+        setOpen(false);
+        setError(null);
+        setPinFor(null);
+        setForm((f) => ({ ...f, pin: '' }));
+    };
 
     const add = async () => {
         const serverUrl = withScheme(form.url);
         if (!serverUrl || !form.user) return;
-        if (serverUrl !== form.url) setForm({ ...form, url: serverUrl });
+        if (serverUrl !== form.url) setForm((f) => ({ ...f, url: serverUrl }));
         if (httpsOnly && isInsecureUrl(serverUrl)) {
             setError(insecureUrlMessage('The server address'));
             return;
@@ -351,14 +367,22 @@ const MediaServers = () => {
         setError(null);
         try {
             const result = kind === 'silo'
-                ? await signInSilo(serverUrl, form.user, form.pass)
+                ? await signInSilo(serverUrl, form.user, form.pass, pinFor ? form.pin : undefined)
                 : await signInJellyfin(serverUrl, form.user, form.pass);
             const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
             addMediaServer({ id, kind, ...result });
-            setForm({ url: '', user: '', pass: '' });
+            setForm({ url: '', user: '', pass: '', pin: '' });
+            setPinFor(null);
             setOpen(false);
         } catch (err) {
-            setError(err.message || 'Sign-in failed');
+            if (err.code === 'pin_required') {
+                // Not a failure: show the PIN field and let them carry on
+                setPinFor(err.profileName);
+                setError(null);
+            } else {
+                if (err.code === 'pin_wrong' || err.code === 'pin_locked') setForm((f) => ({ ...f, pin: '' }));
+                setError(err.message || 'Sign-in failed');
+            }
         } finally {
             setAdding(false);
         }
@@ -415,7 +439,7 @@ const MediaServers = () => {
                                 type="button"
                                 role="radio"
                                 aria-checked={kind === id}
-                                onClick={() => setKind(id)}
+                                onClick={() => { setKind(id); setPinFor(null); }}
                                 className={`py-2 rounded-md text-sm font-medium transition ${kind === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
                             >
                                 {label}
@@ -432,7 +456,7 @@ const MediaServers = () => {
                         inputMode="url"
                         autoComplete="url"
                         value={form.url}
-                        onChange={(e) => setForm({ ...form, url: e.target.value })}
+                        onChange={(e) => edit({ url: e.target.value })}
                         placeholder={kind === 'silo' ? `${defaultScheme}silo.example.com` : `${defaultScheme}jellyfin.example.com`}
                         required
                     />
@@ -443,24 +467,40 @@ const MediaServers = () => {
                             icon={User}
                             autoComplete="username"
                             value={form.user}
-                            onChange={(e) => setForm({ ...form, user: e.target.value })}
+                            onChange={(e) => edit({ user: e.target.value })}
                             placeholder="Username"
                             required
                         />
-                        <Field label="Password" icon={Lock} type="password" autoComplete="current-password" value={form.pass} onChange={(e) => setForm({ ...form, pass: e.target.value })} placeholder="Password" />
+                        <Field label="Password" icon={Lock} type="password" autoComplete="current-password" value={form.pass} onChange={(e) => edit({ pass: e.target.value })} placeholder="Password" />
                     </div>
+                    {kind === 'silo' && pinFor && (
+                        <Field
+                            label={`PIN for the "${pinFor}" profile`}
+                            hint="This profile is locked with a PIN. Silo locks it for five minutes after five wrong tries. To use another profile, add it after #, e.g. alex#Kids."
+                            icon={KeyRound}
+                            type="password"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={72}
+                            value={form.pin}
+                            onChange={(e) => edit({ pin: e.target.value })}
+                            placeholder="PIN"
+                            autoFocus
+                            required
+                        />
+                    )}
                     {error && <ErrorBox>{error}</ErrorBox>}
                     <div className="flex gap-2">
-                        <PrimaryButton loading={adding} loadingText="Signing in…" icon={Plus}>Add server</PrimaryButton>
+                        <PrimaryButton loading={adding} loadingText={pinFor ? 'Checking PIN…' : 'Signing in…'} icon={Plus}>Add server</PrimaryButton>
                         <button
                             type="button"
-                            onClick={() => { setOpen(false); setError(null); }}
+                            onClick={close}
                             className="px-4 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium"
                         >
                             Cancel
                         </button>
                     </div>
-                    <p className="text-xs text-tv-subtle">Only a sign-in token is saved in this browser, not your password.</p>
+                    <p className="text-xs text-tv-subtle">Only a sign-in token is saved in this browser, not your password{kind === 'silo' ? ' or PIN' : ''}.</p>
                 </form>
             )}
         </div>

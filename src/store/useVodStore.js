@@ -26,7 +26,7 @@ export const useVodStore = create(
             playing: null, // what the VOD player is playing, see playVod
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
             myList: [], // [{ type, id, source, name, poster, year, rating }]
-            mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, accessToken, refreshToken }
+            mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
 
             addMediaServer: (server) => set((s) => ({
                 mediaServers: [...s.mediaServers.filter((x) => !(x.url === server.url && x.userId === server.userId)), server],
