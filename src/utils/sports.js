@@ -246,11 +246,14 @@ const toGame = (league, event) => {
         ? (event.competitions || []).find((c) => /race/i.test(c.type?.abbreviation || c.type?.text || '')) || event.competitions?.[0]
         : event.competitions?.[0];
     if (!comp) return null;
-    const status = comp.status?.type || event.status?.type || {};
+    const clockInfo = comp.status || event.status || {};
+    const status = clockInfo.type || {};
     const competitors = comp.competitors || [];
     const teams = competitors.length === 2 && competitors.every((c) => c.team)
         ? competitors
             .map((c) => ({
+                key: `${league.id}:${c.team.id}`,
+                league: league.id,
                 id: c.team.id,
                 name: c.team.displayName,
                 short: c.team.shortDisplayName || c.team.name || c.team.displayName,
@@ -277,6 +280,9 @@ const toGame = (league, event) => {
         timeKnown: comp.timeValid !== false,
         state: status.state || 'pre', // pre | in | post
         detail: status.shortDetail || status.detail || '',
+        halftime: status.name === 'STATUS_HALFTIME',
+        period: clockInfo.period || 0,
+        clock: Number(clockInfo.clock) || 0, // seconds: elapsed in soccer, left in the period elsewhere
         teams,
         broadcasts,
         venue: comp.venue?.fullName || '',
@@ -294,6 +300,42 @@ export const fetchDay = async (dayStart, { live = false } = {}) => {
         .filter((g) => Number.isFinite(g.startMs) && g.startMs >= dayStart && g.startMs < dayStart + DAY)
         .filter((g) => !seen.has(g.id) && seen.add(g.id))
         .sort((a, b) => a.startMs - b.startMs || a.league.label.localeCompare(b.league.label));
+};
+
+/**
+ * Games of these leagues from the start of fromDay through `days` days, sorted by time: to find the
+ * next game of each team you follow. Today's scores are refreshed every minute, later days every 30.
+ */
+export const fetchAhead = async (leagueIds, fromDay, days) => {
+    const leagues = LEAGUES.filter((l) => leagueIds.includes(l.id));
+    const until = fromDay + days * DAY;
+    const today = etDate(Date.now());
+    const dates = uniq(Array.from({ length: days }, (_, i) => espnDatesFor(fromDay + i * DAY)).flat());
+    const lists = await Promise.all(leagues.flatMap((league) => dates.map((d) => fetchLeagueDate(league, d, d <= today ? MINUTE : 30 * MINUTE))));
+    const seen = new Set();
+    return lists.flat()
+        .filter((g) => Number.isFinite(g.startMs) && g.startMs >= fromDay && g.startMs < until)
+        .filter((g) => !seen.has(g.id) && seen.add(g.id))
+        .sort((a, b) => a.startMs - b.startMs);
+};
+
+export const isSoccer = (game) => game.league.path.startsWith('soccer/');
+
+// Periods and their length in minutes, for leagues whose clock counts down
+const PERIODS = { nfl: [4, 15], ncaaf: [4, 15], cfl: [4, 15], nba: [4, 12], wnba: [4, 10], ncaam: [2, 20], nhl: [3, 20] };
+
+/** How far through a live game is (0–1), or null when that can't be told (UFC, F1). */
+export const progressOf = (game) => {
+    if (game.state !== 'in') return null;
+    if (isSoccer(game)) return game.halftime ? 0.5 : Math.min(1, game.clock / 60 / 90);
+    const periods = PERIODS[game.league.id];
+    if (periods && game.period) {
+        const [count, length] = periods;
+        const done = Math.min(game.period - 1, count) * length + Math.max(0, length - game.clock / 60);
+        return Math.min(1, done / (count * length));
+    }
+    if (game.league.id === 'mlb' && game.period) return Math.min(1, (game.period - 0.5) / 9);
+    return null;
 };
 
 /* ------------------------------------------------------------- matching */
