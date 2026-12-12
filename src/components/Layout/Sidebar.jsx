@@ -296,11 +296,12 @@ const Sidebar = () => {
                         onPointerCancel={onResizeEnd}
                         onDoubleClick={() => saveWidth(DEFAULT_WIDTH)}
                         onKeyDown={onResizeKey}
-                        className="group/resize absolute top-0 right-0 h-full w-2 z-20 cursor-col-resize touch-none focus-visible:outline-none"
+                        className="group/resize absolute top-0 right-0 h-full w-1.5 z-20 cursor-col-resize touch-none focus-visible:outline-none"
                     >
                         <span className={`absolute top-0 right-0 h-full w-0.5 transition-colors ${resizing ? 'bg-tv-accent' : 'bg-transparent group-hover/resize:bg-tv-accent/70 group-focus-visible/resize:bg-tv-accent/70'}`} aria-hidden="true" />
                     </div>
-                    <div className="flex-1 overflow-y-auto pl-1 pr-0.5 pt-3 space-y-4 pb-4 thin-scrollbar">
+                    {/* mr-1.5 matches the handle's width, so the scrollbar sits beside it rather than under it */}
+                    <div className="flex-1 overflow-y-auto pl-1 pr-0.5 mr-1.5 pt-3 space-y-4 pb-4 thin-scrollbar">
                         {inVod && <VodCategoryNav key={section} type={section} onPick={handlePickVodCategory} />}
 
                         {!inVod && <>
