@@ -57,9 +57,11 @@ const parsePmt = (section) => {
     const programInfoLength = ((section[10] & 0x0f) << 8) | section[11];
     const end = section.length - 4; // CRC
     const audio = [];
+    const aacPids = [];
     let hasType87 = false;
     for (let q = 12 + programInfoLength; q + 5 <= end;) {
         const streamType = section[q];
+        if (streamType === 0x0f) aacPids.push(((section[q + 1] & 0x1f) << 8) | section[q + 2]);
         const esInfoLength = ((section[q + 3] & 0x0f) << 8) | section[q + 4];
         const descriptors = [];
         for (let d = q + 5; d + 2 <= Math.min(q + 5 + esInfoLength, end); d += 2 + section[d + 1]) {
@@ -75,7 +77,7 @@ const parsePmt = (section) => {
         if (streamType === 0x87) hasType87 = true;
         q += 5 + esInfoLength;
     }
-    return { audio, hasType87 };
+    return { audio, aacPids, hasType87 };
 };
 
 /**
@@ -124,10 +126,12 @@ export const inspectTsAudio = (bytes) => {
             pmt.buffer.set(bytes.subarray(p, p + take), pmt.filled);
             pmt.filled += take;
             if (pmt.filled === pmt.buffer.length) {
-                const { audio, hasType87 } = parsePmt(pmt.buffer);
+                const { audio, aacPids, hasType87 } = parsePmt(pmt.buffer);
                 return {
                     audio,
                     pmtPid,
+                    // ADTS AAC tracks, for relabelAacMain
+                    aacPids,
                     // hls.js stops reading the stream table at an E-AC-3 (0x87) entry, hiding any
                     // AAC tracks listed after it; see hideEac3FromPlayer
                     hasType87,
@@ -138,7 +142,7 @@ export const inspectTsAudio = (bytes) => {
             }
         }
     }
-    return { audio: [], pmtPid, hasType87: false, needsConversion: false, dolby: null };
+    return { audio: [], pmtPid, aacPids: [], hasType87: false, needsConversion: false, dolby: null };
 };
 
 /* ---------- Stream-table fix for hls.js ---------- */
@@ -194,6 +198,78 @@ export const hideEac3FromPlayer = (bytes, pmtPid) => {
             bytes[sectionEnd - 2] = (crc >>> 8) & 0xff;
             bytes[sectionEnd - 1] = crc & 0xff;
         }
+    }
+    return true;
+};
+
+/* ---------- AAC Main profile fix ---------- */
+
+/**
+ * Whether an ADTS frame's audio uses Main-profile prediction, which an AAC-LC decoder can't play.
+ * Reads the first channel element's ics_info. Frames that start with any other element pass.
+ */
+const usesPrediction = (es, start) => {
+    let bit = start * 8;
+    const read = (n) => {
+        let v = 0;
+        for (let k = 0; k < n; k++, bit++) v = (v << 1) | ((es[bit >> 3] >> (7 - (bit & 7))) & 1);
+        return v;
+    };
+    const element = read(3);
+    read(4); // element_instance_tag
+    if (element === 0) read(8); // single channel: global_gain
+    else if (element === 1) { if (!read(1)) read(8); } // channel pair: common_window, else global_gain
+    else return false;
+    read(1); // ics_reserved_bit
+    const windowSequence = read(2);
+    read(1); // window_shape
+    if (windowSequence === 2) return false; // eight short windows: no prediction
+    read(6); // max_sfb
+    return read(1) === 1; // predictor_data_present
+};
+
+/**
+ * Some channels label their AAC audio as AAC Main (ADTS profile 0, "mp4a.40.1"). Browsers
+ * refuse that format outright, which stops the whole stream. When no frame uses Main-only
+ * prediction the audio is plain AAC-LC, so relabel each frame's ADTS header as LC.
+ * Edits the segment in place, and only once every frame is known to be safe.
+ * @param {number[]} pids ADTS AAC elementary stream PIDs (inspectTsAudio's aacPids)
+ * @returns {boolean} false if some frame uses prediction (caller should convert instead)
+ */
+export const relabelAacMain = (bytes, pids) => {
+    for (const pid of pids || []) {
+        // Gather the stream's audio bytes, remembering where each one sits in the segment
+        const positions = [];
+        for (let offset = 0; offset + TS_PACKET <= bytes.length; offset += TS_PACKET) {
+            if (bytes[offset] !== SYNC_BYTE) continue;
+            if ((((bytes[offset + 1] & 0x1f) << 8) | bytes[offset + 2]) !== pid) continue;
+            const afc = (bytes[offset + 3] >> 4) & 0x3;
+            if (afc === 0 || afc === 2) continue;
+            let p = afc === 3 ? offset + 5 + bytes[offset + 4] : offset + 4;
+            const packetEnd = offset + TS_PACKET;
+            if (bytes[offset + 1] & 0x40) {
+                // PES packet start: skip its header
+                if (p + 9 > packetEnd || bytes[p] !== 0 || bytes[p + 1] !== 0 || bytes[p + 2] !== 1) continue;
+                p += 9 + bytes[p + 8];
+            }
+            for (; p < packetEnd; p++) positions.push(p);
+        }
+        if (positions.length < 7) continue;
+        const es = Uint8Array.from(positions, (p) => bytes[p]);
+
+        const mainFrames = [];
+        for (let i = 0; i + 7 <= es.length;) {
+            if (es[i] !== 0xff || (es[i + 1] & 0xf6) !== 0xf0) { i++; continue; }
+            const length = ((es[i + 3] & 0x03) << 11) | (es[i + 4] << 3) | (es[i + 5] >> 5);
+            if (length < 7) { i++; continue; }
+            if ((es[i + 2] >> 6) === 0) {
+                const headerLength = es[i + 1] & 0x01 ? 7 : 9;
+                if (usesPrediction(es, i + headerLength)) return false;
+                mainFrames.push(i);
+            }
+            i += length;
+        }
+        for (const i of mainFrames) bytes[positions[i + 2]] = (bytes[positions[i + 2]] & 0x3f) | 0x40; // profile 1: LC
     }
     return true;
 };

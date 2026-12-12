@@ -3,7 +3,7 @@ import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
 import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
-import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer } from '../../utils/dolbyTranscoder';
+import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer, relabelAacMain } from '../../utils/dolbyTranscoder';
 import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import {
@@ -33,11 +33,14 @@ const createDolbyLoader = (BaseLoader, onStatus) => class DolbyLoader extends Ba
                 onStatus('segment', info);
                 // The segment has audio the player can use: make sure hls.js can reach it
                 if (info && !info.needsConversion) {
-                    if (!info.hasType87 || hideEac3FromPlayer(new Uint8Array(data), info.pmtPid)) {
+                    const bytes = new Uint8Array(data);
+                    // AAC labelled as AAC Main is refused by browsers: relabel it as plain AAC
+                    if (relabelAacMain(bytes, info.aacPids) &&
+                        (!info.hasType87 || hideEac3FromPlayer(bytes, info.pmtPid))) {
                         onSuccess(response, stats, ctx, details);
                         return;
                     }
-                    // Couldn't relabel (stream table spans packets): fall through and convert
+                    // Couldn't relabel (Main-only audio, or stream table spans packets): fall through and convert
                 } else if (!info) {
                     onSuccess(response, stats, ctx, details);
                     return;
