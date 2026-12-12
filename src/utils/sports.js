@@ -149,7 +149,7 @@ const CLUB_NAMES = {
     'AJ Auxerre': ['أوكسير'],
     'AS Monaco': ['موناكو'],
     'Angers': ['أنجيه'],
-    'Brest': ['بريست'],
+    'Brest': ['Stade Brestois', 'بريست'],
     'Le Havre AC': ['Le Havre', 'لوهافر'],
     'Lens': ['لانس'],
     'Lille': ['LOSC', 'ليل'],
@@ -439,13 +439,17 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
         for (const [list, owners] of byGuide) {
             for (const p of list) {
                 if (p.endMs < first || p.startMs > last) continue;
-                const set = matcher.found(`${p.title} ${p.subTitle || ''} ${p.description || ''}`);
-                if (!set) continue;
-                games.forEach((game, i) => {
-                    // On at kickoff (allowing for a late start or a guide that runs a little off)
-                    if (p.startMs > game.startMs + 45 * MINUTE || p.endMs < game.startMs + 10 * MINUTE) return;
-                    if (matcher.matches(i, set)) owners.forEach((c) => add(game, c, 'guide', p));
-                });
+                // On at kickoff (allowing for a late start or a guide that runs a little off)
+                const on = (game) => p.startMs <= game.startMs + 45 * MINUTE && p.endMs >= game.startMs + 10 * MINUTE;
+                const named = (text) => {
+                    const set = matcher.found(text);
+                    return set ? games.filter((game, i) => on(game) && matcher.matches(i, set)) : [];
+                };
+                // A title naming a game wins: guides sometimes carry another game's description
+                const title = `${p.title} ${p.subTitle || ''}`;
+                let found = named(title);
+                if (!found.length && p.description) found = named(`${title} ${p.description}`);
+                for (const game of found) owners.forEach((c) => add(game, c, 'guide', p));
             }
         }
 
