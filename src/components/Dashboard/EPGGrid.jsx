@@ -23,7 +23,7 @@ const makeLayout = (scale, compact, slotCount) => {
     return {
         rowHeight: Math.round((compact ? 72 : 80) * scale),
         headerHeight: Math.round(56 * scale),
-        channelWidth: Math.round((compact ? 160 : 220) * scale),
+        channelWidth: Math.round((compact ? 160 : 260) * scale),
         compact,
         slotWidth,
         pxPerMs: slotWidth / SLOT,
@@ -66,8 +66,8 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, n
                     )}
                 </div>
                 <span className="relative flex-1 min-w-0" title={channel.name}>
-                    {/* Phones: the name may wrap to a second line rather than cut off early */}
-                    <span className={`block ${layout.compact ? 'text-[0.8125rem] leading-tight line-clamp-2 break-words' : 'text-sm truncate'} ${isActive ? 'font-semibold text-tv-text' : 'text-tv-muted'}`}>{channel.name}</span>
+                    {/* The name wraps (up to three lines, which fit the row) rather than cutting off after a few words */}
+                    <span className={`block ${layout.compact ? 'text-[0.8125rem]' : 'text-sm'} leading-tight line-clamp-3 break-words ${isActive ? 'font-semibold text-tv-text' : 'text-tv-muted'}`}>{channel.name}</span>
                     {isActive && (replayingMs != null
                         ? <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><History size={11} aria-hidden="true" />Replay</span>
                         : <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Watching</span>)}
