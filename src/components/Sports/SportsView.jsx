@@ -552,7 +552,10 @@ const SportsView = () => {
     const [offset, setOffset] = useState(0);
     const dayStart = dayAt(today, offset);
     const isToday = offset === 0;
-    const [status, setStatus] = useState('all');
+    // Only today mixes live, upcoming and finished games: on another day (all results, or all
+    // still to come) All / Live / Upcoming / Results is hidden and everything shows
+    const [statusPick, setStatus] = useState('all');
+    const status = isToday ? statusPick : 'all';
     const statusPill = useSlidingIndicator(status, STATUS_IDS);
     const [picked, setPicked] = useState([]); // league ids, and 'following'
     const [showAll, setShowAll] = useState(false); // games that aren't on your channels too
@@ -675,10 +678,10 @@ const SportsView = () => {
                         })}
                     </ScrollRow>
 
-                    {/* Always one line of leagues, however many play: on phones under the status tabs, from
-                        anything wider beside them. What doesn't fit scrolls sideways; Clear stays in view. */}
+                    {/* Always one line of leagues, however many play: on phones under the status tabs (only on Today),
+                        on anything wider beside them. What doesn't fit scrolls sideways; Clear stays in view. */}
                     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-0 min-w-0">
-                        <div ref={statusPill.navRef} role="group" aria-label="Show" className="relative flex gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border [&>button]:flex-1 [&>button]:justify-center sm:[&>button]:flex-none">
+                        <div ref={statusPill.navRef} role="group" aria-label="Show" className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border [&>button]:flex-1 [&>button]:justify-center sm:[&>button]:flex-none`}>
                             <span
                                 ref={statusPill.pillRef}
                                 aria-hidden="true"
@@ -703,7 +706,7 @@ const SportsView = () => {
                                 );
                             })}
                         </div>
-                        {chips.length > 0 && <span className="hidden sm:block w-px h-5 bg-tv-border mx-3 flex-shrink-0" aria-hidden="true" />}
+                        {chips.length > 0 && isToday && <span className="hidden sm:block w-px h-5 bg-tv-border mx-3 flex-shrink-0" aria-hidden="true" />}
                         {(chips.length > 0 || picked.length > 0) && (
                             <div className="flex items-center min-w-0 flex-1">
                                 <ScrollRow role="group" aria-label="Leagues" className="flex items-center gap-1.5 min-w-0 flex-1 -mx-1 px-1 py-0.5">
