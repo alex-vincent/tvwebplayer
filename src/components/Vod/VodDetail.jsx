@@ -363,9 +363,35 @@ const useAddonCopyFiles = (detail, episode) => {
     return { copy, files: id && state.id === id ? state.files : [], loading: !id || state.id !== id || state.loading };
 };
 
+/**
+ * On a movie page, the files of the title's other copies whose source lists them (Silo,
+ * Jellyfin), so their choices name the file ("4K · Dolby Vision · HEVC · 10.0 GB") rather than
+ * only the source's logo: { 'source|id': files }. Series copies don't share episode ids, so none.
+ */
+const useLibraryCopyFiles = (detail) => {
+    const copies = detail.type !== 'movie' ? [] : (detail.versions || []).filter((v) => v.source && v.source !== STREMIO
+        && !(v.source === detail.source && String(v.id) === String(detail.id)) && getSource(v.source)?.fileVersions);
+    const ids = copies.map((v) => `${v.source}|${v.id}`).join(',');
+    const [byCopy, setByCopy] = useState({});
+    useEffect(() => {
+        if (!ids) return undefined;
+        let cancelled = false;
+        copies.forEach((v) => {
+            getSource(v.source).fileVersions('movie', v.id).then(
+                (files) => !cancelled && setByCopy((m) => ({ ...m, [`${v.source}|${v.id}`]: files || [] })),
+                () => {},
+            );
+        });
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ids]);
+    return byCopy;
+};
+
 const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const switchVersion = useVodStore((s) => s.switchVersion);
     const addon = useAddonCopyFiles(detail, carry?.focusEp);
+    const libraryFiles = useLibraryCopyFiles(detail);
     const copies = detail.versions?.length ? detail.versions : [detail];
     const manySources = new Set(copies.map((v) => v.source || 'xtream')).size > 1;
     const isCurrent = (v) => (v.source || 'xtream') === (detail.source || 'xtream') && String(v.id) === String(detail.id);
@@ -377,8 +403,10 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
         const named = logo ? null : sourceLabel;
         const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && named].filter(Boolean).join(' · ');
         const pic = { logo, logoLight, logoName: sourceLabel };
-        if (isCurrent(v) && files.length > 1) {
-            return files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
+        // A copy whose files are known lists each, named by its details (even when there's one)
+        const own = isCurrent(v) ? files : libraryFiles[`${v.source}|${v.id}`];
+        if (own?.length) {
+            return own.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
         }
         // The addons' streams, listed before you switch to them
         if (addon && v === addon.copy) {
