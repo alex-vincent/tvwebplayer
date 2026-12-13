@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { decodePgsObject } from '../../utils/mkvSubtitles';
 
 /** Where the picture actually sits inside the <video> element (object-fit: contain). */
-const contentRect = (video) => {
+export const contentRect = (video) => {
     const w = video.clientWidth;
     const h = video.clientHeight;
     const vw = video.videoWidth || 16;
