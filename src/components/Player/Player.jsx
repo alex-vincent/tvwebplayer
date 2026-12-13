@@ -353,9 +353,11 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                     return;
                 }
                 setIsBuffering(false);
-                setError(data.type === Hls.ErrorTypes.NETWORK_ERROR
-                    ? 'The stream could not be loaded. The channel may be offline, or the server doesn\'t allow playback from this site.'
-                    : 'This stream format isn\'t supported in the browser.');
+                setError(data.type !== Hls.ErrorTypes.NETWORK_ERROR
+                    ? 'This stream format isn\'t supported in the browser.'
+                    : replayRef.current
+                        ? 'This replay could not be loaded. The provider may no longer keep it, or may not allow catch-up on this channel.'
+                        : 'The stream could not be loaded. The channel may be offline, or the server doesn\'t allow playback from this site.');
                 hls.destroy();
             });
             return () => {

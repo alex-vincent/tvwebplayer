@@ -5,7 +5,7 @@ import { useSportsStore, sameChannel } from '../../store/useSportsStore';
 import { fetchDay, fetchAhead, followedLeagues, matchChannelsAsync, progressOf, isSoccer, isTennis, replayWindow, LEAGUES, DAY } from '../../utils/sports';
 import { replayChannel, catchupDays } from '../../utils/catchup';
 import { loadEPG } from '../../utils/xmltvParser';
-import { xtreamXmltvUrl, fetchXtreamCatchup } from '../../utils/xtreamClient';
+import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
 import ScrollRow from '../Shared/ScrollRow';
 import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X, History } from 'lucide-react';
@@ -448,31 +448,6 @@ const useGuide = () => {
     return { hasGuide: !!xmltvData, canLoad: !!epgUrl, ...state, load };
 };
 
-let catchupLookup = null; // the Xtream server asked once per session, see useXtreamCatchup
-
-/**
- * Xtream channels saved before catch-up was read don't say whether they have it: ask the server
- * once, then reload the guide so their past programmes are kept (see loadEPG).
- */
-const useXtreamCatchup = (reloadGuide) => {
-    const creds = useStore((s) => s.xtreamCredentials);
-    const unknown = useStore((s) => {
-        const first = s.channels[0];
-        return !!s.xtreamCredentials?.url && !!first?.url?.startsWith(s.xtreamCredentials.url) && first.catchup === undefined;
-    });
-    useEffect(() => {
-        if (!unknown || catchupLookup) return;
-        const { url, user, pass } = creds;
-        catchupLookup = fetchXtreamCatchup(url, user, pass).then((byId) => {
-            const { channels, xtreamCredentials } = useStore.getState();
-            if (xtreamCredentials?.url !== url) return;
-            const updated = channels.map((c) => (byId.has(String(c.id)) ? { ...c, catchup: byId.get(String(c.id)) } : c));
-            useStore.setState({ channels: updated });
-            if (updated.some((c) => catchupDays(c) > 0) && useStore.getState().xmltvData) reloadGuide();
-        }).catch((err) => console.warn('Could not check catch-up:', err));
-    }, [unknown]); // eslint-disable-line react-hooks/exhaustive-deps
-};
-
 /**
  * Finding the games on a big playlist and guide takes a moment, and this page is rebuilt every time
  * Sports is opened: keep the last result of each list (the day's games, your teams' next games),
@@ -545,7 +520,6 @@ const SportsView = () => {
         toggleFollow: s.toggleFollow, showLeague: s.showLeague, showGames: s.showGames,
     })));
     const guide = useGuide();
-    useXtreamCatchup(guide.load);
     const [now, setNow] = useState(() => Date.now());
     const today = startOfDay(now);
     // Days from today: after midnight "Today" moves on with the clock
@@ -635,6 +609,8 @@ const SportsView = () => {
 
     const others = matches ? unhidden.length - mine.length : 0;
     const replayable = matches ? mine.filter((g) => replaysFor(g, matches[g.id], now).length > 0).length : 0;
+    // Finished games are replayed from the channels' catch-up: say so when the provider keeps none
+    const noCatchup = useStore((s) => !s.channels.some((c) => catchupDays(c) > 0));
     const hiddenHere = hiddenGames.filter((id) => games.some((g) => g.id === id));
     const days = Array.from({ length: DAYS_BACK + DAYS_AHEAD }, (_, i) => i - DAYS_BACK);
     const nothing = !live.length && !upcoming.length && !finished.length;
@@ -803,6 +779,12 @@ const SportsView = () => {
 
                         {finished.length > 0 && (
                             <Section title={isToday ? 'Finished' : 'Results'} count={finished.length}>
+                                {noCatchup && (
+                                    <p className="-mt-1.5 mb-3 flex items-center gap-1.5 text-xs text-tv-subtle">
+                                        <History size={12} className="flex-shrink-0" aria-hidden="true" />
+                                        Your provider doesn't offer catch-up on any channel, so finished games can't be replayed.
+                                    </p>
+                                )}
                                 <div className={tileGrid}>
                                     {finished.map((g) => <GameTile key={g.id} game={g} matches={matches ? matches[g.id] || [] : null} now={now} followedKeys={followedKeys} />)}
                                 </div>

@@ -33,8 +33,9 @@ export const usePageTitle = ({ liveChannel, vodItem }) => {
     if (vodItem) {
         playing = vodTitle(vodItem);
     } else if (liveChannel) {
-        const { current } = getCurrentAndNextProgram(findProgrammes(xmltvData, liveChannel), now);
-        playing = [current?.title, liveChannel.name].filter(Boolean).join(' · ');
+        // A replay from catch-up: what's replayed, not what's on now
+        const { current } = liveChannel.replay ? {} : getCurrentAndNextProgram(findProgrammes(xmltvData, liveChannel), now);
+        playing = [liveChannel.replay ? liveChannel.replay.title : current?.title, liveChannel.name].filter(Boolean).join(' · ');
     } else if (station) {
         playing = track?.title
             ? [track.title, track.artist].filter(Boolean).join(' – ')
