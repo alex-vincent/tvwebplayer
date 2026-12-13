@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -85,7 +85,16 @@ function createWindow() {
     if (process.env.ELECTRON_START_URL) mainWindow.webContents.openDevTools();
 }
 
+// Electron grants every permission a page asks for unless told otherwise. The app needs only fullscreen
+// and copying a stream link, so camera, microphone, location, notifications and the rest are refused.
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
+
 app.whenReady().then(() => {
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+        callback(ALLOWED_PERMISSIONS.has(permission) && isAppUrl(details?.requestingUrl));
+    });
+    session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+        ALLOWED_PERMISSIONS.has(permission) && isAppUrl(details?.requestingUrl || contents?.getURL()));
     createWindow();
 
     app.on('activate', () => {

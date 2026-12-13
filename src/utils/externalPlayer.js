@@ -20,8 +20,12 @@ export const vlcAppLink = (url, title = '', platform = devicePlatform()) => {
     const m = /^(https?):\/\/(.+)$/i.exec(url || '');
     if (!m) return null;
     if (platform === 'android') {
+        // The stream URL comes from the provider. Drop any #fragment (a server never sees it anyway):
+        // its own "#Intent;…;end" would be read before ours and could open a different app
+        const rest = m[2].split('#')[0];
+        if (!rest) return null;
         const name = title ? `S.title=${encodeURIComponent(title)};` : '';
-        return `intent://${m[2]}#Intent;scheme=${m[1].toLowerCase()};package=org.videolan.vlc;type=video/*;${name}end`;
+        return `intent://${rest}#Intent;scheme=${m[1].toLowerCase()};package=org.videolan.vlc;type=video/*;${name}end`;
     }
     if (platform === 'ios') return `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(url)}`;
     return null;
