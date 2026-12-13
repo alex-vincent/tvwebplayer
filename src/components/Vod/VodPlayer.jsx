@@ -3,6 +3,7 @@ import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource } from '../../utils/vodSources';
+import { linkBlocked } from '../../utils/urlPolicy';
 import { defaultFile } from '../../utils/vodFiles';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
@@ -390,6 +391,13 @@ const VodPlayer = ({ item, mini = false }) => {
             setUrl(url);
             // On the TV (the next episode follows it there): don't download it here too
             if (castingRef.current) { clearTimeout(watchdog); setIsBuffering(false); return; }
+            // Provider links often redirect to an http:// server, which this page can't load:
+            // the browser refuses it at once, so go to the next copy now instead of waiting
+            if (source?.kind === 'xtream' && hasOtherCopy && await linkBlocked(url)) {
+                if (!cancelled) fail(`This ${kindName} is on a server the web version can't reach (http://). Use the desktop app for it.`);
+                return;
+            }
+            if (cancelled) return;
             if (String(ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
