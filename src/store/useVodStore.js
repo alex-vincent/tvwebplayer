@@ -40,7 +40,8 @@ export const useVodStore = create(
             radioEnabled: true, // Settings toggle: show the Radio tab
             section: 'live', // 'live' | 'sports' | 'radio' | 'movie' | 'series'
             category: { movie: null, series: null }, // per type: null (home), MY_LIST, or a list opened in full ("discover:" + row id)
-            search: '',
+            search: '', // the search being shown (committed after a pause, 3+ characters)
+            searchInput: '', // what's typed in the Movies/Series search box, kept here so it survives the view swapping under it
             sort: 'default',
             detail: null, // { type, id, name, poster } of the open movie/series page
             playing: null, // what the VOD player is playing, see playVod
@@ -84,7 +85,7 @@ export const useVodStore = create(
             // Turning it off goes back to Live TV but keeps you on the Settings page
             setVodEnabled: (vodEnabled) => set(vodEnabled
                 ? { vodEnabled }
-                : { vodEnabled, section: 'live', detail: null, playing: null, search: '' }),
+                : { vodEnabled, section: 'live', detail: null, playing: null, search: '', searchInput: '' }),
 
             // Turning it off leaves the Sports page (if open) for Live TV
             setSportsEnabled: (sportsEnabled) => set((s) => (sportsEnabled || s.section !== 'sports'
@@ -102,14 +103,17 @@ export const useVodStore = create(
             // Whatever's playing keeps playing, in the bar at the bottom
             setSection: (section) => {
                 useStore.getState().setForceShowPlaylistManager(false);
-                set({ section, detail: null, search: '', vodMinimized: true });
+                set({ section, detail: null, search: '', searchInput: '', vodMinimized: true });
             },
 
             setCategory: (type, id) => {
                 useStore.getState().setForceShowPlaylistManager(false);
-                set((s) => ({ category: { ...s.category, [type]: id }, detail: null, vodMinimized: true, search: '' }));
+                set((s) => ({ category: { ...s.category, [type]: id }, detail: null, vodMinimized: true, search: '', searchInput: '' }));
             },
             setSearch: (search) => set({ search, detail: null }),
+            setSearchInput: (searchInput) => set({ searchInput }),
+            // Show results for a search straight away, with it in the box (search screen's "Search for …")
+            searchFor: (query) => set({ search: query, searchInput: query, detail: null }),
             setSort: (sort) => set({ sort }),
 
             // versions: other copies of the same title (see mergeVersions); tmdb: for "More like this"
@@ -137,7 +141,7 @@ export const useVodStore = create(
                 const { playing } = get();
                 if (!playing) return;
                 useStore.getState().setForceShowPlaylistManager(false);
-                set({ section: playing.type === 'movie' ? 'movie' : 'series', vodMinimized: false, search: '' });
+                set({ section: playing.type === 'movie' ? 'movie' : 'series', vodMinimized: false, search: '', searchInput: '' });
             },
 
             saveProgress: (key, entry) => set((s) => {

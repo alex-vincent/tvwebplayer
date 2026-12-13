@@ -4,6 +4,7 @@ import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
 import ScrollRow from '../Shared/ScrollRow';
+import { useSearchTerm } from '../../utils/useSearchTerm';
 import {
     stationLogos, rememberSiriusXmLogo, looksLikeSiriusXm, loadSiriusXmChannels, siriusXmChannelFor,
     subscribeSiriusXm, siriusXmVersion, genreLabel,
@@ -184,6 +185,7 @@ const RadioView = () => {
     const [genre, setGenre] = useState(null);
     const [source, setSource] = useState('All');
     const [query, setQuery] = useState('');
+    const term = useSearchTerm(query); // filter from 3 characters, once typing pauses
     const [shown, setShown] = useState(PAGE);
     const scrollRef = useRef(null);
 
@@ -228,7 +230,7 @@ const RadioView = () => {
         let base = activeGroup === 'Favorites' ? favoriteStations : stations;
         if (activeSource !== 'All') base = base.filter((s) => s.group === activeSource);
         if (activeGenre) base = base.filter((s) => details.get(s.url)?.genres.includes(activeGenre));
-        const q = query.trim().toLowerCase();
+        const q = term.toLowerCase();
         if (q) {
             base = base.filter((s) => {
                 const song = songOf(s);
@@ -238,15 +240,15 @@ const RadioView = () => {
         }
         // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
         return [...base].sort((a, b) => (details.get(a.url).number ?? Infinity) - (details.get(b.url).number ?? Infinity));
-    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, query, details, playsVersion, playing, playingTrack]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [stations, favoriteStations, activeGroup, activeSource, activeGenre, term, details, playsVersion, playing, playingTrack]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const recentStations = useMemo(() => {
         const byUrl = new Map(stations.map((s) => [s.url, s]));
         return recent.map((url) => byUrl.get(url)).filter(Boolean).slice(0, RECENT_SHOWN);
     }, [stations, recent]);
-    const showRecent = recentStations.length > 0 && !query.trim() && activeGroup === 'All' && !activeGenre && activeSource === 'All'; // the plain All view
+    const showRecent = recentStations.length > 0 && !term && activeGroup === 'All' && !activeGenre && activeSource === 'All'; // the plain All view
 
-    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, activeGenre, activeSource, query]);
+    useEffect(() => { setShown(PAGE); scrollRef.current?.scrollTo({ top: 0 }); }, [activeGroup, activeGenre, activeSource, term]);
 
     const onPlay = (station) => {
         if (playing?.url === station.url) setRadioPaused(!paused);
@@ -335,9 +337,9 @@ const RadioView = () => {
                     {visible.length === 0 ? (
                         <div className="flex flex-col items-center gap-2 py-20 text-center">
                             <Radio size={28} className="text-tv-subtle" aria-hidden="true" />
-                            <p className="text-sm font-semibold text-tv-text">{query.trim() ? `No stations match “${query.trim()}”` : 'No stations here'}</p>
-                            <button onClick={query.trim() ? () => setQuery('') : showAll} className="text-xs font-semibold text-tv-accent-fg hover:underline">
-                                {query.trim() ? 'Clear search' : 'Show all stations'}
+                            <p className="text-sm font-semibold text-tv-text">{term ? `No stations match “${term}”` : 'No stations here'}</p>
+                            <button onClick={term ? () => setQuery('') : showAll} className="text-xs font-semibold text-tv-accent-fg hover:underline">
+                                {term ? 'Clear search' : 'Show all stations'}
                             </button>
                         </div>
                     ) : (

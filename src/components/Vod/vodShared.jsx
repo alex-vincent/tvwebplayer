@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore } from '../../store/useVodStore';
 import { SORTS } from '../../utils/xtreamVod';
+import { SEARCH_MIN, SEARCH_DELAY, searchTarget, tooShort } from '../../utils/useSearchTerm';
 import { Search, X, Loader2, AlertTriangle, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const MY_LIST = '__mylist';
@@ -10,33 +11,69 @@ export const DISCOVER = 'discover:';
 export const isDiscover = (id) => typeof id === 'string' && id.startsWith(DISCOVER);
 export const LABELS = { movie: { plural: 'Movies', one: 'movie' }, series: { plural: 'Series', one: 'series' } };
 
-/** Search box that updates the store after a short pause. */
-export const SearchBox = ({ type }) => {
-    const { search, setSearch } = useVodStore(useShallow((s) => ({ search: s.search, setSearch: s.setSearch })));
-    const [value, setValue] = useState(search);
-    useEffect(() => setValue(search), [search]);
-    useEffect(() => {
-        if (value === search) return;
-        const t = setTimeout(() => setSearch(value), 250);
-        return () => clearTimeout(t);
-    }, [value, search, setSearch]);
+// The box is rendered by whichever view is showing (home, a list, the results), so starting or
+// clearing a search swaps it for another one. The one going away notes its focus and caret here
+// and the one replacing it, in the same render, takes them back: you just keep typing.
+let handOver = null;
 
+/**
+ * Search box for Movies and Series. What's typed lives in the store (searchInput), so the box
+ * that replaces it shows it too; the search itself (search) follows after a pause, from 3
+ * characters, and never writes back into the box.
+ */
+export const SearchBox = ({ type }) => {
+    const { search, setSearch, input, setInput } = useVodStore(useShallow((s) => ({
+        search: s.search, setSearch: s.setSearch, input: s.searchInput, setInput: s.setSearchInput,
+    })));
+    const ref = useRef(null);
+
+    useEffect(() => {
+        const target = searchTarget(input);
+        if (target === null || target === search.trim()) return undefined;
+        if (!target) { setSearch(''); return undefined; }
+        const t = setTimeout(() => setSearch(target), SEARCH_DELAY);
+        return () => clearTimeout(t);
+    }, [input, search, setSearch]);
+
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (handOver && el) {
+            el.focus({ preventScroll: true });
+            try { el.setSelectionRange(handOver.start, handOver.end); } catch { /* not a text field */ }
+            handOver = null;
+        }
+        return () => {
+            if (el && document.activeElement === el) {
+                handOver = { start: el.selectionStart, end: el.selectionEnd };
+                requestAnimationFrame(() => { handOver = null; }); // nothing took over (left the page)
+            }
+        };
+    }, []);
+
+    const short = tooShort(input);
     return (
         <div className="relative group w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg pointer-events-none" size={16} aria-hidden="true" />
             <input
+                ref={ref}
                 type="search"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Escape') setValue(''); }}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setInput(''); }}
                 placeholder={`Search all ${LABELS[type].plural.toLowerCase()}…`}
                 aria-label={`Search ${LABELS[type].plural.toLowerCase()}`}
+                aria-describedby={short ? 'vod-search-hint' : undefined}
                 className="w-full bg-tv-field border border-tv-border rounded-lg py-2 pl-9 pr-8 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none transition placeholder:text-tv-subtle [&::-webkit-search-cancel-button]:hidden"
             />
-            {value && (
-                <button onClick={() => setValue('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-tv-subtle hover:text-tv-text">
+            {input && (
+                <button onClick={() => { setInput(''); ref.current?.focus(); }} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-tv-subtle hover:text-tv-text">
                     <X size={14} />
                 </button>
+            )}
+            {short && (
+                <p id="vod-search-hint" className="absolute left-1 top-full mt-1 text-xs text-tv-subtle pointer-events-none">
+                    Type {SEARCH_MIN} or more characters to search
+                </p>
             )}
         </div>
     );
