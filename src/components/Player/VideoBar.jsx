@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../../store/useStore';
 import { useVodStore } from '../../store/useVodStore';
@@ -10,7 +10,8 @@ import Player from './Player';
 import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
-import { Play, Pause, X, Volume2, VolumeX, Loader2, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History } from 'lucide-react';
+import { useCast } from '../../utils/cast';
+import { Play, Pause, X, Volume2, VolumeX, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History, Cast } from 'lucide-react';
 
 /**
  * Renders the playing video (Live TV channel, or movie/episode) once, for the whole app, into
@@ -42,7 +43,97 @@ export const PlaybackHost = ({ mini }) => {
     return content ? createPortal(content, videoHost()) : null;
 };
 
-const iconBtn = 'w-9 h-9 flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition flex-shrink-0';
+const SEEK_STEP_SECS = 10;
+
+/**
+ * The line along the top of the bar: how far through the movie or episode, and a seek bar.
+ * Click anywhere on it to jump there, or drag (the time shows while you do); arrow keys skip 10s.
+ * Seeks once, when you let go, so a network stream isn't asked for every spot you drag past.
+ */
+const SeekBar = ({ current, duration, onSeek }) => {
+    const trackRef = useRef(null);
+    const [drag, setDrag] = useState(null); // seconds under the pointer while dragging
+    const [hover, setHover] = useState(null); // { secs, x } under the mouse
+
+    const secsAt = (clientX) => {
+        const rect = trackRef.current.getBoundingClientRect();
+        const frac = Math.min(1, Math.max(0, (clientX - rect.left) / (rect.width || 1)));
+        return { secs: frac * duration, x: frac * rect.width };
+    };
+
+    const onPointerDown = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag(secsAt(e.clientX).secs);
+    };
+    const onPointerMove = (e) => {
+        const at = secsAt(e.clientX);
+        if (drag != null) setDrag(at.secs);
+        if (e.pointerType === 'mouse') setHover(at);
+    };
+    const finish = (e, commit) => {
+        if (drag == null) return;
+        if (commit) onSeek(secsAt(e.clientX).secs);
+        setDrag(null);
+    };
+    const onKeyDown = (e) => {
+        const to = {
+            ArrowLeft: current - SEEK_STEP_SECS, ArrowDown: current - SEEK_STEP_SECS,
+            ArrowRight: current + SEEK_STEP_SECS, ArrowUp: current + SEEK_STEP_SECS,
+            Home: 0, End: duration - 1,
+        }[e.key];
+        if (to == null) return;
+        e.preventDefault();
+        onSeek(Math.min(Math.max(0, duration - 1), Math.max(0, to)));
+    };
+
+    const shown = drag ?? current;
+    const pct = Math.min(100, (shown / duration) * 100);
+    const active = drag != null;
+    const label = active ? { secs: drag, x: `${pct}%` } : hover && { secs: hover.secs, x: `${hover.x}px` };
+
+    return (
+        <div
+            ref={trackRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Seek"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(shown)}
+            aria-valuetext={`${formatClock(shown)} of ${formatClock(duration)}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(e) => finish(e, true)}
+            onPointerCancel={(e) => finish(e, false)}
+            onPointerLeave={() => setHover(null)}
+            onKeyDown={onKeyDown}
+            className="group absolute inset-x-0 -top-2 h-4 z-20 cursor-pointer touch-none outline-none"
+        >
+            {/* The visible line sits on the bar's top edge; it thickens on hover, drag or focus */}
+            <div className={`absolute inset-x-0 top-1/2 -translate-y-1/2 bg-tv-border transition-[height] ${active ? 'h-1.5' : 'h-0.5 group-hover:h-1.5 group-focus-visible:h-1.5'}`}>
+                <div className="h-full bg-tv-accent" style={{ width: `${pct}%` }} />
+            </div>
+            <div
+                className={`absolute top-1/2 w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-tv-accent shadow transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}`}
+                style={{ left: `${pct}%` }}
+                aria-hidden="true"
+            />
+            {label && (
+                <div
+                    className="absolute bottom-full mb-1 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/85 text-white text-[11px] font-medium tabular-nums pointer-events-none whitespace-nowrap"
+                    style={{ left: `clamp(1.75rem, ${label.x}, calc(100% - 1.75rem))` }}
+                    aria-hidden="true"
+                >
+                    {formatClock(label.secs)}
+                </div>
+            )}
+        </div>
+    );
+};
+
+const iconBtn = 'w-9 h-9flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition flex-shrink-0';
 
 /** What the bar says about a Live TV channel: what's on, and the channel. */
 const useLiveText = (channel) => {
@@ -68,6 +159,7 @@ const VideoBar = ({ kind }) => {
     const vodItem = useVodStore((s) => s.playing);
     const status = usePlayback((s) => s.status);
     const controls = usePlayback((s) => s.controls);
+    const castDevice = useCast((s) => (s.key ? s.device : null)); // playing on a TV
     const live = useLiveText(kind === 'live' ? channel : null);
     // Played from Sports: the game, and the other channels showing it
     const streams = useGameStreams(kind === 'live' ? channel : null);
@@ -102,7 +194,6 @@ const VideoBar = ({ kind }) => {
     };
 
     const playing = !!status?.playing;
-    const buffering = !!status?.buffering;
     const error = status?.error;
     const muted = !!status?.muted;
     const volume = status?.volume ?? 1;
@@ -116,13 +207,13 @@ const VideoBar = ({ kind }) => {
         <div
             role="region"
             aria-label="Video player"
-            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
+            // Wide screens: above the sidebar (z-50), so the seek bar's handle and time, which rise
+            // above the bar's top edge, aren't covered by it. Phones keep it under the sliding sidebar.
+            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30 lg:z-[51]"
         >
-            {/* How far through the movie or episode */}
+            {/* How far through the movie or episode: click or drag it to jump */}
             {(kind === 'vod' || replay) && duration > 0 && (
-                <div className="absolute -top-px inset-x-0 h-0.5 bg-tv-border" aria-hidden="true">
-                    <div className="h-full bg-tv-accent" style={{ width: `${Math.min(100, (current / duration) * 100)}%` }} />
-                </div>
+                <SeekBar current={current} duration={duration} onSeek={(secs) => controls?.seekTo(secs)} />
             )}
             {/* Three columns like the radio bar, so the play button stays in the middle */}
             <div className="max-w-[1600px] mx-auto h-[4.5rem] sm:h-20 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
@@ -144,10 +235,13 @@ const VideoBar = ({ kind }) => {
                         <span className="flex items-center gap-1.5 text-xs text-tv-subtle min-w-0">
                             {error ? (
                                 <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">Couldn&apos;t play this {kind === 'live' ? 'channel' : 'title'}.</span></>
-                            ) : buffering ? (
-                                <><Loader2 size={12} className="animate-spin flex-shrink-0" aria-hidden="true" /><span className="truncate">Loading…</span></>
                             ) : (
                                 <>
+                                    {castDevice && (
+                                        <span className="inline-flex items-center gap-1 text-tv-muted font-semibold flex-shrink-0 max-w-[50%]">
+                                            <Cast size={12} aria-hidden="true" className="flex-shrink-0" /><span className="truncate">{castDevice}</span>
+                                        </span>
+                                    )}
                                     {replay ? (
                                         <span className="inline-flex items-center gap-1 text-tv-muted font-semibold flex-shrink-0">
                                             <History size={12} aria-hidden="true" />REPLAY
