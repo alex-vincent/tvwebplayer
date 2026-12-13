@@ -366,8 +366,9 @@ const VodPlayer = ({ item, mini = false }) => {
         const manySources = new Set(copies.map((c) => c.source || 'xtream')).size > 1;
         const option = (key, copy, file, version, current) => {
             const name = getSource(copy.source)?.label || 'Other source';
-            // An addon's stream names its addon in its label already
-            return { key, copy, file, name, label: version || name, detail: manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
+            const logo = getSource(copy.source)?.logo || null;
+            // The logo stands in for the source's name; an addon's stream names its addon in its label already
+            return { key, copy, file, name, logo, label: version || (logo ? '' : name), detail: !logo && manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
         };
         return copies.flatMap((c) => {
             const isCurrent = copyKey(c.source, c.id) === currentCopy;
@@ -1107,6 +1108,9 @@ const VodPlayer = ({ item, mini = false }) => {
                                                             {opening === o.key
                                                                 ? <Loader2 size={16} className="flex-shrink-0 animate-spin" aria-hidden="true" />
                                                                 : <Check size={16} className={`flex-shrink-0 ${o.current ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />}
+                                                            {sourceOptions.some((x) => x.logo) && (o.logo
+                                                                ? <img src={o.logo} alt={o.name} title={o.name} width={20} height={20} className="flex-shrink-0 rounded-full" />
+                                                                : <span className="flex-shrink-0 w-5 h-5" aria-hidden="true" />)}
                                                             <span className="flex-1 min-w-0">
                                                                 <span className="block truncate">{o.label}</span>
                                                                 {o.detail && <span className="block truncate text-xs text-white/60">{o.detail}</span>}

@@ -209,8 +209,8 @@ export const versionRef = (item) => ({
     year: item.year, rating: item.rating, tmdb: item.tmdb || null, imdb: item.imdb || null,
 });
 
-/** "4K · IPTV provider", "KR · IPTV provider", or just "Silo", for a version picker. */
-export const versionLabel = (version, sourceLabel) => {
+/** "4K · IPTV provider", "KR · IPTV provider", or just "Silo", for a version picker; `fallback` when that's nothing. */
+export const versionLabel = (version, sourceLabel, fallback = 'Standard') => {
     const tags = cleanTitle(version.name).tags;
-    return [tags.join(' '), sourceLabel].filter(Boolean).join(' · ') || 'Standard';
+    return [tags.join(' '), sourceLabel].filter(Boolean).join(' · ') || fallback;
 };
