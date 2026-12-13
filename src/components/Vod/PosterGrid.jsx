@@ -80,7 +80,7 @@ export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => {
     return (
         <button
             onClick={() => onOpen(item)}
-            className="group w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
+            className="group relative w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
             title={copies > 1 ? `${title} (${copies} versions)` : title}
         >
             <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
@@ -191,7 +191,7 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
     }, [onRange, firstIndex, lastIndex, columns, width, height]);
 
     return (
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto custom-scrollbar px-4 sm:px-8">
+        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
             <div ref={headerRef}>{header}</div>
             <div className="relative pb-8" style={{ height: rowCount * rowHeight + 32 }}>
                 <div

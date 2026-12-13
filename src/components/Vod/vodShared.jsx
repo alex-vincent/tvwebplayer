@@ -117,12 +117,14 @@ export const PosterRow = ({ title, onSeeAll, children }) => {
                 )}
                 {onSeeAll && <button onClick={onSeeAll} className="ml-auto flex-shrink-0 text-xs font-medium text-tv-muted hover:text-tv-text">See all</button>}
             </div>
-            {/* The scroller clips on every side (overflow-x forces overflow-y too): pad it so poster rings show, and pull it back by the same amount */}
+            {/* The scroller clips on every side (overflow-x forces overflow-y too): pad it so poster rings show, and pull it back by the same amount.
+                Relative, so it also clips absolutely positioned bits inside the cards (the screen-reader "versions" label):
+                otherwise they escape the row and widen the whole page, which then slides sideways on phones. */}
             <div className="group/row relative -mx-1 -mt-1">
                 {edges.left && (
                     <button onClick={() => page(-1)} aria-label="Scroll left" className={`${arrow} left-1 rounded-l-xl`}><ChevronLeft size={22} aria-hidden="true" /></button>
                 )}
-                <div ref={ref} className="flex gap-4 overflow-x-auto no-scrollbar p-1 scroll-smooth">{children}</div>
+                <div ref={ref} className="relative flex gap-4 overflow-x-auto no-scrollbar p-1 scroll-smooth">{children}</div>
                 {edges.right && (
                     <button onClick={() => page(1)} aria-label="Scroll right" className={`${arrow} right-1 rounded-r-xl`}><ChevronRight size={22} aria-hidden="true" /></button>
                 )}
