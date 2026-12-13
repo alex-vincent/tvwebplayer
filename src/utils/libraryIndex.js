@@ -89,7 +89,7 @@ const buildOnce = (type, lists) => {
 /**
  * The library index for a type, built as each source's catalog arrives (a large Xtream catalog
  * can take a few seconds the first time; sources keep their catalogs, so later visits are quick).
- * A source with a catalog saved from an earlier visit (`saved`, Silo) counts as loaded with that
+ * A source with a catalog saved from an earlier visit (`saved`: Silo, Xtream) counts as loaded with that
  * copy until its fresh one arrives. `index` is null until the first source answers.
  */
 export const useLibraryIndex = (sources, type) => {
