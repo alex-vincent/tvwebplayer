@@ -102,7 +102,7 @@ export const PosterRow = ({ title, onSeeAll, children }) => {
         return () => { el.removeEventListener('scroll', update); resize.disconnect(); mutation.disconnect(); };
     }, []);
     const page = (dir) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: 'smooth' });
-    const arrow = 'absolute top-0 bottom-8 z-10 w-10 flex items-center justify-center text-white bg-black/50 hover:bg-black/70 backdrop-blur-sm opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 transition';
+    const arrow = 'absolute top-1 bottom-8 z-10 w-10 flex items-center justify-center text-white bg-black/50 hover:bg-black/70 backdrop-blur-sm opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 transition';
 
     return (
         <section className="mb-8">
@@ -117,11 +117,12 @@ export const PosterRow = ({ title, onSeeAll, children }) => {
                 )}
                 {onSeeAll && <button onClick={onSeeAll} className="ml-auto flex-shrink-0 text-xs font-medium text-tv-muted hover:text-tv-text">See all</button>}
             </div>
-            <div className="group/row relative -mx-1">
+            {/* The scroller clips on every side (overflow-x forces overflow-y too): pad it so poster rings show, and pull it back by the same amount */}
+            <div className="group/row relative -mx-1 -mt-1">
                 {edges.left && (
                     <button onClick={() => page(-1)} aria-label="Scroll left" className={`${arrow} left-1 rounded-l-xl`}><ChevronLeft size={22} aria-hidden="true" /></button>
                 )}
-                <div ref={ref} className="flex gap-4 overflow-x-auto no-scrollbar px-1 pb-1 scroll-smooth">{children}</div>
+                <div ref={ref} className="flex gap-4 overflow-x-auto no-scrollbar p-1 scroll-smooth">{children}</div>
                 {edges.right && (
                     <button onClick={() => page(1)} aria-label="Scroll right" className={`${arrow} right-1 rounded-r-xl`}><ChevronRight size={22} aria-hidden="true" /></button>
                 )}
