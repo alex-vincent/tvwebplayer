@@ -19,7 +19,8 @@ const PATHS = [
     /^\/discover\/(movie|tv)$/,
     /^\/(movie|tv)\/\d{1,9}$/,
     /^\/(movie|tv)\/\d{1,9}\/recommendations$/, // "More like this" on a title's page
-    /^\/(movie|tv)\/\d{1,9}\/external_ids$/, // IMDb ids, for BetterPosters artwork
+    /^\/(movie|tv)\/\d{1,9}\/external_ids$/, // IMDb ids, for BetterPosters artwork and Stremio addons
+    /^\/tv\/\d{1,9}\/season\/\d{1,4}$/, // a season's episodes, for series played from Stremio addons
 ];
 const PARAMS = new Set([
     'page', 'language', 'region', 'watch_region', 'with_genres', 'without_genres', 'with_watch_providers',

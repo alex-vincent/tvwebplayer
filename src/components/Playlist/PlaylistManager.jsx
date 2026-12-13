@@ -7,6 +7,7 @@ import { clearVodCache } from '../../utils/xtreamVod';
 import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
 import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
 import { SERVER_KINDS, forgetSavedCatalogs } from '../../utils/vodSources';
+import { fetchAddon, configureUrl, usedResources, addonHost, manifestUrlOf } from '../../utils/stremio';
 import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
@@ -18,7 +19,8 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink, Image as ImageIcon
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink, Image as ImageIcon,
+    Puzzle, Settings2
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -510,6 +512,191 @@ const MediaServers = () => {
     );
 };
 
+/* ---------- Stremio addons ---------- */
+
+const OPENSUBTITLES_URL = 'https://opensubtitles-v3.strem.io/manifest.json';
+const RESOURCE_NAMES = { stream: 'Streams', subtitles: 'Subtitles' };
+
+/** Stremio's own addons, offered with one click until added. */
+const SUGGESTED_ADDONS = [
+    { url: OPENSUBTITLES_URL, name: 'OpenSubtitles v3', what: 'subtitles' },
+];
+
+/**
+ * Stremio addons, added by their manifest link: their streams are sources on movie and episode
+ * pages, their subtitles are in the player (see utils/stremio.js). Asked in the order listed.
+ */
+const StremioAddons = () => {
+    const { addons, addStremioAddon, removeStremioAddon, moveStremioAddon } = useVodStore(useShallow((s) => ({
+        addons: s.stremioAddons, addStremioAddon: s.addStremioAddon, removeStremioAddon: s.removeStremioAddon,
+        moveStremioAddon: s.moveStremioAddon,
+    })));
+    const [text, setText] = useState('');
+    const [state, setState] = useState({ adding: null, error: null, configure: null });
+    const [refreshing, setRefreshing] = useState(null);
+    const iconButton = 'p-1.5 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover disabled:opacity-30 disabled:hover:bg-transparent';
+
+    const install = async (link) => {
+        if (!String(link || '').trim()) return;
+        setState({ adding: link, error: null, configure: null });
+        try {
+            const addon = await fetchAddon(link);
+            if (addon.configurationRequired) {
+                setState({ adding: null, error: `${addon.name} needs setting up first. Open its setup page, then paste the link it gives you here.`, configure: configureUrl(addon) });
+                return;
+            }
+            if (!usedResources(addon).length) throw new Error(`${addon.name} has nothing Plexify uses: no streams or subtitles for movies or series. Catalogs come from your TMDB and MDBList rows instead.`);
+            const existing = addons.find((a) => a.id === addon.id);
+            if (existing?.url === addon.url) throw new Error(`${addon.name} is already added.`);
+            if (existing && !confirm(`${addon.name} is already added. Replace it with this one? Its settings may be different.`)) {
+                setState({ adding: null, error: null, configure: null });
+                return;
+            }
+            addStremioAddon(addon);
+            if (link === text) setText('');
+            setState({ adding: null, error: null, configure: null });
+        } catch (err) {
+            setState({ adding: null, error: err.message || 'Couldn’t add that addon', configure: null });
+        }
+    };
+
+    // Reads the manifest again: an addon's catalogs or settings may have changed
+    const refresh = async (addon) => {
+        setRefreshing(addon.id);
+        setState({ adding: null, error: null, configure: null });
+        try {
+            const fresh = await fetchAddon(addon.url);
+            addStremioAddon(fresh);
+        } catch (err) {
+            setState({ adding: null, error: `${addon.name}: ${err.message}`, configure: null });
+        } finally {
+            setRefreshing(null);
+        }
+    };
+
+    const remove = (addon) => {
+        if (!confirm(`Remove ${addon.name}? Its streams and subtitles disappear from Plexify.`)) return;
+        removeStremioAddon(addon.id);
+    };
+
+    const installed = new Set(addons.map((a) => manifestUrlOf(a.url)));
+    const suggestions = SUGGESTED_ADDONS.filter((s) => !installed.has(s.url) && !addons.some((a) => a.name === s.name));
+    const hasStreams = addons.some((a) => usedResources(a).includes('stream'));
+
+    return (
+        <div className="space-y-4">
+            {addons.length > 0 && (
+                <ul className="space-y-2">
+                    {addons.map((addon, i) => {
+                        const used = usedResources(addon);
+                        return (
+                            <li key={addon.id} className="flex items-start gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
+                                {addon.logo
+                                    ? <img src={addon.logo} alt="" loading="lazy" className="w-9 h-9 rounded-lg object-contain flex-shrink-0" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
+                                    : <div className="w-9 h-9 rounded-lg bg-tv-accent/15 text-tv-accent-fg flex items-center justify-center flex-shrink-0"><Puzzle size={18} aria-hidden="true" /></div>}
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-medium text-tv-text truncate">
+                                        {addon.name}
+                                        {addon.version && <span className="font-normal text-tv-subtle"> · v{addon.version}</span>}
+                                    </p>
+                                    <p className="text-xs text-tv-subtle truncate">{addonHost(addon)}</p>
+                                    {addon.description && <p className="mt-1 text-xs text-tv-muted line-clamp-2">{addon.description}</p>}
+                                    <div className="mt-1.5 flex flex-wrap gap-1">
+                                        {used.map((r) => (
+                                            <span key={r} className="px-1.5 py-0.5 rounded bg-tv-accent/15 text-tv-accent-fg text-[0.6875rem] font-semibold">
+                                                {RESOURCE_NAMES[r]}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="flex items-center flex-shrink-0 -mr-1">
+                                    <button onClick={() => moveStremioAddon(i, i - 1)} disabled={i === 0} aria-label={`Move ${addon.name} up`} title="Move up" className={iconButton}><ChevronUp size={15} /></button>
+                                    <button onClick={() => moveStremioAddon(i, i + 1)} disabled={i === addons.length - 1} aria-label={`Move ${addon.name} down`} title="Move down" className={iconButton}><ChevronDown size={15} /></button>
+                                    {addon.configurable && (
+                                        <a href={configureUrl(addon)} target="_blank" rel="noreferrer" aria-label={`Set up ${addon.name} (opens its page)`} title="Set up (opens the addon's page)" className={iconButton}>
+                                            <Settings2 size={15} />
+                                        </a>
+                                    )}
+                                    <button onClick={() => refresh(addon)} disabled={!!refreshing} aria-label={`Update ${addon.name}`} title="Update (read its manifest again)" className={iconButton}>
+                                        <RefreshCw size={15} className={refreshing === addon.id ? 'animate-spin' : ''} />
+                                    </button>
+                                    <button onClick={() => remove(addon)} aria-label={`Remove ${addon.name}`} title="Remove" className="p-1.5 rounded-md text-tv-subtle hover:text-tv-danger hover:bg-tv-hover">
+                                        <XIcon size={15} />
+                                    </button>
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+
+            <form onSubmit={(e) => { e.preventDefault(); install(text); }}>
+                <label htmlFor="stremio-addon-url" className="text-sm font-medium text-tv-text">Add an addon</label>
+                <p className="text-xs text-tv-subtle mt-0.5 mb-2">
+                    Paste its manifest link (ending in manifest.json). Stremio&apos;s &ldquo;Copy link&rdquo; or stremio:// install links work too. For addons you set up on their own page, paste the link that page gives you.
+                </p>
+                <div className="flex gap-2">
+                    <input
+                        id="stremio-addon-url"
+                        value={text}
+                        onChange={(e) => { setText(e.target.value); setState({ adding: null, error: null, configure: null }); }}
+                        placeholder="https://addon.example.com/manifest.json"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        className="flex-1 min-w-0 bg-tv-field border border-tv-border rounded-lg py-2 px-3 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none placeholder:text-tv-subtle"
+                    />
+                    <button type="submit" disabled={!!state.adding || !text.trim()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-tv-accent text-tv-on-accent text-sm font-semibold disabled:opacity-50">
+                        {state.adding === text && text ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} Add
+                    </button>
+                </div>
+                {state.error && (
+                    <p role="alert" className="mt-2 text-xs text-tv-danger">
+                        {state.error}
+                        {state.configure && (
+                            <>
+                                {' '}
+                                <a href={state.configure} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold underline underline-offset-2">
+                                    Open its setup page <ExternalLink size={11} aria-hidden="true" />
+                                </a>
+                            </>
+                        )}
+                    </p>
+                )}
+            </form>
+
+            {suggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-tv-subtle">Stremio&apos;s own:</span>
+                    {suggestions.map((s) => (
+                        <button
+                            key={s.url}
+                            onClick={() => install(s.url)}
+                            disabled={!!state.adding}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tv-field border border-tv-border text-xs font-medium text-tv-text hover:bg-tv-hover disabled:opacity-60"
+                        >
+                            {state.adding === s.url ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+                            {s.name} <span className="text-tv-subtle">· {s.what}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            <div className="space-y-1.5 text-xs text-tv-subtle">
+                <p>
+                    {hasStreams
+                        ? 'Their streams are another source for the titles you have, and titles on your rows that your library hasn’t got play from them too (details from TMDB).'
+                        : 'Add an addon with streams to get more sources, and to watch titles on your rows that your library hasn’t got. Subtitle addons work with any library.'}
+                </p>
+                <p>
+                    Only streams with a direct link play in a browser, so torrents are left out. Set addons such as Torrentio up with a debrid service to get links that play here.
+                    Addon links can hold your settings for them, like a debrid key: they&apos;re kept only on this device.
+                </p>
+            </div>
+        </div>
+    );
+};
+
 /* ---------- Movies & series ---------- */
 
 /** Live TV categories: hide the ones you never watch (their channels leave the guide, search and Sports). */
@@ -780,7 +967,8 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
 
 /** Movies & series home: TMDB key, country, which rows show (and their order), and the user's own MDBList lists. */
 const DiscoverSettings = () => {
-    const { settings, setDiscover } = useVodStore(useShallow((s) => ({ settings: s.discover, setDiscover: s.setDiscover })));
+    const { settings, setDiscover, addonList } = useVodStore(useShallow((s) => ({ settings: s.discover, setDiscover: s.setDiscover, addonList: s.stremioAddons })));
+    const addonStreams = addonList.some((a) => usedResources(a).includes('stream'));
     const siteKey = useSiteTmdb(settings); // the app's own TMDB key (true), none (false), or still checking (null)
     const [keyText, setKeyText] = useState(settings.tmdbKey);
     const [keyState, setKeyState] = useState({ checking: false, error: null, ok: false });
@@ -931,7 +1119,11 @@ const DiscoverSettings = () => {
                             </button>
                         ))}
                     </div>
-                    <p className="text-xs text-tv-subtle flex-1 min-w-[10rem]">Rows show only titles in your library. Rows with none are skipped.</p>
+                    <p className="text-xs text-tv-subtle flex-1 min-w-[10rem]">
+                        {addonStreams
+                            ? 'Rows show titles in your library and ones your Stremio addons can stream.'
+                            : 'Rows show only titles in your library. Rows with none are skipped.'}
+                    </p>
                     {settings.rows?.[view] && (
                         <button
                             onClick={() => setChosen(null)}
@@ -1457,6 +1649,13 @@ const PlaylistManager = () => {
                 <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too.">
                     <MediaServers />
                 </Section>
+
+                {/* Stremio addons */}
+                <div id="stremio-addons" className="scroll-mt-4">
+                    <Section icon={Puzzle} title="Stremio addons" description="Add Stremio addons by their manifest link for more streams and subtitles in Movies & Series. Saved on this device.">
+                        <StremioAddons />
+                    </Section>
+                </div>
 
                 {/* Movies & series home */}
                 {vodShown && (

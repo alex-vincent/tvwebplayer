@@ -160,6 +160,79 @@ export const recommendedEntries = (type, tmdbId, settings) => cached(`recs|${typ
     return (data.results || []).map(fromTmdb(type));
 });
 
+/* ---------- A title's details ---------- */
+
+const yearOf = (date) => Number(String(date || '').slice(0, 4)) || null;
+
+/**
+ * A movie's details from TMDB, in the shape sources give (see xtreamVod.js movieInfo), for
+ * titles played from Stremio addons rather than the library. Kept for hours on the device.
+ */
+export const tmdbMovieInfo = (settings, id) => cached(`title|movie|${id}`, LIST_TTL, async () => {
+    const d = await tmdbFetch(settings.tmdbKey.trim(), `/movie/${id}`, { language: 'en-US' });
+    return {
+        name: d.title || d.original_title || '',
+        poster: tmdbImage(d.poster_path, 'w500'),
+        backdrop: tmdbImage(d.backdrop_path, 'w1280'),
+        plot: d.overview || '',
+        genre: (d.genres || []).map((g) => g.name).join(', '),
+        cast: '',
+        director: '',
+        rating: d.vote_average ? Math.round(d.vote_average * 10) / 10 : null,
+        year: yearOf(d.release_date),
+        durationSecs: d.runtime ? d.runtime * 60 : null,
+        trailer: '',
+        ext: null,
+        tmdb: String(id),
+        imdb: d.imdb_id || null,
+    };
+});
+
+/**
+ * A series' details and episodes from TMDB (seriesInfo's shape), for series played from Stremio
+ * addons. Episodes not out yet are left out: nothing streams them. Episode ids are
+ * "tmdb:{series}:{season}:{episode}".
+ */
+export const tmdbSeriesInfo = (settings, id) => cached(`title|series|${id}`, LIST_TTL, async () => {
+    const key = settings.tmdbKey.trim();
+    const d = await tmdbFetch(key, `/tv/${id}`, { language: 'en-US' });
+    const today = new Date().toISOString().slice(0, 10);
+    const seasons = await Promise.all((d.seasons || []).filter((s) => s.episode_count > 0).map(async (s) => {
+        const data = await tmdbFetch(key, `/tv/${id}/season/${s.season_number}`, { language: 'en-US' }).catch(() => null);
+        return {
+            number: s.season_number,
+            name: s.season_number === 0 ? 'Specials' : s.name || `Season ${s.season_number}`,
+            poster: tmdbImage(s.poster_path),
+            episodes: (data?.episodes || [])
+                .filter((e) => !e.air_date || e.air_date <= today)
+                .map((e) => ({
+                    id: `tmdb:${id}:${s.season_number}:${e.episode_number}`,
+                    season: s.season_number,
+                    episode: e.episode_number,
+                    title: e.name || `Episode ${e.episode_number}`,
+                    plot: e.overview || '',
+                    image: tmdbImage(e.still_path, 'w300'),
+                    durationSecs: e.runtime ? e.runtime * 60 : null,
+                    ext: null,
+                })),
+        };
+    }));
+    return {
+        name: d.name || d.original_name || '',
+        poster: tmdbImage(d.poster_path, 'w500'),
+        backdrop: tmdbImage(d.backdrop_path, 'w1280'),
+        plot: d.overview || '',
+        genre: (d.genres || []).map((g) => g.name).join(', '),
+        cast: '',
+        director: '',
+        rating: d.vote_average ? Math.round(d.vote_average * 10) / 10 : null,
+        year: yearOf(d.first_air_date),
+        trailer: '',
+        tmdb: String(id),
+        seasons: seasons.filter((s) => s.episodes.length).sort((a, b) => a.number - b.number),
+    };
+});
+
 /* ---------- MDBList ---------- */
 
 /** "https://mdblist.com/lists/user/name" or "user/name" -> "user/name"; null if it isn't one. */

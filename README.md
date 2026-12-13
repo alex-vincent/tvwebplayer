@@ -9,6 +9,7 @@ A premium, web-based IPTV player with a "10-foot UI" experience, designed for bo
 ## ✨ Features
 
 - **📡 M3U & Xtream Support**: Full support for standard M3U playlists and Xtream Codes API (Server/User/Pass).
+- **🧩 Stremio Addons**: Add Stremio addons by their manifest link (Settings → Stremio addons) for extra movie and episode streams and for subtitles. Titles on your rows that your library doesn't have play from them too. Only direct links play in a browser, so torrent results are hidden: use addons set up with a debrid service. To ship addons with the app, list their manifest links in `VITE_STREMIO_ADDONS` (see `.env.example`). That value is built into the public JavaScript, so don't put private keys in it for a public site.
 - **⭐ Local Favorites**: Save your favorite channels locally in your browser.
 - **🔍 Unified Search**: Tivimate-style search bar to filter channels across all categories in real-time.
 - **📅 EPG Grid**: A TV-style Electronic Program Guide with XMLTV support, automatic 8-hour refresh, and manual refresh option.

@@ -110,6 +110,17 @@ const pump = () => {
     }
 };
 
+/**
+ * A title's IMDb id from its TMDB id, kept on this device: 'tt…', or null when it can't be found
+ * (also used to ask Stremio addons, which know titles by IMDb id).
+ */
+export const imdbIdFor = async (type, tmdb, tmdbKey = '') => {
+    await loading;
+    const have = lookup(`${type}|${tmdb}`);
+    if (have !== undefined) return have;
+    return new Promise((resolve) => { resolveImdb(type, tmdb, tmdbKey.trim(), (imdb) => resolve(imdb ?? null)); });
+};
+
 /** Looks up a title's IMDb id; `done(id | null | undefined)` unless cancelled first. Returns cancel. */
 const resolveImdb = (type, tmdb, tmdbKey, done) => {
     const key = `${type}|${tmdb}`;

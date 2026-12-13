@@ -26,8 +26,9 @@ const summaryInfo = (f) => ({
 
 const infoOf = (f) => f.info || summaryInfo(f);
 
-/** "4K · HDR10 · HEVC · 81.8 GB" */
+/** "4K · HDR10 · HEVC · 81.8 GB" (a Stremio addon's stream names its addon too: see stremio.js) */
 export const fileLabel = (f) => {
+    if (f.label) return f.label;
     const info = infoOf(f);
     const v = info.video;
     const res = (v?.width || v?.height) ? resolutionLabel(v.width, v.height) : resolutionName(f.resolution);

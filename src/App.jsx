@@ -14,6 +14,7 @@ import { useXtreamCatchup } from './store/useXtreamCatchup'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
 import { requestPersistentStorage } from './utils/idbStorage'
+import { addPresetAddons } from './utils/stremioPresets'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppearance } from './theme'
 import { Loader2 } from 'lucide-react'
@@ -36,12 +37,13 @@ function App() {
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
     const storedSection = useVodStore((s) => s.section);
-    const hasServers = useVodStore((s) => s.mediaServers.length > 0);
+    // Media servers, or Stremio addons with streams: movies and series without a TV playlist
+    const hasServers = useVodStore((s) => s.mediaServers.length > 0 || s.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream')));
     const sportsEnabled = useVodStore((s) => s.sportsEnabled);
     const vodAvailable = useVodAvailable();
     const radioEnabled = useVodStore((s) => s.radioEnabled);
     const hasRadio = useStore((s) => selectRadioStations(s).length > 0) && radioEnabled;
-    // With only a media server (no TV playlist) there's no Live TV or Sports to show: open Movies instead
+    // With only a media server or addons (no TV playlist) there's no Live TV or Sports to show: open Movies instead
     const isVodSection = (s) => s === 'movie' || s === 'series';
     const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
     const showVod = vodAvailable && isVodSection(section);
@@ -108,6 +110,8 @@ function App() {
 
     React.useEffect(() => {
         Promise.all([loadSavedState(), loadVodState()]).finally(() => {
+            addPresetAddons() // Stremio addons set in VITE_STREMIO_ADDONS, in the background
+                .catch((err) => console.warn('Could not add the preset Stremio addons:', err))
             // On phones and small tablets the sidebar overlays the content, so start closed
             if (isSmallScreen() && useStore.getState().isSidebarOpen) {
                 useStore.setState({ isSidebarOpen: false });

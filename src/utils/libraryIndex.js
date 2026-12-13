@@ -61,13 +61,14 @@ const matchEntry = (index, entry) => {
 
 /**
  * Entries matched to the library, in list order, one card per title:
- * [{ entry, item }] where `item` is null for titles not in the library.
+ * [{ entry, item }] where `item` is null for titles not in the library. `addonItem(entry)`
+ * (see useAddonItem) gives those a title the Stremio addons can stream instead, when it can.
  */
-export const matchEntries = (index, entries) => {
+export const matchEntries = (index, entries, addonItem = null) => {
     const seen = new Set();
     const out = [];
     for (const entry of entries) {
-        const item = index ? matchEntry(index, entry) : null;
+        const item = (index ? matchEntry(index, entry) : null) || addonItem?.(entry) || null;
         const key = item ? `${item.source}|${item.id}` : `missing|${entry.tmdb || entry.title}|${entry.year}`;
         if (seen.has(key)) continue;
         seen.add(key);

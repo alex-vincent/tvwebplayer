@@ -1,8 +1,10 @@
 /**
- * Movies & series sources behind one interface: the Xtream provider plus any Jellyfin or
- * Silo media servers. Items carry `source` (the source id) so pages and the player know
- * where to load details and stream from. Browsing is by discovery lists matched against every
- * source's whole catalog (`all`, see libraryIndex.js), not by each source's own categories.
+ * Movies & series sources behind one interface: the Xtream provider, any Jellyfin or Silo media
+ * servers, and the Stremio addons' streams (one source for all of them, see stremio.js). Items
+ * carry `source` (the source id) so pages and the player know where to load details and stream
+ * from. Browsing is by discovery lists matched against every source's whole catalog (`all`, see
+ * libraryIndex.js), not by each source's own categories. The addons have no catalog of their
+ * own: they stream titles of the lists that the library hasn't got (see useAddonItem).
  */
 import { useMemo } from 'react';
 import { useStore } from '../store/useStore';
@@ -13,8 +15,14 @@ import { siloApi } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
 import { idbGet, idbSet, idbDel } from './idbStorage';
+import * as addons from './stremio';
+import { imdbIdFor } from './betterPosters';
+import { defaultFile } from './vodFiles';
+import { useTmdbReady, tmdbMovieInfo, tmdbSeriesInfo } from './discovery';
+import { languageLabel } from './mkvSubtitles';
 
 export const XTREAM = 'xtream';
+export const { STREMIO } = addons;
 export const SERVER_KINDS = { silo: 'Silo Server', jellyfin: 'Jellyfin' };
 
 const normalizeText = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -189,21 +197,164 @@ const serverSource = (server) => {
     };
 };
 
-export const buildSources = (creds, servers) => [
+/* ---------- Stremio addons ---------- */
+
+const ADDON_STREAMS_TTL = 15 * 60 * 1000;
+const NO_IMDB = 'Couldn\'t find this title\'s IMDb id, which addons need. It comes from TMDB: check TMDB works in Settings > Movies & series home';
+
+const streamingAddons = (list) => (list || []).filter((a) => a.resources?.some((r) => r.name === 'stream'));
+const tmdbKey = () => useVodStore.getState().discover?.tmdbKey || '';
+
+/**
+ * The id addons know a title by: its IMDb id, looked up from its TMDB one ("tmdb:603" → "tt0133093",
+ * episodes "tmdb:1399:1:2" → "tt0944947:1:2"); null when TMDB doesn't know it. Other ids as they are.
+ */
+const addonIdOf = async (id) => {
+    const m = String(id).match(/^tmdb:(\d+)(?::(\d+):(\d+))?$/);
+    if (!m) return String(id);
+    const imdb = await imdbIdFor(m[2] ? 'series' : 'movie', m[1], tmdbKey()).catch(() => null);
+    if (!imdb) return null;
+    return m[2] ? `${imdb}:${Number(m[2])}:${Number(m[3])}` : imdb;
+};
+
+/** The TMDB id in a "tmdb:603" title id; an error for anything else. */
+const tmdbIdIn = (id) => {
+    const m = String(id).match(/^tmdb:(\d+)$/);
+    if (!m) throw new Error('This title is no longer available from your addons');
+    return m[1];
+};
+
+/**
+ * The addons' streams as one source. Titles are TMDB titles ("tmdb:603"; episodes
+ * "tmdb:1399:1:2"): their details come from TMDB, and each stream the addons find is one of the
+ * title's files. Only streams and subtitles are asked of the addons, never catalogs.
+ */
+const addonSource = (list) => {
+    // Answers are kept per set of addons: adding or changing one asks again
+    const signature = list.map((a) => `${a.id}@${a.updated || 0}`).join(',');
+    const key = (...parts) => [STREMIO, signature, ...parts].join('|');
+    const streams = (type, id) => cached(key('streams', id), async () => {
+        const addonId = await addonIdOf(id);
+        if (!addonId) throw new Error(NO_IMDB);
+        const report = await addons.findStreams(list, type === 'movie' ? 'movie' : 'series', addonId);
+        // Nothing, because addons didn't answer: not kept, so opening the title again asks again
+        if (!report.files.length && report.errors.length) throw new Error(report.errors.join('; '));
+        return report;
+    }, ADDON_STREAMS_TTL);
+    const fileOf = async (type, id, fileId) => {
+        const { files } = await streams(type, id);
+        const file = (fileId && files.find((f) => f.fileId === fileId)) || defaultFile(files);
+        if (!file) throw new Error('None of your addons has a stream for this that plays in a browser');
+        return file;
+    };
+    return {
+        id: STREMIO,
+        kind: 'stremio',
+        label: 'Stremio addons',
+        // Titles come from the library and the TMDB lists, not from searching addons
+        search: () => Promise.resolve([]),
+        movieInfo: (id) => tmdbMovieInfo(useVodStore.getState().discover, tmdbIdIn(id)),
+        // With the IMDb id, for subtitle addons
+        seriesInfo: async (id) => {
+            const tmdb = tmdbIdIn(id);
+            const [info, imdb] = await Promise.all([
+                tmdbSeriesInfo(useVodStore.getState().discover, tmdb),
+                imdbIdFor('series', tmdb, tmdbKey()).catch(() => null),
+            ]);
+            return specialsLast({ ...info, imdb });
+        },
+        // `fileId` picks one of the streams (see fileVersions); without it, the one that plays best
+        streamUrl: async (type, id, ext, fileId) => (await fileOf(type, id, fileId)).url,
+        downloadUrl: async (type, id, ext, fileId) => (await fileOf(type, id, fileId)).url,
+        /** Every stream that plays here, as files: [{ fileId, ext, resolution, info, label, url, … }]. */
+        fileVersions: async (type, id) => (await streams(type, id)).files,
+        /** What the addons answered: { files, hidden: { torrent, http, headers, other }, errors, asked }. */
+        streamReport: (type, id) => streams(type, id),
+    };
+};
+
+export const buildSources = (creds, servers, addonList) => [
     ...(creds?.url ? [xtreamSource(creds)] : []),
     ...(servers || []).map(serverSource),
+    ...(streamingAddons(addonList).length ? [addonSource(addonList)] : []),
 ];
 
-/** All sources, kept in step with the saved login and media servers. */
+/** All sources, kept in step with the saved login, media servers and addons. */
 export const useVodSources = () => {
     const creds = useStore((s) => s.xtreamCredentials);
     const servers = useVodStore((s) => s.mediaServers);
-    return useMemo(() => buildSources(creds, servers), [creds, servers]);
+    const addonList = useVodStore((s) => s.stremioAddons);
+    return useMemo(() => buildSources(creds, servers, addonList), [creds, servers, addonList]);
 };
 
 /** A source by id outside React (items saved before sources existed are the provider's). */
-export const getSource = (id) =>
-    buildSources(useStore.getState().xtreamCredentials, useVodStore.getState().mediaServers).find((s) => s.id === (id || XTREAM)) || null;
+export const getSource = (id) => {
+    const vod = useVodStore.getState();
+    return buildSources(useStore.getState().xtreamCredentials, vod.mediaServers, vod.stremioAddons).find((s) => s.id === (id || XTREAM)) || null;
+};
+
+/**
+ * For discovery rows and "More like this": a list entry the library hasn't got, as a title the
+ * addons can stream (opened and played from them), or null. null altogether without such addons.
+ * Entries are found by their TMDB id (its IMDb id is looked up there), so not without TMDB.
+ */
+export const useAddonItem = () => {
+    const addonList = useVodStore((s) => s.stremioAddons);
+    const settings = useVodStore((s) => s.discover);
+    const tmdbReady = useTmdbReady(settings) !== false;
+    return useMemo(() => {
+        if (!streamingAddons(addonList).length || !tmdbReady) return null;
+        return (entry) => {
+            if (!entry.tmdb || !addons.hasStreams(addonList, entry.type)) return null;
+            return {
+                type: entry.type, source: STREMIO, id: `tmdb:${entry.tmdb}`, name: entry.title, poster: entry.poster, year: entry.year,
+                rating: entry.rating, ext: null, tmdb: entry.tmdb, imdb: null, added: 0, num: 0,
+            };
+        };
+    }, [addonList, tmdbReady]);
+};
+
+/** The Stremio id of what's playing (a play item, see playVod), or null when addons can't know it. */
+const playingAddonId = async (item) => {
+    if ((item.series?.source || item.source) === STREMIO) return addonIdOf(item.id);
+    if (item.type === 'movie') return item.imdb || (item.tmdb ? addonIdOf(`tmdb:${item.tmdb}`) : null);
+    const series = item.series?.imdb || (item.series?.tmdb ? await addonIdOf(`tmdb:${item.series.tmdb}`) : null);
+    return series && /^tt\d+$/.test(series) && item.season != null ? `${series}:${item.season}:${item.episode}` : null;
+};
+
+// Languages that get a few subtitle files each: your usual one, the browser's, and English
+const preferredLanguage = () => {
+    let saved = null;
+    try { saved = localStorage.getItem('iptv-subtitle-lang'); } catch { /* private mode */ }
+    const wanted = new Set([saved && saved !== 'off' ? saved : null, (navigator.language || '').split('-')[0], 'en']
+        .filter(Boolean).map((code) => languageLabel(code)));
+    return (lang) => wanted.has(languageLabel(lang));
+};
+
+/**
+ * Subtitles from Stremio addons for a movie or episode (a play item): the stream's own, then the
+ * subtitle addons' (a few per language): [{ id, url, lang, addon }]. Empty without any.
+ */
+export const findAddonSubtitles = async (item) => {
+    const list = useVodStore.getState().stremioAddons;
+    const subtitleAddons = list.filter((a) => a.resources?.some((r) => r.name === 'subtitles'));
+    const kind = item.type === 'movie' ? 'movie' : 'series';
+    let file = null;
+    if ((item.source || item.series?.source) === STREMIO) {
+        const files = await getSource(STREMIO)?.fileVersions(item.type, item.id).catch(() => []) || [];
+        file = files.find((f) => f.fileId === item.fileId) || defaultFile(files);
+    }
+    const attached = (file?.subtitles || []).map((s, i) => ({ id: `stream|${s.id ?? i}`, url: s.url, lang: String(s.lang || 'und'), addon: file.addon }));
+    if (!subtitleAddons.length) return attached;
+    const id = await playingAddonId(item).catch(() => null);
+    if (!id || id.startsWith('tmdb:')) return attached;
+    const signature = subtitleAddons.map((a) => `${a.id}@${a.updated || 0}`).join(',');
+    // The title's page and the player ask for the same title: ask the addons once
+    const found = await cached(`${STREMIO}|subtitles|${signature}|${kind}|${id}|${file?.filename || ''}`,
+        () => addons.findSubtitles(subtitleAddons, kind, id, file?.filename ? { filename: file.filename } : null, preferredLanguage()),
+        ADDON_STREAMS_TTL).catch(() => []);
+    return [...attached, ...found];
+};
 
 /** Search every source; a source that fails is skipped (its error is returned). */
 export const searchAll = async (sources, type, query) => {
