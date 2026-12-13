@@ -310,6 +310,11 @@ const VodHome = ({ type, onOpen }) => {
             {!index && !indexLoading && indexErrors.length > 0 && (
                 <Message>Couldn&apos;t load your library: {indexErrors.join('; ')}</Message>
             )}
+            {index && indexErrors.length > 0 && (
+                <p className="mb-6 text-sm text-tv-danger">
+                    Some sources couldn&apos;t load, so their titles are missing: {indexErrors.join('; ')}
+                </p>
+            )}
 
             {index && rows.map((row) => (
                 <DiscoverRow

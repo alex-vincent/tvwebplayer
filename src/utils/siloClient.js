@@ -17,7 +17,9 @@ import { requireHttps } from './urlPolicy';
 
 const DEFAULT_PROFILE = 'Main';
 const PAGE = 200; // Silo's largest page
-const MAX_ITEMS = 5000;
+const MAX_ITEMS = 5000; // when paging by cursor (one page after another)
+const MAX_LIBRARY = 250000; // a whole library, read by position for discovery lists
+const PARALLEL = 6; // pages requested at once
 
 // The app's sort options as Silo sort terms ("Provider order" has always been A-Z for Silo)
 const SORT_TERMS = { default: 'title', name: 'title', added: '-added_at', rating: '-rating', year: '-year' };
@@ -237,6 +239,52 @@ export const siloApi = (server, sourceId, onSession) => {
         return out;
     };
 
+    // Requests at most PARALLEL pages at a time across every library being read
+    let running = 0;
+    const waiting = [];
+    const limited = async (task) => {
+        if (running >= PARALLEL) await new Promise((resolve) => waiting.push(resolve));
+        running += 1;
+        try {
+            return await task();
+        } finally {
+            running -= 1;
+            waiting.shift()?.();
+        }
+    };
+    // A busy server (429, or 503 past its time limit) gets a couple more tries
+    const getPage = async (params, tries = 3) => {
+        try {
+            return await limited(() => get('/catalog', { ...params, limit: PAGE, image_size: 'medium' }));
+        } catch (err) {
+            if (tries <= 1 || (err.status !== 429 && err.status !== 503)) throw err;
+            await new Promise((resolve) => setTimeout(resolve, Math.min(10, err.retryAfter || 1) * 1000));
+            return getPage(params, tries - 1);
+        }
+    };
+
+    /**
+     * Every title matching `params`, however many: the first page gives the count, then the rest
+     * load several at a time by position (seek=). Libraries run to tens of thousands of titles.
+     */
+    const whole = async (params) => {
+        const first = await getPage(params);
+        const out = [...(first?.items || [])];
+        if (!first?.page?.has_more) return out;
+        const total = Math.min(typeof first.total === 'number' ? first.total : 0, MAX_LIBRARY);
+        const offsets = [];
+        for (let offset = out.length; offset < total; offset += PAGE) offsets.push(offset);
+        const pages = await Promise.all(offsets.map((seek) => getPage({ ...params, seek, skip_total: 'true' })));
+        pages.forEach((p) => out.push(...(p?.items || [])));
+        // The count can be an estimate: carry on from the last page while there's more
+        let last = pages[pages.length - 1] || first;
+        while (last?.page?.has_more && last.page.next_cursor && out.length < MAX_LIBRARY) {
+            last = await getPage({ ...params, cursor: last.page.next_cursor, skip_total: 'true' });
+            out.push(...(last?.items || []));
+        }
+        return out;
+    };
+
     const people = (detail, job) => (job
         ? (detail.crew || []).filter((c) => (c.job || '').toLowerCase() === job).map((c) => c.name)
         : (detail.cast || []).map((c) => c.name)).slice(0, 8).join(', ');
@@ -253,22 +301,49 @@ export const siloApi = (server, sourceId, onSession) => {
 
     const fileIds = new Map(); // content id -> file id
 
+    const libraries = async (type) => {
+        const data = await get('/user/libraries');
+        const fits = (t) => {
+            const v = String(t || '').toLowerCase();
+            if (/movie|film/.test(v)) return type === 'movie';
+            if (/show|series|tv/.test(v)) return type === 'series';
+            return !/music|audio|book|podcast|photo|manga|comic/.test(v); // mixed or unknown: offer it
+        };
+        return (data?.items || []).filter((l) => fits(l.type)).map((l) => ({ id: String(l.id), name: l.name }));
+    };
+
     return {
-        libraries: async (type) => {
-            const data = await get('/user/libraries');
-            const fits = (t) => {
-                const v = String(t || '').toLowerCase();
-                if (/movie|film/.test(v)) return type === 'movie';
-                if (/show|series|tv/.test(v)) return type === 'series';
-                return !/music|audio|book|podcast|photo|manga|comic/.test(v); // mixed or unknown: offer it
-            };
-            return (data?.items || []).filter((l) => fits(l.type)).map((l) => ({ id: String(l.id), name: l.name }));
-        },
+        libraries,
 
         items: async (type, libraryId) => (await catalog({ library_id: libraryId, type, sort: 'title' })).map(card),
 
-        /** Every title of a type across the libraries (up to MAX_ITEMS), for matching discovery lists. */
-        all: async (type) => (await catalog({ type, sort: 'title' })).map(card),
+        /**
+         * Every title of a type, for matching discovery lists (a title missing here never shows
+         * Silo as one of its sources). Read a library at a time, as browsing always did; across
+         * every library at once only when there are no libraries to go by.
+         */
+        all: async (type) => {
+            const libs = await libraries(type).catch((err) => {
+                console.warn('Silo: could not list libraries, reading the whole catalog instead:', err);
+                return [];
+            });
+            const unscoped = async () => (await whole({ type, sort: 'title' })).map(card);
+            if (!libs.length) return unscoped();
+            const results = await Promise.allSettled(libs.map((l) => whole({ library_id: l.id, type, sort: 'title' })));
+            const loaded = results.filter((r) => r.status === 'fulfilled');
+            results.forEach((r, i) => r.status === 'rejected' && console.warn(`Silo: could not read the "${libs[i].name}" library:`, r.reason));
+            if (!loaded.length) throw results[0].reason;
+            const seen = new Set();
+            const out = [];
+            for (const { value } of loaded) {
+                for (const i of value) {
+                    if (seen.has(i.content_id)) continue;
+                    seen.add(i.content_id);
+                    out.push(card(i));
+                }
+            }
+            return out.length ? out : unscoped();
+        },
 
         /**
          * One page of a library, sorted by Silo, starting at `offset`. The first page also
