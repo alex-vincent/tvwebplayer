@@ -10,7 +10,8 @@ import Player from './Player';
 import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
-import { Play, Pause, X, Volume2, VolumeX, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History } from 'lucide-react';
+import { useCast } from '../../utils/cast';
+import { Play, Pause, X, Volume2, VolumeX, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History, Cast } from 'lucide-react';
 
 /**
  * Renders the playing video (Live TV channel, or movie/episode) once, for the whole app, into
@@ -158,6 +159,7 @@ const VideoBar = ({ kind }) => {
     const vodItem = useVodStore((s) => s.playing);
     const status = usePlayback((s) => s.status);
     const controls = usePlayback((s) => s.controls);
+    const castDevice = useCast((s) => (s.key ? s.device : null)); // playing on a TV
     const live = useLiveText(kind === 'live' ? channel : null);
     // Played from Sports: the game, and the other channels showing it
     const streams = useGameStreams(kind === 'live' ? channel : null);
@@ -233,6 +235,11 @@ const VideoBar = ({ kind }) => {
                                 <><AlertCircle size={12} className="text-red-500 flex-shrink-0" aria-hidden="true" /><span className="truncate">Couldn&apos;t play this {kind === 'live' ? 'channel' : 'title'}.</span></>
                             ) : (
                                 <>
+                                    {castDevice && (
+                                        <span className="inline-flex items-center gap-1 text-tv-muted font-semibold flex-shrink-0 max-w-[50%]">
+                                            <Cast size={12} aria-hidden="true" className="flex-shrink-0" /><span className="truncate">{castDevice}</span>
+                                        </span>
+                                    )}
                                     {replay ? (
                                         <span className="inline-flex items-center gap-1 text-tv-muted font-semibold flex-shrink-0">
                                             <History size={12} aria-hidden="true" />REPLAY

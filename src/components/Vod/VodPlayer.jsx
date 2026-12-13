@@ -13,6 +13,8 @@ import {
     AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles,
 } from 'lucide-react';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
+import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
+import { useCasting, castControls, useCast } from '../../utils/cast';
 
 const CONTROLS_HIDE_DELAY = 1500;
 const SAVE_EVERY_SECS = 10;
@@ -95,15 +97,44 @@ const VodPlayer = ({ item, mini = false }) => {
     const externalTitle = item.series ? `${item.series.name} ${item.subtitle}` : item.title;
     const stopForExternal = () => videoRef.current?.pause();
 
+    /* ---------- Chromecast: the TV plays the file, this player becomes its remote ---------- */
+
+    const castImage = posterThumb(item.poster || item.series?.poster || item.backdrop, 'w500') || undefined;
+    const cast = useCasting(url ? {
+        key: item.key, url, ext: item.ext, title, subtitle: heading2, image: castImage,
+        startAt: videoRef.current?.currentTime || time.current || item.startAt || 0,
+    } : null, videoRef, {
+        // Back from the TV: carry on here from where it got to
+        onEnd: (pos) => {
+            const video = videoRef.current;
+            if (!video) return;
+            // Never loaded here (it started on the TV): load it now, from that spot
+            if (!video.getAttribute('src')) { resumeAt.current = pos; setReloadKey((k) => k + 1); return; }
+            if (pos > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(pos, video.duration - 1);
+            video.play().catch(() => {});
+        },
+    });
+    const castingRef = cast.castingRef;
+
     /* ---------- Progress ---------- */
 
     const save = useCallback(() => {
         const video = videoRef.current;
-        if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        if (castingRef.current || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
         const { startAt, ...info } = item;
         saveProgress(item.key, { ...info, pos: Math.floor(video.currentTime), dur: Math.floor(video.duration) });
         lastSaved.current = video.currentTime;
     }, [item, saveProgress]);
+
+    // While it plays on the TV: remember how far it got there
+    const castTick = Math.floor(cast.remote.current / SAVE_EVERY_SECS);
+    useEffect(() => {
+        const { current, duration } = useCast.getState().remote;
+        if (!cast.casting || current <= 0 || !duration) return;
+        const { startAt, ...info } = item;
+        saveProgress(item.key, { ...info, pos: Math.floor(current), dur: Math.floor(duration) });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cast.casting, castTick]);
 
     // Save when leaving the title or closing the tab
     useEffect(() => {
@@ -181,6 +212,8 @@ const VodPlayer = ({ item, mini = false }) => {
             }
             if (cancelled) return;
             setUrl(url);
+            // On the TV (the next episode follows it there): don't download it here too
+            if (castingRef.current) { setIsBuffering(false); return; }
             if (String(item.ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
@@ -313,6 +346,7 @@ const VodPlayer = ({ item, mini = false }) => {
     }, [revealControls]);
 
     const togglePlay = useCallback(() => {
+        if (castingRef.current) { castControls.togglePlay(); return; }
         const video = videoRef.current;
         if (!video) return;
         if (video.paused) video.play().catch(() => {});
@@ -320,23 +354,27 @@ const VodPlayer = ({ item, mini = false }) => {
     }, []);
 
     const seekBy = useCallback((secs) => {
+        if (castingRef.current) { castControls.seekBy(secs); return; }
         const video = videoRef.current;
         if (!video || !Number.isFinite(video.duration)) return;
         video.currentTime = Math.min(video.duration - 1, Math.max(0, video.currentTime + secs));
     }, []);
 
     const seekTo = useCallback((secs) => {
+        if (castingRef.current) { castControls.seekTo(secs); return; }
         const video = videoRef.current;
         if (video && Number.isFinite(secs)) video.currentTime = secs;
         setTime((t) => ({ ...t, current: secs }));
     }, []);
 
     const toggleMute = useCallback(() => {
+        if (castingRef.current) { castControls.toggleMute(); return; }
         const video = videoRef.current;
         if (video) video.muted = !video.muted;
     }, []);
 
     const changeVolume = useCallback((delta) => {
+        if (castingRef.current) { castControls.setVolume(useCast.getState().remote.volume + delta); return; }
         const video = videoRef.current;
         if (!video) return;
         video.volume = Math.min(1, Math.max(0, video.volume + delta));
@@ -406,24 +444,35 @@ const VodPlayer = ({ item, mini = false }) => {
     }, [togglePlay, seekBy, changeVolume, toggleMute, toggleFullscreen, playNext, toggleSubtitles, leave, revealControls, mini]);
 
     const setVolumeTo = useCallback((v) => {
+        if (castingRef.current) { castControls.setVolume(v); return; }
         const video = videoRef.current;
         if (!video) return;
         video.volume = v;
         video.muted = v === 0;
     }, []);
 
+    // Shown in the controls: the TV's playback while casting
+    const casting = cast.casting;
+    const playingNow = casting ? !cast.remote.paused : isPlaying;
+    const position = casting ? cast.remote.current : time.current;
+    const duration = (casting && cast.remote.duration) || time.duration || 0;
+    const volumeNow = casting ? cast.remote.volume : volume;
+    const mutedNow = casting ? cast.remote.muted : isMuted;
+
     // For the bar at the bottom
     usePublishPlayback(
-        { playing: isPlaying, buffering: isBuffering && !error, error, muted: isMuted, volume, current: Math.floor(time.current), duration: Math.floor(time.duration || 0) },
+        {
+            ...(casting ? castStatus(cast) : { playing: isPlaying, buffering: isBuffering && !error, error, muted: isMuted, volume }),
+            current: Math.floor(position), duration: Math.floor(duration),
+        },
         { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
-    const controlsVisible = showControls || !isPlaying || !!error || countdown != null || subMenuOpen;
-    const duration = time.duration || 0;
-    const playedPct = duration ? (time.current / duration) * 100 : 0;
-    const bufferedPct = duration ? (time.buffered / duration) * 100 : 0;
-    const nearEnd = duration && time.current / duration >= WATCHED_AT;
+    const controlsVisible = showControls || !playingNow || !!error || countdown != null || subMenuOpen || casting;
+    const playedPct = duration ? (Math.min(position, duration) / duration) * 100 : 0;
+    const bufferedPct = duration && !casting ? (time.buffered / duration) * 100 : 0;
+    const nearEnd = duration && position / duration >= WATCHED_AT;
 
     return (
         <div
@@ -437,21 +486,24 @@ const VodPlayer = ({ item, mini = false }) => {
                 ref={videoRef}
                 className="w-full h-full object-contain"
                 playsInline
+                disableRemotePlayback // no Chrome cast button on the picture: the controls have one
                 poster={posterThumb(item.backdrop, 'w1280') || undefined}
                 onClick={togglePlay}
             />
 
-            {!mini && <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
+            {!mini && !casting && <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
+
+            <CastingOverlay cast={cast} mini={mini} image={posterThumb(item.backdrop, 'w1280') || castImage} />
 
             {/* In the bar: just a small spinner (the bar says what's wrong) */}
-            {mini && isBuffering && !error && (
+            {mini && isBuffering && !error && !casting && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <Loader2 className="animate-spin text-white/80" size={20} aria-hidden="true" />
                 </div>
             )}
 
             {/* Buffering / error */}
-            {!mini && (error || isBuffering) && (
+            {!mini && !casting && (error || isBuffering) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
                     {error ? (
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/75 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
@@ -481,7 +533,7 @@ const VodPlayer = ({ item, mini = false }) => {
             )}
 
             {/* No sound / no picture */}
-            {notice && !error && !mini && (
+            {notice && !error && !mini && !casting && (
                 <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/80 border border-white/15 text-white text-sm backdrop-blur">
                     {notice === 'audio'
                         ? <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
@@ -547,7 +599,7 @@ const VodPlayer = ({ item, mini = false }) => {
                 <div className={`absolute bottom-0 left-0 right-0 p-4 sm:px-8 sm:pb-6 space-y-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     {/* Seek bar */}
                     <div className="flex items-center gap-3 text-xs sm:text-sm text-white/80 tabular-nums">
-                        <span className="w-14 text-right">{formatClock(time.current)}</span>
+                        <span className="w-14 text-right">{formatClock(position)}</span>
                         <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
                             <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
                                 <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufferedPct}%` }} />
@@ -559,10 +611,10 @@ const VodPlayer = ({ item, mini = false }) => {
                                 min={0}
                                 max={duration || 0}
                                 step={1}
-                                value={Math.min(time.current, duration || 0)}
+                                value={Math.min(position, duration || 0)}
                                 onChange={(e) => seekTo(parseFloat(e.target.value))}
                                 aria-label="Seek"
-                                aria-valuetext={`${formatClock(time.current)} of ${formatClock(duration)}`}
+                                aria-valuetext={`${formatClock(position)} of ${formatClock(duration)}`}
                                 className="absolute inset-0 w-full opacity-0 cursor-pointer"
                             />
                         </div>
@@ -573,29 +625,24 @@ const VodPlayer = ({ item, mini = false }) => {
                         <div className="flex items-center gap-1 sm:gap-3">
                             <button
                                 onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-                                aria-label={isPlaying ? 'Pause' : 'Play'}
-                                title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                                aria-label={playingNow ? 'Pause' : 'Play'}
+                                title={playingNow ? 'Pause (Space)' : 'Play (Space)'}
                                 className="p-3 bg-white text-black rounded-full hover:scale-105 transition"
                             >
-                                {isPlaying ? <Pause fill="currentColor" size={22} /> : <Play fill="currentColor" size={22} />}
+                                {playingNow ? <Pause fill="currentColor" size={22} /> : <Play fill="currentColor" size={22} />}
                             </button>
                             <IconButton label={`Back ${SKIP_SECS} seconds (←)`} onClick={() => seekBy(-SKIP_SECS)}><RotateCcw size={22} /></IconButton>
                             <IconButton label={`Forward ${SKIP_SECS} seconds (→)`} onClick={() => seekBy(SKIP_SECS)}><RotateCw size={22} /></IconButton>
                             <div className="flex items-center gap-2">
-                                <IconButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
-                                    {isMuted || volume === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
+                                <IconButton label={mutedNow ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
+                                    {mutedNow || volumeNow === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
                                 </IconButton>
                                 <input
                                     type="range" min="0" max="1" step="0.05"
-                                    value={isMuted ? 0 : volume}
+                                    value={mutedNow ? 0 : volumeNow}
                                     aria-label="Volume"
                                     onClick={(e) => e.stopPropagation()}
-                                    onChange={(e) => {
-                                        const video = videoRef.current;
-                                        if (!video) return;
-                                        video.volume = parseFloat(e.target.value);
-                                        video.muted = video.volume === 0;
-                                    }}
+                                    onChange={(e) => setVolumeTo(parseFloat(e.target.value))}
                                     className="w-20 sm:w-28 h-1 cursor-pointer accent-white hidden sm:block"
                                 />
                             </div>
@@ -645,7 +692,8 @@ const VodPlayer = ({ item, mini = false }) => {
                                     )}
                                 </div>
                             )}
-                            {pipSupported && (
+                            <CastButton cast={cast} />
+                            {pipSupported && !casting && (
                                 <IconButton label="Picture in picture" onClick={togglePip}><PictureInPicture size={22} /></IconButton>
                             )}
                             <IconButton label={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'} onClick={toggleFullscreen}>

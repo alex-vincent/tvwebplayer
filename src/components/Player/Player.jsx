@@ -10,6 +10,8 @@ import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../
 import { formatClock } from '../../utils/xtreamVod';
 import { formatReplayTime } from '../../utils/catchup';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
+import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
+import { useCasting, castControls, useCast } from '../../utils/cast';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, RotateCw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
@@ -176,10 +178,34 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const progress = nowShowing ? Math.min(100, Math.max(0, ((now - nowShowing.startMs) / (nowShowing.endMs - nowShowing.startMs)) * 100)) : 0;
     const minutesLeft = nowShowing ? Math.max(0, Math.round((nowShowing.endMs - now) / 60000)) : 0;
 
+    // Chromecast: the TV plays the stream, this player becomes its remote
+    const cast = useCasting(blocked ? null : {
+        key: `${isReplay ? 'replay' : 'live'}:${streamUrl}`,
+        url: streamUrl,
+        hls: true,
+        live: !isReplay,
+        title: isReplay ? replay.title || title : nowShowing?.title || title,
+        subtitle: isReplay || nowShowing?.title ? title : group,
+        image: logo,
+        startAt: isReplay ? videoRef.current?.currentTime || 0 : 0,
+    }, videoRef, {
+        // Providers often allow one stream at a time: stop downloading here while the TV plays
+        onStart: () => hlsRef.current?.stopLoad(),
+        onEnd: (pos) => {
+            const video = videoRef.current;
+            if (!replayRef.current || !video || !hlsRef.current) { setReloadKey((k) => k + 1); return; }
+            hlsRef.current.startLoad(pos);
+            video.currentTime = pos;
+            video.play().catch(() => {});
+        },
+    });
+    const castingRef = cast.castingRef;
+
     // Load the stream
     useEffect(() => {
         const video = videoRef.current;
-        if (blocked || !video) return;
+        // On the TV (it follows channel switches): don't download it here too
+        if (blocked || !video || castingRef.current) return;
         setSwitching(true);
         setHoldFrame(frameHeld.current);
         frameHeld.current = false;
@@ -414,6 +440,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     }, [revealControls]);
 
     const togglePlay = useCallback(() => {
+        if (castingRef.current) { castControls.togglePlay(); return; }
         const video = videoRef.current;
         if (!video) return;
         if (!video.paused) {
@@ -430,17 +457,21 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     }, []);
 
     const toggleMute = useCallback(() => {
+        if (castingRef.current) { castControls.toggleMute(); return; }
         const video = videoRef.current;
         if (video) video.muted = !video.muted;
     }, []);
 
     const seekBy = useCallback((secs) => {
+        if (!replayRef.current) return;
+        if (castingRef.current) { castControls.seekBy(secs); return; }
         const video = videoRef.current;
-        if (!video || !replayRef.current) return;
+        if (!video) return;
         video.currentTime = Math.min(Math.max(0, playableLength(video) - 1), Math.max(0, video.currentTime + secs));
     }, []);
 
     const seekTo = useCallback((secs) => {
+        if (castingRef.current) { if (replayRef.current) castControls.seekTo(secs); return; }
         const video = videoRef.current;
         if (!video || !Number.isFinite(secs)) return;
         video.currentTime = secs;
@@ -448,6 +479,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     }, []);
 
     const changeVolume = useCallback((delta) => {
+        if (castingRef.current) { castControls.setVolume(useCast.getState().remote.volume + delta); return; }
         const video = videoRef.current;
         if (!video) return;
         video.volume = Math.min(1, Math.max(0, video.volume + delta));
@@ -517,17 +549,27 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     }, [togglePlay, toggleMute, toggleFullscreen, changeVolume, backToGuide, revealControls, mini, nextStream, playStream, isReplay, seekBy]);
 
     const setVolumeTo = useCallback((v) => {
+        if (castingRef.current) { castControls.setVolume(v); return; }
         const video = videoRef.current;
         if (!video) return;
         video.volume = v;
         video.muted = v === 0;
     }, []);
 
+    // Shown in the controls: the TV's playback while casting
+    const casting = cast.casting;
+    const playingNow = casting ? !cast.remote.paused : isPlaying;
+    const shownTime = casting ? { current: cast.remote.current, duration: cast.remote.duration || time.duration } : time;
+    const volumeNow = casting ? cast.remote.volume : volume;
+    const mutedNow = casting ? cast.remote.muted : isMuted;
+
     // For the bar at the bottom
     usePublishPlayback(
         {
-            playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume,
-            ...(isReplay ? { current: time.current, duration: time.duration } : {}),
+            ...(casting ? castStatus(cast) : {
+                playing: isPlaying, buffering: isBuffering && !error && !blocked, error: blocked ? insecureUrlMessage('This channel') : error, muted: isMuted, volume,
+            }),
+            ...(isReplay ? { current: shownTime.current, duration: shownTime.duration } : {}),
         },
         { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
@@ -535,7 +577,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     // Docked too: this is the only place to switch between a game's channels
     const showStreams = !!streams && streams.channels.length > 1;
-    const controlsVisible = showControls || !isPlaying || !!error || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
+    const controlsVisible = showControls || !playingNow || !!error || casting || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
 
     return (
         <div
@@ -549,6 +591,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 ref={videoRef}
                 className="w-full h-full object-contain"
                 playsInline
+                disableRemotePlayback // no Chrome cast button on the picture: the controls have one
             />
 
             {/* The previous channel's last frame, held while the new one loads (appears at once, fades out) */}
@@ -556,15 +599,17 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 <canvas ref={frameRef} className="w-full h-full object-contain" />
             </div>
 
+            <CastingOverlay cast={cast} mini={mini} image={logo} />
+
             {/* In the bar: just a small spinner (the bar says what's wrong) */}
-            {mini && isBuffering && !error && !blocked && (
+            {mini && isBuffering && !error && !blocked && !casting && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <Loader2 className="animate-spin text-white/80" size={20} aria-hidden="true" />
                 </div>
             )}
 
             {/* Center status: buffering, blocked or error */}
-            {!mini && (blocked || error || (isBuffering && !error)) && (
+            {!mini && !casting && (blocked || error || (isBuffering && !error)) && (
                 <div className="absolute inset-0 flex items-center justify-center p-6 z-10 pointer-events-none">
                     {blocked || error ? (
                         <div role="alert" className="pointer-events-auto max-w-md p-5 bg-black/70 border border-white/15 rounded-xl text-white text-sm text-center backdrop-blur space-y-3">
@@ -606,7 +651,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             )}
 
             {/* First-time Dolby decoder download */}
-            {dolbyStatus === 'loading' && !error && !mini && (
+            {dolbyStatus === 'loading' && !error && !mini && !casting && (
                 <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading Dolby audio decoder (first time only)…
@@ -614,7 +659,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             )}
 
             {/* Unplayable audio notice (doesn't block the picture) */}
-            {audioIssue && !error && !mini && (
+            {audioIssue && !error && !mini && !casting && (
                 <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="flex-1 space-y-2">
@@ -716,35 +761,35 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                     )}
                     {isReplay && (
                         <div className={`flex items-center gap-3 text-white/80 tabular-nums ${docked ? 'text-[0.6875rem] px-1' : 'text-xs sm:text-sm'}`}>
-                            <span className={`${docked ? 'w-10' : 'w-14'} text-right`}>{formatClock(time.current)}</span>
+                            <span className={`${docked ? 'w-10' : 'w-14'} text-right`}>{formatClock(shownTime.current)}</span>
                             <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
                                 <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
-                                    <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${time.duration ? (Math.min(time.current, time.duration) / time.duration) * 100 : 0}%` }} />
+                                    <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${shownTime.duration ? (Math.min(shownTime.current, shownTime.duration) / shownTime.duration) * 100 : 0}%` }} />
                                 </div>
                                 <input
                                     type="range"
                                     min={0}
-                                    max={time.duration || 0}
+                                    max={shownTime.duration || 0}
                                     step={1}
-                                    value={Math.min(time.current, time.duration || 0)}
+                                    value={Math.min(shownTime.current, shownTime.duration || 0)}
                                     onChange={(e) => seekTo(parseFloat(e.target.value))}
                                     aria-label="Seek"
-                                    aria-valuetext={`${formatClock(time.current)} of ${formatClock(time.duration)}`}
+                                    aria-valuetext={`${formatClock(shownTime.current)} of ${formatClock(shownTime.duration)}`}
                                     className="absolute inset-0 w-full opacity-0 cursor-pointer"
                                 />
                             </div>
-                            <span className={docked ? 'w-10' : 'w-14'}>{formatClock(time.duration)}</span>
+                            <span className={docked ? 'w-10' : 'w-14'}>{formatClock(shownTime.duration)}</span>
                         </div>
                     )}
                     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
                     <div className={`flex items-center ${docked ? 'gap-1' : 'gap-3 sm:gap-6'}`}>
                         <button
                             onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-                            aria-label={isPlaying ? 'Pause' : 'Play'}
-                            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                            aria-label={playingNow ? 'Pause' : 'Play'}
+                            title={playingNow ? 'Pause (Space)' : 'Play (Space)'}
                             className={`${docked ? 'p-2' : 'p-3'} bg-white text-black rounded-full hover:scale-105 transition`}
                         >
-                            {isPlaying ? <Pause fill="currentColor" size={docked ? 16 : 22} /> : <Play fill="currentColor" size={docked ? 16 : 22} />}
+                            {playingNow ? <Pause fill="currentColor" size={docked ? 16 : 22} /> : <Play fill="currentColor" size={docked ? 16 : 22} />}
                         </button>
                         {isReplay && !docked && (
                             <div className="flex items-center -mx-1 sm:-mx-3">
@@ -754,23 +799,18 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         )}
 
                         <div className="flex items-center gap-2">
-                            <IconButton label={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
-                                {isMuted || volume === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
+                            <IconButton label={mutedNow ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>
+                                {mutedNow || volumeNow === 0 ? <VolumeX size={22} /> : <Volume2 size={22} />}
                             </IconButton>
                             <input
                                 type="range"
                                 min="0"
                                 max="1"
                                 step="0.05"
-                                value={isMuted ? 0 : volume}
+                                value={mutedNow ? 0 : volumeNow}
                                 aria-label="Volume"
                                 onClick={(e) => e.stopPropagation()}
-                                onChange={(e) => {
-                                    const video = videoRef.current;
-                                    if (!video) return;
-                                    video.volume = parseFloat(e.target.value);
-                                    video.muted = video.volume === 0;
-                                }}
+                                onChange={(e) => setVolumeTo(parseFloat(e.target.value))}
                                 className={`${docked ? 'w-16' : 'w-20 sm:w-28'} h-1 cursor-pointer accent-white`}
                             />
                         </div>
@@ -907,7 +947,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 )}
                             </div>
                         )}
-                        {pipSupported && (
+                        <CastButton cast={cast} />
+                        {pipSupported && !casting && (
                             <IconButton label="Picture in picture" onClick={togglePip}>
                                 <PictureInPicture size={22} />
                             </IconButton>
