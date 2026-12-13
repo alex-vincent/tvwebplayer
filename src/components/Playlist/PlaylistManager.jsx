@@ -1088,6 +1088,12 @@ const DiscoverSettings = () => {
                     checked={settings.showMissing}
                     onChange={(showMissing) => setDiscover({ showMissing })}
                 />
+                <ToggleRow
+                    label="Show Recently added"
+                    note="A row of the newest titles in your library"
+                    checked={!!settings.showRecent}
+                    onChange={(showRecent) => setDiscover({ showRecent })}
+                />
             </div>
 
             {/* Rows */}
