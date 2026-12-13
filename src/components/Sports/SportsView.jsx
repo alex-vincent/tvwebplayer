@@ -7,6 +7,7 @@ import { replayChannel, catchupDays } from '../../utils/catchup';
 import { loadEPG } from '../../utils/xmltvParser';
 import { xtreamXmltvUrl, fetchXtreamCatchup } from '../../utils/xtreamClient';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
+import ScrollRow from '../Shared/ScrollRow';
 import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X, History } from 'lucide-react';
 
 const MINUTE = 60 * 1000;
@@ -656,7 +657,7 @@ const SportsView = () => {
                         {(data.loading || finding) && games.length > 0 && <Loader2 size={14} className="animate-spin text-tv-subtle flex-shrink-0" aria-label="Updating" />}
                     </div>
 
-                    <nav aria-label="Day" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
+                    <ScrollRow as="nav" aria-label="Day" className="flex gap-1.5 -mx-1 px-1">
                         {days.map((o) => {
                             const d = dayAt(today, o);
                             const on = o === offset;
@@ -675,10 +676,12 @@ const SportsView = () => {
                                 </button>
                             );
                         })}
-                    </nav>
+                    </ScrollRow>
 
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
-                        <div ref={statusPill.navRef} role="group" aria-label="Show" className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border`}>
+                    {/* Always one line of leagues, however many play: on phones under the status tabs (only on Today),
+                        on anything wider beside them. What doesn't fit scrolls sideways; Clear stays in view. */}
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-0 min-w-0">
+                        <div ref={statusPill.navRef} role="group" aria-label="Show" className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border [&>button]:flex-1 [&>button]:justify-center sm:[&>button]:flex-none`}>
                             <span
                                 ref={statusPill.pillRef}
                                 aria-hidden="true"
@@ -703,15 +706,23 @@ const SportsView = () => {
                                 );
                             })}
                         </div>
-                        {chips.length > 0 && isToday && <span className="w-px h-5 bg-tv-border mx-1.5 flex-shrink-0" aria-hidden="true" />}
-                        {chips.map((c) => (
-                            <Chip key={c.id} active={picked.includes(c.id)} onClick={() => togglePick(c.id)}>
-                                {c.star && <Star size={12} fill="currentColor" className={picked.includes(c.id) ? '' : 'text-amber-500'} aria-hidden="true" />}
-                                {c.label} <span className="opacity-70">{c.n}</span>
-                            </Chip>
-                        ))}
-                        {picked.length > 0 && (
-                            <button onClick={() => setPicked([])} className="px-2.5 py-1.5 text-xs font-semibold text-tv-accent-fg hover:underline flex-shrink-0">Clear</button>
+                        {chips.length > 0 && isToday && <span className="hidden sm:block w-px h-5 bg-tv-border mx-3 flex-shrink-0" aria-hidden="true" />}
+                        {(chips.length > 0 || picked.length > 0) && (
+                            <div className="flex items-center min-w-0 flex-1">
+                                <ScrollRow role="group" aria-label="Leagues" className="flex items-center gap-1.5 min-w-0 flex-1 -mx-1 px-1 py-0.5">
+                                    {chips.map((c) => (
+                                        <Chip key={c.id} active={picked.includes(c.id)} onClick={() => togglePick(c.id)}>
+                                            {c.star && <Star size={12} fill="currentColor" className={picked.includes(c.id) ? '' : 'text-amber-500'} aria-hidden="true" />}
+                                            {c.label} <span className="opacity-70">{c.n}</span>
+                                        </Chip>
+                                    ))}
+                                </ScrollRow>
+                                {picked.length > 0 && (
+                                    <button onClick={() => setPicked([])} className="ml-1 px-2.5 py-1.5 text-xs font-semibold text-tv-accent-fg hover:underline whitespace-nowrap flex-shrink-0">
+                                        Clear{picked.length > 1 ? ` ${picked.length}` : ''}
+                                    </button>
+                                )}
+                            </div>
                         )}
                     </div>
                 </div>
