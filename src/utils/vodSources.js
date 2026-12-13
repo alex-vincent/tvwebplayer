@@ -23,19 +23,25 @@ import { languageLabel } from './mkvSubtitles';
 import jellyfinLogo from '../assets/sources/jellyfin.png';
 import siloLogo from '../assets/sources/silo.png';
 import penguplayLogo from '../assets/sources/penguplay.png';
+import penguplayLogoLight from '../assets/sources/penguplay-light.png';
 
 export const XTREAM = 'xtream';
 export const { STREMIO } = addons;
 export const SERVER_KINDS = { silo: 'Silo Server', jellyfin: 'Jellyfin' };
 
 /** The server's logo for the version menus: Silo's, Jellyfin's, or PenguPlay's (a Jellyfin server at pengu.uk). */
-const serverLogo = (server) => {
-    if (server.kind === 'silo') return siloLogo;
+const isPengu = (server) => {
     let host = '';
     try { host = new URL(server.url).host; } catch { /* no usable address */ }
-    if (/pengu/i.test(`${host} ${server.name || ''}`)) return penguplayLogo;
+    return /pengu/i.test(`${host} ${server.name || ''}`);
+};
+const serverLogo = (server) => {
+    if (server.kind === 'silo') return siloLogo;
+    if (isPengu(server)) return penguplayLogo;
     return server.kind === 'jellyfin' ? jellyfinLogo : null;
 };
+/** The logo for light surfaces (menus on the Light theme), where it differs: PenguPlay's is drawn in black. */
+const serverLogoLight = (server) => (server.kind !== 'silo' && isPengu(server) ? penguplayLogoLight : null);
 
 const normalizeText = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const matches = (query) => {
@@ -157,6 +163,7 @@ const siloSource = (server) => {
         kind: 'silo',
         label: server.name || SERVER_KINDS.silo,
         logo: serverLogo(server),
+        logoLight: serverLogoLight(server),
         search: (type, query) => api.search(type, query),
         // The fresh catalog; a saved one younger than SILO_TTL counts as fresh
         all: (type) => cached(key('all', type), async () => {
@@ -191,6 +198,7 @@ const serverSource = (server) => {
         kind: server.kind,
         label: server.name || SERVER_KINDS[server.kind],
         logo: serverLogo(server),
+        logoLight: serverLogoLight(server),
         search: (type, query) => jellyfin.items(server, id, type, { search: query }),
         all: (type) => cached(key('all', type), () => jellyfin.items(server, id, type)),
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
