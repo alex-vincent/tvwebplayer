@@ -199,6 +199,11 @@
     [style*="radio-eq"] { animation: none !important; transform: scaleY(0.6); }
 }
 
+/* A logo drawn for each theme (PenguPlay's in the version menu): show the one that matches */
+.light-theme-only { display: none; }
+[data-theme="light"] .light-theme-only { display: block; }
+[data-theme="light"] .light-theme-hide { display: none; }
+
 /*
  * Radio: SiriusXM artwork comes drawn on white. Blend it into the tile instead of showing a
  * bright square: on Light, the white takes the tile's colour; on dark themes the logo is

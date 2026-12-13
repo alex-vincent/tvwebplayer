@@ -279,10 +279,15 @@ const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
 /**
  * A source's logo (Silo, Jellyfin, PenguPlay) in a choice, standing in for the source's name
  * (`name`: its alt text and tooltip). Choices without one start where the logo would be.
+ * `srcLight`: the logo to show instead on the Light theme, for logos on a themed surface.
  */
-const ChoiceLogo = ({ src, name, size = 18 }) => (
-    <img src={src} alt={name || ''} title={name} width={size} height={size} className="flex-shrink-0 rounded-full" />
-);
+const ChoiceLogo = ({ src, srcLight, name, size = 18 }) => {
+    const img = (s, className = '') => (
+        <img src={s} alt={name || ''} title={name} width={size} height={size} className={`flex-shrink-0 rounded-full ${className}`} />
+    );
+    if (!srcLight) return img(src);
+    return <>{img(src, 'light-theme-hide')}{img(srcLight, 'light-theme-only')}</>;
+};
 
 /** A pill button with a menu of choices (each may carry a source `logo` and its `logoName`), closed by any click outside. */
 const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, onPick }) => {
@@ -318,7 +323,7 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
                                     className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
                                 >
                                     <Check size={15} className={`flex-shrink-0 ${selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'}`} aria-hidden="true" />
-                                    {o.logo && <ChoiceLogo src={o.logo} name={o.logoName} />}
+                                    {o.logo && <ChoiceLogo src={o.logo} srcLight={o.logoLight} name={o.logoName} />}
                                     {o.label && <span className="truncate">{o.label}</span>}
                                 </button>
                             </li>
@@ -367,10 +372,11 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const options = copies.flatMap((v) => {
         const sourceLabel = getSource(v.source)?.label;
         const logo = getSource(v.source)?.logo || null;
+        const logoLight = getSource(v.source)?.logoLight || null;
         // The logo stands in for the source's name; a stream's label names its addon already
         const named = logo ? null : sourceLabel;
         const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && named].filter(Boolean).join(' · ');
-        const pic = { logo, logoName: sourceLabel };
+        const pic = { logo, logoLight, logoName: sourceLabel };
         if (isCurrent(v) && files.length > 1) {
             return files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
         }
