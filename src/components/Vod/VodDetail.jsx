@@ -363,35 +363,49 @@ const useAddonCopyFiles = (detail, episode) => {
     return { copy, files: id && state.id === id ? state.files : [], loading: !id || state.id !== id || state.loading };
 };
 
+/** A copy's key in useLibraryCopyFiles' answer; `episode` ({ season, episode }) for a series. */
+const libraryCopyKey = (v, episode) => `${v.source}|${v.id}${episode ? `|${episode.season}:${episode.episode}` : ''}`;
+
+/** The files of one copy of a movie, or of one episode of a copy of a series (found by season and number: copies don't share episode ids). */
+const copyFiles = async (source, type, id, episode) => {
+    if (type === 'movie') return source.fileVersions('movie', id);
+    const info = await source.seriesInfo(id);
+    const ep = info?.seasons.flatMap((s) => s.episodes)
+        .find((e) => String(e.season) === String(episode.season) && String(e.episode) === String(episode.episode));
+    return ep ? source.fileVersions('episode', ep.id) : [];
+};
+
 /**
- * On a movie page, the files of the title's other copies whose source lists them (Silo,
- * Jellyfin), so their choices name the file ("4K · Dolby Vision · HEVC · 10.0 GB") rather than
- * only the source's logo: { 'source|id': files }. Series copies don't share episode ids, so none.
+ * The files of the title's other copies whose source lists them (Silo, Jellyfin), so their
+ * choices name the file ("4K · Dolby Vision · HEVC · 10.0 GB") rather than only the source's
+ * logo: { libraryCopyKey: files }. `episode` ({ season, episode }) for a series: that episode's.
  */
-const useLibraryCopyFiles = (detail) => {
-    const copies = detail.type !== 'movie' ? [] : (detail.versions || []).filter((v) => v.source && v.source !== STREMIO
+const useLibraryCopyFiles = (detail, episode) => {
+    const type = detail.type === 'movie' ? 'movie' : 'series';
+    const ep = type === 'series' ? episode : null;
+    const copies = type === 'series' && !ep ? [] : (detail.versions || []).filter((v) => v.source && v.source !== STREMIO
         && !(v.source === detail.source && String(v.id) === String(detail.id)) && getSource(v.source)?.fileVersions);
-    const ids = copies.map((v) => `${v.source}|${v.id}`).join(',');
+    const keys = copies.map((v) => libraryCopyKey(v, ep)).join(',');
     const [byCopy, setByCopy] = useState({});
     useEffect(() => {
-        if (!ids) return undefined;
+        if (!keys) return undefined;
         let cancelled = false;
         copies.forEach((v) => {
-            getSource(v.source).fileVersions('movie', v.id).then(
-                (files) => !cancelled && setByCopy((m) => ({ ...m, [`${v.source}|${v.id}`]: files || [] })),
+            copyFiles(getSource(v.source), type, v.id, ep).then(
+                (files) => !cancelled && setByCopy((m) => ({ ...m, [libraryCopyKey(v, ep)]: files || [] })),
                 () => {},
             );
         });
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [ids]);
+    }, [keys]);
     return byCopy;
 };
 
 const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const switchVersion = useVodStore((s) => s.switchVersion);
     const addon = useAddonCopyFiles(detail, carry?.focusEp);
-    const libraryFiles = useLibraryCopyFiles(detail);
+    const libraryFiles = useLibraryCopyFiles(detail, carry?.focusEp);
     const copies = detail.versions?.length ? detail.versions : [detail];
     const manySources = new Set(copies.map((v) => v.source || 'xtream')).size > 1;
     const isCurrent = (v) => (v.source || 'xtream') === (detail.source || 'xtream') && String(v.id) === String(detail.id);
@@ -404,7 +418,7 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
         const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && named].filter(Boolean).join(' · ');
         const pic = { logo, logoLight, logoName: sourceLabel };
         // A copy whose files are known lists each, named by its details (even when there's one)
-        const own = isCurrent(v) ? files : libraryFiles[`${v.source}|${v.id}`];
+        const own = isCurrent(v) ? files : libraryFiles[libraryCopyKey(v, detail.type === 'movie' ? null : carry?.focusEp)];
         if (own?.length) {
             return own.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
         }
@@ -788,12 +802,14 @@ const SeriesDetail = ({ detail }) => {
     // best (judged from the episode's full file details: its audio decides as much as its video).
     // The resolution carries over to other episodes played from here.
     const [pickedQuality, setQuality] = useState(null);
-    // { epId, fileId }: picked here, or in the version menu before switching here (for the episode shown then)
+    // { season, episode, fileId }: picked here, or in the version menu before switching here (for
+    // the episode shown then; by number, as each copy has its own episode ids)
     const [pickedFile, setPickedFile] = useState(() => (detail.pickedFileId && detail.focusEp
-        ? { epId: `${detail.id}:${detail.focusEp.season}:${detail.focusEp.episode}`, fileId: detail.pickedFileId }
+        ? { season: detail.focusEp.season, episode: detail.focusEp.episode, fileId: detail.pickedFileId }
         : null));
     const epFiles = useFiles(detail, 'episode', focusEp?.id);
-    const chosenFile = (pickedFile && String(pickedFile.epId) === String(focusEp?.id) && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
+    const pickedHere = pickedFile && focusEp && String(pickedFile.season) === String(focusEp.season) && String(pickedFile.episode) === String(focusEp.episode);
+    const chosenFile = (pickedHere && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
         || (pickedQuality && epFiles.files.find((f) => f.resolution === pickedQuality))
         || defaultFile(epFiles.files);
     const quality = pickedQuality || chosenFile?.resolution || episodeFile(focusEp, null)?.resolution || null;
@@ -801,7 +817,7 @@ const SeriesDetail = ({ detail }) => {
     const focusExt = focusFile?.ext || focusEp?.ext;
     const pickFile = (fileId) => {
         const f = epFiles.files.find((x) => x.fileId === fileId);
-        setPickedFile({ epId: focusEp?.id, fileId });
+        setPickedFile({ season: focusEp?.season, episode: focusEp?.episode, fileId });
         if (f?.resolution) setQuality(f.resolution);
     };
     // Subtitle languages from that episode; the choice applies to any episode played from here
