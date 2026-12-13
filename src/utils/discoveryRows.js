@@ -77,6 +77,13 @@ export const mdbRow = (slug, title, group, extra = {}) => ({ id: `mdb:${slug}`, 
 const discover = (type, params) => `/discover/${TMDB_KIND[type]}?${new URLSearchParams(params)}`;
 
 /**
+ * Votes a title needs for "Top rated of all time". TMDB's own top-rated list counts titles with a
+ * few hundred votes, so brand-new releases rated by early fans topped it; at these counts it
+ * starts with The Shawshank Redemption and Breaking Bad, and still has ~2,000 films and ~250 shows.
+ */
+const TOP_RATED_VOTES = { movie: 3000, series: 2000 };
+
+/**
  * Every row on offer per type. `on`: shown until changed in Settings (and sent in the home
  * page's bundle); `months`: only shown then (1-12), like Christmas films; `region`: depends
  * on the country (streaming services).
@@ -95,7 +102,7 @@ export const ROWS = {
             on: i < 5,
         })),
         { ...mdbRow('snoak/imdb-top-250-movies', 'IMDb Top 250', 'Acclaimed'), on: true },
-        { ...tmdbRow('top_rated', 'Top rated of all time', 'Acclaimed', '/movie/top_rated'), on: true },
+        { ...tmdbRow('top_rated', 'Top rated of all time', 'Acclaimed', discover('movie', { sort_by: 'vote_average.desc', 'vote_count.gte': TOP_RATED_VOTES.movie })), on: true },
         { ...mdbRow('hdlists/100-on-rottentomatoes-com', '100% on Rotten Tomatoes', 'Acclaimed'), on: true },
         { ...mdbRow('hdlists/mindfuck-movies', 'Mind-benders', 'Curated'), on: true },
         { ...mdbRow('hdlists/crazy-plot-twists', 'Crazy plot twists', 'Curated'), on: true },
@@ -120,7 +127,7 @@ export const ROWS = {
         })),
         { ...mdbRow('garycrawfordgc/bbc-shows', 'From the BBC', 'Streaming services') },
         { ...mdbRow('snoak/imdb-top-250-shows', 'IMDb Top 250', 'Acclaimed'), on: true },
-        { ...tmdbRow('top_rated', 'Top rated of all time', 'Acclaimed', '/tv/top_rated'), on: true },
+        { ...tmdbRow('top_rated', 'Top rated of all time', 'Acclaimed', discover('series', { sort_by: 'vote_average.desc', 'vote_count.gte': TOP_RATED_VOTES.series })), on: true },
         { ...mdbRow('snoak/trending-anime-shows', 'Trending anime', 'Curated'), on: true },
         ...TV_GENRES.map(([id, name, genre], i) => ({
             ...tmdbRow(`genre:${id}`, name, 'Genres', discover('series', { with_genres: genre, sort_by: 'popularity.desc', 'vote_count.gte': 100 })),
