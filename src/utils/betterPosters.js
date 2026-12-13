@@ -16,8 +16,8 @@ import { TMDB_KIND } from './discoveryRows';
 
 const ORIGIN = 'https://btttr.cc';
 
-/** Settings defaults: the same as the service's own. */
-export const BETTER_POSTERS_DEFAULTS = { on: true, trend: true, genre: true, rating: true, ratingSource: 'avg', age: false };
+/** Settings defaults: off until turned on in Settings; the tags are the service's own defaults. */
+export const BETTER_POSTERS_DEFAULTS = { on: false, trend: true, genre: true, rating: true, ratingSource: 'avg', age: false };
 
 /** Rating sources the service offers (its codes). */
 export const RATING_SOURCES = [
