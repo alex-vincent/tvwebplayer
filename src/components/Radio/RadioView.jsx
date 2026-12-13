@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
-import ScrollRow from './ScrollRow';
+import ScrollRow from '../Shared/ScrollRow';
 import {
     stationLogos, rememberSiriusXmLogo, looksLikeSiriusXm, loadSiriusXmChannels, siriusXmChannelFor,
     subscribeSiriusXm, siriusXmVersion, genreLabel,
