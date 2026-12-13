@@ -276,9 +276,18 @@ const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
     );
 };
 
-/** A pill button with a menu of choices, closed by any click outside. */
-const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
+/**
+ * A source's logo (Silo, Jellyfin, PenguPlay) in a choice, standing in for the source's name
+ * (`name`: its alt text and tooltip); a blank of the same size when it has none, so names line up.
+ */
+const ChoiceLogo = ({ src, name, size = 18 }) => (src
+    ? <img src={src} alt={name || ''} title={name} width={size} height={size} className="flex-shrink-0 rounded-full" />
+    : <span className="flex-shrink-0" style={{ width: size, height: size }} aria-hidden="true" />);
+
+/** A pill button with a menu of choices (each may carry a source `logo` and its `logoName`), closed by any click outside. */
+const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, onPick }) => {
     const [open, setOpen] = useState(false);
+    const withLogos = options.some((o) => o.logo);
     useEffect(() => {
         if (!open) return undefined;
         const close = () => setOpen(false);
@@ -293,8 +302,8 @@ const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
                 aria-expanded={open}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98]"
             >
-                <Icon size={18} aria-hidden="true" />
-                <span className="max-w-[18rem] truncate">{label}</span>
+                {logo ? <ChoiceLogo src={logo} name={logoName} /> : <Icon size={18} aria-hidden="true" />}
+                {label && <span className="max-w-[18rem] truncate">{label}</span>}
                 <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
@@ -310,7 +319,8 @@ const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
                                     className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
                                 >
                                     <Check size={15} className={`flex-shrink-0 ${selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'}`} aria-hidden="true" />
-                                    <span className="truncate">{o.label}</span>
+                                    {withLogos && <ChoiceLogo src={o.logo} name={o.logoName} />}
+                                    {o.label && <span className="truncate">{o.label}</span>}
                                 </button>
                             </li>
                         );
@@ -357,17 +367,20 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const isCurrent = (v) => (v.source || 'xtream') === (detail.source || 'xtream') && String(v.id) === String(detail.id);
     const options = copies.flatMap((v) => {
         const sourceLabel = getSource(v.source)?.label;
-        // A stream's label names its addon already
-        const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && sourceLabel].filter(Boolean).join(' · ');
+        const logo = getSource(v.source)?.logo || null;
+        // The logo stands in for the source's name; a stream's label names its addon already
+        const named = logo ? null : sourceLabel;
+        const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && named].filter(Boolean).join(' · ');
+        const pic = { logo, logoName: sourceLabel };
         if (isCurrent(v) && files.length > 1) {
-            return files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f) }));
+            return files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
         }
         // The addons' streams, listed before you switch to them
         if (addon && v === addon.copy) {
-            if (addon.files.length) return addon.files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f) }));
-            return [{ value: { copy: v }, label: `${sourceLabel} · ${addon.loading ? 'finding streams…' : 'nothing that plays here'}` }];
+            if (addon.files.length) return addon.files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
+            return [{ value: { copy: v }, label: `${sourceLabel} · ${addon.loading ? 'finding streams…' : 'nothing that plays here'}`, ...pic }];
         }
-        return [{ value: { copy: v }, label: versionLabel(v, sourceLabel) }];
+        return [{ value: { copy: v }, label: versionLabel(v, named, logo ? '' : undefined), ...pic }];
     });
     if (options.length < 2) return null;
     const isSelected = ({ copy, file: f }) => isCurrent(copy) && (!f || f.fileId === file?.fileId);
@@ -376,6 +389,8 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
         <MenuButton
             icon={Layers}
             label={selected.label}
+            logo={selected.logo}
+            logoName={selected.logoName}
             options={options}
             isSelected={isSelected}
             onPick={({ copy, file: f }) => {
@@ -566,7 +581,7 @@ const useSubtitleChoices = (item, embedded) => {
  * Null when there's only one.
  */
 const copiesOf = (detail) => (detail.versions?.length > 1
-    ? detail.versions.map((v) => ({ source: v.source || 'xtream', id: v.id, ext: v.ext || null, label: versionLabel(v) }))
+    ? detail.versions.map((v) => ({ source: v.source || 'xtream', id: v.id, ext: v.ext || null, label: versionLabel(v, null, '') }))
     : null);
 
 const MovieDetail = ({ detail }) => {
