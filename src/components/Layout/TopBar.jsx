@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
@@ -58,7 +58,11 @@ const TopBar = () => {
             : hasChannels && (s.id !== 'sports' || sportsEnabled)));
     const source = useSource();
     const activeSection = forceShowPlaylistManager ? null : section;
-    const { navRef, pillRef, tabRef } = useSlidingIndicator(activeSection, sections.map((x) => x.id).join());
+    // The pill follows the mouse: it leaves the selected tab for the one pointed at and slides back on the way out.
+    // Mouse only, so a tap on a phone doesn't leave the pill stuck on a tab.
+    const [hovered, setHovered] = useState(null);
+    const lit = hovered && sections.some((x) => x.id === hovered) ? hovered : activeSection;
+    const { navRef, pillRef, tabRef } = useSlidingIndicator(lit, sections.map((x) => x.id).join());
 
     // What the sidebar holds: Movies and Series list the home page's lists, Live TV its categories
     const sidebarWhat = vodAvailable && (activeSection === 'movie' || activeSection === 'series') ? 'lists' : 'categories';
@@ -80,7 +84,13 @@ const TopBar = () => {
 
             {/* Center: sections */}
             {sections.length > 1 && (
-                <nav ref={navRef} role="tablist" aria-label="Section" className="relative flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                <nav
+                    ref={navRef}
+                    role="tablist"
+                    aria-label="Section"
+                    // Left on the row, not each tab, so crossing the gap between two tabs doesn't send the pill home
+                    onPointerLeave={() => setHovered(null)}
+                    className="relative flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
                     <span
                         ref={pillRef}
                         aria-hidden="true"
@@ -97,9 +107,10 @@ const TopBar = () => {
                                 aria-label={label}
                                 title={label}
                                 onClick={() => setSection(id)}
-                                className={`relative flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition-colors duration-300 ${active
+                                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHovered(id); }}
+                                className={`relative flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition-colors duration-300 ${lit === id
                                     ? 'text-tv-text'
-                                    : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                                    : 'text-tv-muted'}`}
                             >
                                 {/* Up 1px: Geist's letters sit a little high in their line, so a centred icon looks low */}
                                 <Icon size={15} className="flex-shrink-0 relative -top-px" aria-hidden="true" />
