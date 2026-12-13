@@ -37,6 +37,12 @@ const cached = (key, load, ttlMs = Infinity) => {
 };
 const SILO_TTL = 20 * 60 * 1000;
 
+// Specials (season 0) go after the numbered seasons, so a series opens on (and plays on from)
+// Season 1 and the season tabs read 1, 2, 3 … Specials.
+const specialsLast = (info) => (info?.seasons?.some((s) => s.number === 0)
+    ? { ...info, seasons: [...info.seasons.filter((s) => s.number !== 0), ...info.seasons.filter((s) => s.number === 0)] }
+    : info);
+
 /** Total size of a file from a 1-byte range request (Content-Range: bytes 0-0/TOTAL). */
 const probeSize = async (url) => {
     try {
@@ -61,7 +67,7 @@ const xtreamSource = (creds) => ({
     // Every title, for matching discovery lists (see libraryIndex.js)
     all: (type) => xtream.fetchAllItems(creds, type),
     movieInfo: (id) => xtream.fetchMovieInfo(creds, id),
-    seriesInfo: (id) => xtream.fetchSeriesInfo(creds, id),
+    seriesInfo: (id) => xtream.fetchSeriesInfo(creds, id).then(specialsLast),
     streamUrl: (type, id, ext) => (type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext)),
     // Xtream links carry the username and password. Providers usually redirect them to a
     // streaming server with a one-time token instead, so download from there when that link
@@ -100,7 +106,7 @@ const siloSource = (server) => {
         search: (type, query) => api.search(type, query),
         all: (type) => cached(key('all', type), () => api.all(type), SILO_TTL),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
-        seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId), SILO_TTL),
+        seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId).then(specialsLast), SILO_TTL),
         // Short-lived links: the player asks again when one expires (streamUrlRenewable).
         // `fileId` picks one of a title's files (see fileVersions); without it, Silo's default.
         streamUrl: (type, itemId, ext, fileId) => api.streamUrl(itemId, fileId),
@@ -124,7 +130,7 @@ const serverSource = (server) => {
         search: (type, query) => jellyfin.items(server, id, type, { search: query }),
         all: (type) => cached(key('all', type), () => jellyfin.items(server, id, type)),
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
-        seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId)),
+        seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId).then(specialsLast)),
         // `fileId` is one of the item's media sources (see fileVersions); without it, the first
         streamUrl: (type, itemId, ext, fileId) => jellyfin.streamUrl(server, itemId, fileId),
         // Jellyfin's download endpoint only gives the first version; others come from their file link
