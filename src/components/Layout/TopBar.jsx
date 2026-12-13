@@ -60,6 +60,9 @@ const TopBar = () => {
     const activeSection = forceShowPlaylistManager ? null : section;
     const { navRef, pillRef, tabRef } = useSlidingIndicator(activeSection, sections.map((x) => x.id).join());
 
+    // What the sidebar holds: Movies and Series list the home page's lists, Live TV its categories
+    const sidebarWhat = vodAvailable && (activeSection === 'movie' || activeSection === 'series') ? 'lists' : 'categories';
+
     // Anything playing carries on in the bar at the bottom
     const openSettings = () => useStore.getState().setForceShowPlaylistManager(true);
 
@@ -67,7 +70,7 @@ const TopBar = () => {
         <header className="h-12 flex-shrink-0 flex items-center gap-2 px-2 sm:px-3 bg-tv-bg z-30">
             {/* Left: sidebar and name */}
             <div className="flex items-center gap-1 min-w-0 flex-1">
-                <IconButton label={isSidebarOpen ? 'Hide categories ( [ )' : 'Show categories ( [ )'} onClick={toggleSidebar} active={isSidebarOpen}>
+                <IconButton label={`${isSidebarOpen ? 'Hide' : 'Show'} ${sidebarWhat} ( [ )`} onClick={toggleSidebar} active={isSidebarOpen}>
                     {isSidebarOpen ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}
                 </IconButton>
                 <span className="hidden sm:block px-1.5 text-base font-semibold text-tv-text whitespace-nowrap">

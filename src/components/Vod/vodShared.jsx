@@ -2,37 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore } from '../../store/useVodStore';
 import { SORTS } from '../../utils/xtreamVod';
-import { useVodSources, categoryKey } from '../../utils/vodSources';
 import { Search, X, Loader2, AlertTriangle, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const MY_LIST = '__mylist';
+/** "Category" ids of the lists (discovery rows) opened in full: "discover:" + the row id. */
+export const DISCOVER = 'discover:';
+export const isDiscover = (id) => typeof id === 'string' && id.startsWith(DISCOVER);
 export const LABELS = { movie: { plural: 'Movies', one: 'movie' }, series: { plural: 'Series', one: 'series' } };
-
-/**
- * Categories from every source, grouped: [{ source, categories: [{ id, name }], error }].
- * Category ids are namespaced per source (see vodSources.js). `categories` is the flat list.
- */
-export const useVodCategories = (type) => {
-    const sources = useVodSources();
-    const [groups, setGroups] = useState([]);
-    useEffect(() => {
-        let cancelled = false;
-        setGroups(sources.map((source) => ({ source, categories: [], loading: true, error: null })));
-        sources.forEach((source, i) => {
-            source.categories(type).then(
-                (list) => !cancelled && setGroups((g) => g.map((x, j) => (j === i
-                    ? { ...x, loading: false, categories: list.map((c) => ({ id: categoryKey(source.id, c.id), name: c.name })) }
-                    : x))),
-                (err) => !cancelled && setGroups((g) => g.map((x, j) => (j === i ? { ...x, loading: false, error: err.message || 'Network error' } : x))),
-            );
-        });
-        return () => { cancelled = true; };
-    }, [sources, type]);
-    const categories = groups.flatMap((g) => g.categories);
-    const loading = groups.some((g) => g.loading);
-    const error = !loading && !categories.length ? groups.find((g) => g.error)?.error || null : null;
-    return { groups, categories, loading, error };
-};
 
 /** Search box that updates the store after a short pause. */
 export const SearchBox = ({ type }) => {

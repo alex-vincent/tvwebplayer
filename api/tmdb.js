@@ -18,6 +18,7 @@ const PATHS = [
     /^\/tv\/(popular|top_rated|on_the_air|airing_today)$/,
     /^\/discover\/(movie|tv)$/,
     /^\/(movie|tv)\/\d{1,9}$/,
+    /^\/(movie|tv)\/\d{1,9}\/recommendations$/, // "More like this" on a title's page
 ];
 const PARAMS = new Set([
     'page', 'language', 'region', 'watch_region', 'with_genres', 'without_genres', 'with_watch_providers',

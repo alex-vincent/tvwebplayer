@@ -19,7 +19,7 @@ export const useVodStore = create(
             sportsEnabled: true, // Settings toggle: show the Sports tab
             radioEnabled: true, // Settings toggle: show the Radio tab
             section: 'live', // 'live' | 'sports' | 'radio' | 'movie' | 'series'
-            category: { movie: null, series: null }, // selected category id per type; null = home
+            category: { movie: null, series: null }, // per type: null (home), MY_LIST, or a list opened in full ("discover:" + row id)
             search: '',
             sort: 'default',
             detail: null, // { type, id, name, poster } of the open movie/series page
@@ -72,11 +72,11 @@ export const useVodStore = create(
             setSearch: (search) => set({ search, detail: null }),
             setSort: (sort) => set({ sort }),
 
-            // versions: other copies of the same title (see mergeVersions); categoryId: for "More like this"
+            // versions: other copies of the same title (see mergeVersions); tmdb: for "More like this"
             openDetail: (item) => set({
                 detail: {
                     type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext,
-                    versions: item.versions || null, categoryId: item.categoryId ?? null,
+                    versions: item.versions || null, tmdb: item.tmdb || null,
                 },
             }),
             // Another copy of the open title, keeping the list of copies
@@ -143,13 +143,22 @@ export const useVodStore = create(
                 return {
                     myList: exists
                         ? s.myList.filter((x) => vodKey(x.type, x.id) !== key)
-                        : [{ type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, year: item.year, rating: item.rating, ext: item.ext }, ...s.myList],
+                        : [{ type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, year: item.year, rating: item.rating, ext: item.ext, tmdb: item.tmdb || null }, ...s.myList],
                 };
             }),
         }),
         {
             name: 'iptv-vod',
             storage: idbPersistStorage,
+            // 1: the provider's and media servers' categories were taken out; one left open is the home page
+            version: 1,
+            migrate: (state, version) => {
+                if (version < 1 && state?.category) {
+                    const keep = (id) => (id === '__mylist' || String(id || '').startsWith('discover:') ? id : null);
+                    state.category = { movie: keep(state.category.movie), series: keep(state.category.series) };
+                }
+                return state;
+            },
             partialize: (s) => ({
                 vodEnabled: s.vodEnabled,
                 sportsEnabled: s.sportsEnabled,
