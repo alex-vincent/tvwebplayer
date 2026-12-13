@@ -278,16 +278,15 @@ const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
 
 /**
  * A source's logo (Silo, Jellyfin, PenguPlay) in a choice, standing in for the source's name
- * (`name`: its alt text and tooltip); a blank of the same size when it has none, so names line up.
+ * (`name`: its alt text and tooltip). Choices without one start where the logo would be.
  */
-const ChoiceLogo = ({ src, name, size = 18 }) => (src
-    ? <img src={src} alt={name || ''} title={name} width={size} height={size} className="flex-shrink-0 rounded-full" />
-    : <span className="flex-shrink-0" style={{ width: size, height: size }} aria-hidden="true" />);
+const ChoiceLogo = ({ src, name, size = 18 }) => (
+    <img src={src} alt={name || ''} title={name} width={size} height={size} className="flex-shrink-0 rounded-full" />
+);
 
 /** A pill button with a menu of choices (each may carry a source `logo` and its `logoName`), closed by any click outside. */
 const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, onPick }) => {
     const [open, setOpen] = useState(false);
-    const withLogos = options.some((o) => o.logo);
     useEffect(() => {
         if (!open) return undefined;
         const close = () => setOpen(false);
@@ -319,7 +318,7 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
                                     className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
                                 >
                                     <Check size={15} className={`flex-shrink-0 ${selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'}`} aria-hidden="true" />
-                                    {withLogos && <ChoiceLogo src={o.logo} name={o.logoName} />}
+                                    {o.logo && <ChoiceLogo src={o.logo} name={o.logoName} />}
                                     {o.label && <span className="truncate">{o.label}</span>}
                                 </button>
                             </li>

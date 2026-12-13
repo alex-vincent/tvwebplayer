@@ -1108,9 +1108,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                                             {opening === o.key
                                                                 ? <Loader2 size={16} className="flex-shrink-0 animate-spin" aria-hidden="true" />
                                                                 : <Check size={16} className={`flex-shrink-0 ${o.current ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />}
-                                                            {sourceOptions.some((x) => x.logo) && (o.logo
-                                                                ? <img src={o.logo} alt={o.name} title={o.name} width={20} height={20} className="flex-shrink-0 rounded-full" />
-                                                                : <span className="flex-shrink-0 w-5 h-5" aria-hidden="true" />)}
+                                                            {o.logo && <img src={o.logo} alt={o.name} title={o.name} width={20} height={20} className="flex-shrink-0 rounded-full" />}
                                                             <span className="flex-1 min-w-0">
                                                                 <span className="block truncate">{o.label}</span>
                                                                 {o.detail && <span className="block truncate text-xs text-white/60">{o.detail}</span>}
