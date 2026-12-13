@@ -644,6 +644,7 @@ const BUFFER_BYTES = 110 * 1024 * 1024; // how much video to keep ahead (Chrome 
 const KEEP_BEHIND = 8;
 const AUDIO_BATCH = 6; // seconds of audio converted at a time
 const FIRST_AUDIO_BATCH = 2;
+const MAX_GAP = 5; // seconds of missing media skipped over when playback stalls in front of it
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const bufferedEnd = (ranges, t) => {
@@ -731,12 +732,14 @@ export class MkvMsePlayer {
         await this.append('video', videoInitSegment(this.plan.video));
         if (this.output.direct) await this.append('audio', aacInitSegment(this.plan.audio));
         this.video.addEventListener('seeking', this.onSeeking);
+        this.gapTimer = setInterval(() => this.skipGap(), 500);
         this.load(startAt);
     }
 
     destroy() {
         this.destroyed = true;
         this.generation++;
+        clearInterval(this.gapTimer);
         this.abort?.abort();
         this.video.removeEventListener('seeking', this.onSeeking);
         if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
@@ -803,6 +806,29 @@ export class MkvMsePlayer {
             while (sb.updating) await sleep(20);
             await this.removeRange(sb, 0, end);
         }
+    }
+
+    /**
+     * Jumps the playhead over a short hole in front of it. Audio and video rarely start at the
+     * same instant (an audio track that begins 0.7 s after the picture is common), and the
+     * browser only plays what both buffers hold: it won't skip more than ~1 s on its own, so
+     * the player would wait forever at the start of the film or after a seek.
+     */
+    skipGap() {
+        const v = this.video;
+        if (this.destroyed || v.readyState >= 3 || v.ended) { this.stalledAt = null; return; } // HAVE_FUTURE_DATA
+        const t = v.currentTime;
+        const b = v.buffered;
+        let next = null;
+        for (let i = 0; i < b.length; i++) {
+            if (b.start(i) <= t + 0.1 && b.end(i) > t + 0.1) { this.stalledAt = null; return; } // data is here: just decoding
+            if (b.start(i) > t && b.start(i) - t <= MAX_GAP) { next = b.start(i); break; }
+        }
+        if (next == null) { this.stalledAt = null; return; }
+        // Only once it has sat in front of the hole for a moment (buffers may still be filling it)
+        if (this.stalledAt !== t) { this.stalledAt = t; return; }
+        this.stalledAt = null;
+        v.currentTime = next + 0.05;
     }
 
     /* Loading */
