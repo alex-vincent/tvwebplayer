@@ -11,22 +11,18 @@ import { contentRect } from '../Vod/SubtitleOverlay';
  * stream's playlist (WebVTT) come the same way. Safari's own HLS player shows them as the
  * video's text tracks instead, which we read the same way.
  *
- * A track only appears once captions actually arrive, so a channel's list can grow after it
- * starts. "On" is remembered, so captions come back on by themselves on the next channel.
+ * The player has one CC button, shown only once the channel turns out to have captions (they
+ * may take a few seconds to arrive). "On" is remembered, so captions come back on by themselves
+ * on the next channel that has them.
  */
 
 export const HLS_CAPTION_CONFIG = { renderTextTracksNatively: false };
 
-const PREF_KEY = 'iptv-live-captions'; // { on, label, size }
+const PREF_KEY = 'iptv-live-captions'; // { on, label }
 const KEEP_SECS = 120; // cues further behind than this are dropped
-export const CAPTION_SIZES = [
-    { id: 's', label: 'Small', scale: 0.75 },
-    { id: 'm', label: 'Medium', scale: 1 },
-    { id: 'l', label: 'Large', scale: 1.3 },
-];
 
 const loadPrefs = () => {
-    try { return { on: false, label: null, size: 'm', ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') }; } catch { return { on: false, label: null, size: 'm' }; }
+    try { return { on: false, label: null, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') }; } catch { return { on: false, label: null }; }
 };
 const savePrefs = (prefs) => {
     try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* private mode */ }
@@ -80,8 +76,8 @@ class CaptionSource {
         const onTracks = (_, { tracks }) => {
             tracks.forEach((t) => {
                 if (t.subtitleTrack) {
-                    const { id, lang } = t.subtitleTrack;
-                    this.addTrack({ id: `sub${id}`, index: id, kind: 'sub', isDefault: !!t.default, label: t.label || lang || `Subtitles ${id + 1}` });
+                    const { id, lang, forced } = t.subtitleTrack;
+                    this.addTrack({ id: `sub${id}`, index: id, kind: 'sub', isDefault: !!t.default, forced: !!forced, label: t.label || lang || `Subtitles ${id + 1}` });
                 } else if (t.kind === 'captions' && t._id) {
                     this.addTrack({ id: t._id, kind: 'cc', label: ccLabel(t._id, t.closedCaptions?.name || t.label) });
                 }
@@ -174,8 +170,22 @@ class CaptionSource {
 }
 
 /**
- * The player's captions: the tracks of what's playing, the one showing, and the remembered
- * choice. Picks a track by itself when captions are on and one turns up.
+ * Which track CC turns on: the one picked last time if this channel has it, else the captions
+ * in the picture, else the playlist's subtitles (its default first). Forced subtitles only
+ * translate the odd foreign line, so they don't count.
+ */
+const bestTrack = (tracks, label) => {
+    const usable = tracks.filter((t) => !t.forced);
+    return usable.find((t) => t.label === label)
+        || usable.find((t) => t.kind !== 'sub')
+        || usable.find((t) => t.isDefault)
+        || usable[0]
+        || null;
+};
+
+/**
+ * The player's captions: whether this channel has any, whether they're on, and the remembered
+ * choice. While on, a track is shown as soon as one turns up.
  */
 export const useLiveCaptions = () => {
     const [, setTick] = useState(0);
@@ -192,45 +202,37 @@ export const useLiveCaptions = () => {
         });
     }, []);
 
-    // Captions on: show a track as soon as there is one (the last one picked, else the first captions)
     const { tracks, selected } = source;
+    const best = bestTrack(tracks, prefs.label);
     useEffect(() => {
-        if (!prefs.on || selected || !tracks.length) return;
-        const pick = tracks.find((t) => t.label === prefs.label)
-            || tracks.find((t) => t.kind !== 'sub')
-            || tracks[0];
-        source.select(pick.id);
-    }, [prefs.on, prefs.label, tracks, selected, source]);
+        if (prefs.on && !selected && best) source.select(best.id);
+    }, [prefs.on, selected, best, source]);
 
-    const choose = useCallback((id) => {
-        source.select(id);
-        const track = source.tracks.find((t) => t.id === id);
-        updatePrefs(track ? { on: true, label: track.label } : { on: false });
-    }, [source, updatePrefs]);
-
-    // Off, or on with the remembered track (it waits for captions if none have arrived yet)
+    // Does nothing on a channel without captions (there's no button for it either)
     const toggle = useCallback(() => {
-        if (prefsRef.current.on) choose(null);
-        else updatePrefs({ on: true });
-    }, [choose, updatePrefs]);
+        const track = bestTrack(source.tracks, prefsRef.current.label);
+        if (!track) return;
+        if (prefsRef.current.on) {
+            source.select(null);
+            updatePrefs({ on: false });
+            return;
+        }
+        source.select(track.id);
+        updatePrefs({ on: true, label: track.label });
+    }, [source, updatePrefs]);
 
     return {
         source,
-        tracks,
+        available: !!best,
+        on: prefs.on && !!selected,
         selected,
-        on: prefs.on,
-        size: prefs.size,
-        choose,
         toggle,
-        // On with nothing chosen yet: shows the first track that arrives
-        turnOn: () => updatePrefs({ on: true }),
-        setSize: (size) => updatePrefs({ size }),
     };
 };
 
-/** Draws the showing captions over the picture, lifted above the controls while they show (and under their menus). */
+/** Draws the showing captions over the picture, lifted above the controls while they show. */
 export const LiveCaptionOverlay = ({ captions, videoRef, lifted }) => {
-    const { source, selected, size } = captions;
+    const { source, selected } = captions;
     const [lines, setLines] = useState([]);
     const [rect, setRect] = useState(null);
 
@@ -265,8 +267,7 @@ export const LiveCaptionOverlay = ({ captions, videoRef, lifted }) => {
     }, [videoRef]);
 
     if (!lines.length || !rect || !rect.w) return null;
-    const scale = CAPTION_SIZES.find((s) => s.id === size)?.scale ?? 1;
-    const fontSize = Math.max(14, Math.min(56, rect.h * 0.052 * scale));
+    const fontSize = Math.max(16, Math.min(56, rect.h * 0.055));
     const lift = lifted ? Math.min(130, rect.outerH * 0.2) : 0;
     return (
         <div

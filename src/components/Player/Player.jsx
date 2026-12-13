@@ -10,13 +10,13 @@ import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../
 import { formatClock } from '../../utils/xtreamVod';
 import { formatReplayTime } from '../../utils/catchup';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
-import { useLiveCaptions, LiveCaptionOverlay, HLS_CAPTION_CONFIG, CAPTION_SIZES } from './LiveCaptions';
+import { useLiveCaptions, LiveCaptionOverlay, HLS_CAPTION_CONFIG } from './LiveCaptions';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, RotateCw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
-    ListVideo, SkipForward, Tv, History, Subtitles
+    ListVideo, SkipForward, Tv, History
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 1500;
@@ -127,7 +127,6 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     // Closed captions carried in the stream (see LiveCaptions.jsx)
     const captions = useLiveCaptions();
     const captionSource = captions.source;
-    const [ccMenuOpen, setCcMenuOpen] = useState(false);
     const [dolbyStatus, setDolbyStatus] = useState(null); // null | 'loading' | 'active'
     // For the Stream info panel: { format, audio: [{label, playable}], convertMs, error }
     const [streamInfo, setStreamInfo] = useState({ format: null, audio: [], convertMs: null, error: null });
@@ -591,7 +590,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     // Docked too: this is the only place to switch between a game's channels
     const showStreams = !!streams && streams.channels.length > 1;
-    const controlsVisible = showControls || !playingNow || !!error || casting || audioMenuOpen || ccMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
+    const controlsVisible = showControls || !playingNow || !!error || casting || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
 
     return (
         <div
@@ -752,7 +751,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                     </div>
                 </div>}
 
-                {/* Bottom: what's on, then the controls (above the captions, so their menus open over them) */}
+                {/* Bottom: what's on, then the controls (above the captions, so the menus open over them) */}
                 <div className={`absolute bottom-0 left-0 right-0 z-10 ${docked ? 'p-2' : 'p-4 sm:p-8 space-y-4 sm:space-y-5'} ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     {nowShowing && !docked && (
                         <div className="max-w-3xl text-white" aria-live="polite">
@@ -850,7 +849,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         {showStreams && (
                             <div className="relative">
                                 <button
-                                    onClick={(e) => { e.stopPropagation(); setStreamsMenuOpen((open) => !open); setInfoOpen(false); setAudioMenuOpen(false); setCcMenuOpen(false); }}
+                                    onClick={(e) => { e.stopPropagation(); setStreamsMenuOpen((open) => !open); setInfoOpen(false); setAudioMenuOpen(false); }}
                                     aria-label={`Channels showing ${streams.title}`}
                                     aria-haspopup="menu"
                                     aria-expanded={streamsMenuOpen}
@@ -890,7 +889,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                             </div>
                         )}
                         <div className="relative">
-                            <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); setStreamsMenuOpen(false); setCcMenuOpen(false); }}>
+                            <IconButton label="Stream info" onClick={() => { setInfoOpen((open) => !open); setAudioMenuOpen(false); setStreamsMenuOpen(false); }}>
                                 <Info size={22} />
                             </IconButton>
                             {infoOpen && (
@@ -934,84 +933,23 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 </div>
                             )}
                         </div>
-                        {!casting && (
-                            <div className="relative">
-                                <IconButton
-                                    label={captions.on ? 'Closed captions: on (C)' : 'Closed captions (C)'}
-                                    onClick={() => { setCcMenuOpen((open) => !open); setInfoOpen(false); setAudioMenuOpen(false); setStreamsMenuOpen(false); }}
-                                    className={captions.on ? 'text-white bg-white/15' : ''}
-                                >
-                                    <Subtitles size={22} />
-                                </IconButton>
-                                {ccMenuOpen && (
-                                    <div
-                                        onClick={(e) => e.stopPropagation()}
-                                        className={`absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(18rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur`}
-                                    >
-                                        <p className="px-3 pt-1 pb-1.5 text-xs text-white/60">Closed captions</p>
-                                        <ul role="menu" aria-label="Closed captions" className="max-h-[min(40vh,16rem)] overflow-y-auto thin-scrollbar">
-                                            {[{ id: null, label: 'Off' }, ...captions.tracks].map((t) => {
-                                                const checked = t.id === null ? !captions.on : captions.selected === t.id;
-                                                return (
-                                                    <li key={t.id ?? 'off'} role="none">
-                                                        <button
-                                                            role="menuitemradio"
-                                                            aria-checked={checked}
-                                                            onClick={() => { captions.choose(t.id); setCcMenuOpen(false); }}
-                                                            className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-white/10"
-                                                        >
-                                                            <Check size={16} className={checked ? 'opacity-100' : 'opacity-0'} aria-hidden="true" />
-                                                            <span className="flex-1 truncate">{t.label}</span>
-                                                        </button>
-                                                    </li>
-                                                );
-                                            })}
-                                            {/* Captions only show up once they arrive: "On" waits for them */}
-                                            {!captions.tracks.length && (
-                                                <li role="none">
-                                                    <button
-                                                        role="menuitemradio"
-                                                        aria-checked={captions.on}
-                                                        onClick={() => { captions.turnOn(); setCcMenuOpen(false); }}
-                                                        className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-white/10"
-                                                    >
-                                                        <Check size={16} className={captions.on ? 'opacity-100' : 'opacity-0'} aria-hidden="true" />
-                                                        <span className="flex-1 truncate">On</span>
-                                                    </button>
-                                                </li>
-                                            )}
-                                        </ul>
-                                        {!captions.tracks.length && (
-                                            <p className="px-3 py-1.5 text-xs text-white/60">
-                                                {captions.on ? 'Waiting for captions. ' : ''}None found on this channel yet. They come with the channel&apos;s stream, and some providers leave them out.
-                                            </p>
-                                        )}
-                                        <div className="mx-3 mt-1.5 pt-2.5 pb-1 border-t border-white/10 flex items-center gap-2">
-                                            <span className="text-xs text-white/60 flex-1">Text size</span>
-                                            <div role="radiogroup" aria-label="Caption text size" className="flex rounded-lg bg-white/10 p-0.5">
-                                                {CAPTION_SIZES.map((s) => (
-                                                    <button
-                                                        key={s.id}
-                                                        role="radio"
-                                                        aria-checked={captions.size === s.id}
-                                                        aria-label={s.label}
-                                                        title={s.label}
-                                                        onClick={() => captions.setSize(s.id)}
-                                                        className={`w-8 h-7 rounded-md font-semibold ${captions.size === s.id ? 'bg-white text-black' : 'text-white/80 hover:text-white'}`}
-                                                        style={{ fontSize: `${0.6 + s.scale * 0.25}rem` }}
-                                                    >
-                                                        A
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
+                        {/* Only on channels with captions */}
+                        {!casting && captions.available && (
+                            <button
+                                onClick={(e) => { e.stopPropagation(); captions.toggle(); }}
+                                aria-label="Closed captions (C)"
+                                aria-pressed={captions.on}
+                                title={captions.on ? 'Turn off closed captions (C)' : 'Turn on closed captions (C)'}
+                                className={`px-2 py-1 rounded-md border-2 text-xs font-bold leading-none tracking-wide transition ${captions.on
+                                    ? 'bg-white text-black border-white'
+                                    : 'text-white/80 border-white/60 hover:text-white hover:border-white hover:bg-white/10'}`}
+                            >
+                                CC
+                            </button>
                         )}
                         {audioTracks.length > 1 && (
                             <div className="relative">
-                                <IconButton label="Audio track" onClick={() => { setAudioMenuOpen((open) => !open); setInfoOpen(false); setStreamsMenuOpen(false); setCcMenuOpen(false); }}>
+                                <IconButton label="Audio track" onClick={() => { setAudioMenuOpen((open) => !open); setInfoOpen(false); setStreamsMenuOpen(false); }}>
                                     <Languages size={22} />
                                 </IconButton>
                                 {audioMenuOpen && (
