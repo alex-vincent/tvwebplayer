@@ -530,7 +530,11 @@ const SportsView = () => {
     // still to come) All / Live / Upcoming / Results is hidden and everything shows
     const [statusPick, setStatus] = useState('all');
     const status = isToday ? statusPick : 'all';
-    const statusPill = useSlidingIndicator(status, STATUS_IDS);
+    // The pill follows the mouse, as in the top bar: it leaves the picked tab for the one pointed at
+    // and slides back on the way out. Mouse only, so a tap on a phone doesn't leave it stuck.
+    const [statusHover, setStatusHover] = useState(null);
+    const statusLit = statusHover || status;
+    const statusPill = useSlidingIndicator(statusLit, STATUS_IDS);
     const [picked, setPicked] = useState([]); // league ids, and 'following'
     const [showAll, setShowAll] = useState(false); // games that aren't on your channels too
     const [editingTeams, setEditingTeams] = useState(false);
@@ -657,24 +661,26 @@ const SportsView = () => {
                     {/* Always one line of leagues, however many play: on phones under the status tabs (only on Today),
                         on anything wider beside them. What doesn't fit scrolls sideways; Clear stays in view. */}
                     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-0 min-w-0">
-                        <div ref={statusPill.navRef} role="group" aria-label="Show" className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border [&>button]:flex-1 [&>button]:justify-center sm:[&>button]:flex-none`}>
+                        <div ref={statusPill.navRef} role="group" aria-label="Show" onPointerLeave={() => setStatusHover(null)} className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border [&>button]:flex-1 [&>button]:justify-center sm:[&>button]:flex-none`}>
                             <span
                                 ref={statusPill.pillRef}
                                 aria-hidden="true"
-                                className={`${SLIDING_PILL_CLASS} rounded-[0.4375rem] ${status === 'live' ? 'bg-tv-live/15' : 'bg-tv-hover'}`}
+                                className={`${SLIDING_PILL_CLASS} rounded-[0.4375rem] ${statusLit === 'live' ? 'bg-tv-live/15' : 'bg-tv-hover'}`}
                             />
                             {STATUSES.map((s) => {
                                 const on = status === s.id;
+                                const lit = statusLit === s.id;
                                 const isLive = s.id === 'live';
                                 return (
                                     <button
                                         key={s.id}
                                         ref={statusPill.tabRef(s.id)}
                                         onClick={() => setStatus(s.id)}
+                                        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setStatusHover(s.id); }}
                                         aria-pressed={on}
-                                        className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-[0.4375rem] text-xs font-semibold whitespace-nowrap transition-colors duration-300 ${on
+                                        className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-[0.4375rem] text-xs font-semibold whitespace-nowrap transition-colors duration-300 ${lit
                                             ? (isLive ? 'text-tv-live' : 'text-tv-text')
-                                            : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                                            : 'text-tv-muted'}`}
                                     >
                                         {isLive && <span className="w-[7px] h-[7px] rounded-full bg-tv-live" aria-hidden="true" />}
                                         {s.label}{isLive && ` ${liveCount}`}
