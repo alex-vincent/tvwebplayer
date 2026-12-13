@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
-import { formatDuration, formatClock, vodKey, sortItems } from '../../utils/xtreamVod';
-import { getSource, categoryKey } from '../../utils/vodSources';
-import { displayName, qualityTags, tidyList, mergeVersions, versionLabel } from '../../utils/vodTitles';
+import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
+import { getSource, useVodSources } from '../../utils/vodSources';
+import { displayName, qualityTags, tidyList, versionLabel } from '../../utils/vodTitles';
+import { recommendedEntries, useTmdbReady } from '../../utils/discovery';
+import { useLibraryIndex, matchEntries, tmdbIdOf } from '../../utils/libraryIndex';
 import { Poster, RatingBadge, posterThumb, PosterCard, titleProgress } from './PosterGrid';
-import { PosterRow, useVodCategories } from './vodShared';
+import { PosterRow } from './vodShared';
+import { discoverCard } from './VodHome';
 import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Circle, Download, Subtitles, ChevronDown, Layers } from 'lucide-react';
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
@@ -372,40 +375,45 @@ const WatchedButton = ({ watched, onToggle }) => (
     </ActionButton>
 );
 
-/** "More in Action": other titles from the category this one was opened from. */
+/**
+ * "More like this": TMDB's recommendations for the title, narrowed to what the library has
+ * (see discovery.js). Hidden when the title has no TMDB id or nothing recommended is here.
+ */
 const MoreLikeThis = ({ detail }) => {
-    const { openDetail, progress } = useVodStore(useShallow((s) => ({ openDetail: s.openDetail, progress: s.progress })));
-    const { categories } = useVodCategories(detail.type);
-    const [items, setItems] = useState(null);
-    const categoryId = detail.categoryId;
+    const { openDetail, progress, settings } = useVodStore(useShallow((s) => ({ openDetail: s.openDetail, progress: s.progress, settings: s.discover })));
+    const sources = useVodSources();
+    const { index } = useLibraryIndex(sources, detail.type);
+    const tmdbReady = useTmdbReady(settings);
+    const tmdbId = tmdbIdOf(index, detail);
+    const [entries, setEntries] = useState(null);
 
     useEffect(() => {
-        const source = getSource(detail.source);
-        if (categoryId == null || !source) return undefined;
+        setEntries(null);
+        if (!tmdbId || !tmdbReady) return undefined;
         let cancelled = false;
-        const load = source.page
-            ? source.page(detail.type, categoryId, 'added', 0).then((p) => p.items)
-            : source.items(detail.type, categoryId).then((list) => sortItems(list, 'added'));
-        const mine = new Set([detail, ...(detail.versions || [])].map((v) => `${v.source || 'xtream'}|${v.id}`));
-        load.then(
-            (list) => {
-                if (cancelled) return;
-                const others = mergeVersions(list).filter((x) => ![x, ...(x.versions || [])].some((v) => mine.has(`${v.source || 'xtream'}|${v.id}`)));
-                setItems(others.slice(0, 20));
-            },
-            () => !cancelled && setItems([]),
+        recommendedEntries(detail.type, tmdbId, settings).then(
+            (list) => !cancelled && setEntries(list),
+            () => !cancelled && setEntries([]),
         );
         return () => { cancelled = true; };
-    }, [detail, categoryId]);
+    }, [detail.type, tmdbId, tmdbReady, settings]);
 
-    if (!items?.length) return null;
-    const name = categories.find((c) => c.id === categoryKey(detail.source || 'xtream', categoryId))?.name;
+    const items = useMemo(() => {
+        if (!entries || !index) return [];
+        const mine = new Set([detail, ...(detail.versions || [])].map((v) => `${v.source || 'xtream'}|${v.id}`));
+        return matchEntries(index, entries)
+            .filter((m) => m.item && ![m.item, ...(m.item.versions || [])].some((v) => mine.has(`${v.source || 'xtream'}|${v.id}`)))
+            .map(discoverCard)
+            .slice(0, 20);
+    }, [entries, index, detail]);
+
+    if (!items.length) return null;
     return (
         <div className="px-4 sm:px-8 pb-10">
-            <PosterRow title={name ? `More in ${name}` : 'More like this'}>
+            <PosterRow title="More like this">
                 {items.map((item) => (
                     <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
-                        <PosterCard item={item} onOpen={(x) => openDetail({ ...x, categoryId: x.categoryId ?? categoryId })} progress={titleProgress(item, progress)} />
+                        <PosterCard item={item} onOpen={openDetail} progress={titleProgress(item, progress)} />
                     </div>
                 ))}
             </PosterRow>
@@ -500,7 +508,7 @@ const MovieDetail = ({ detail }) => {
     const fileInfo = files.supported ? { info: file?.info || null, loading: files.loading } : remoteInfo;
     const playCheck = useMemo(() => checkPlayability(fileInfo.info, ext), [fileInfo.info, ext]);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
-    const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
+    const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
@@ -614,7 +622,7 @@ const SeriesDetail = ({ detail }) => {
         : remoteEpInfo;
     const playCheck = useMemo(() => checkPlayability(epFileInfo.info, upExt), [epFileInfo.info, upExt]);
     const [subtitle, setSubtitle] = useState(null);
-    const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
+    const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">

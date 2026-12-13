@@ -11,7 +11,9 @@ import { cleanTitle, titleKey, mergeCopies } from './vodTitles';
 export const buildIndex = (items) => {
     const byTmdb = new Map();
     const byTitle = new Map(); // "title|year" -> items
+    const byKey = new Map(); // "source|id" -> item
     for (const item of items) {
+        byKey.set(`${item.source || 'xtream'}|${item.id}`, item);
         if (item.tmdb) {
             if (!byTmdb.has(item.tmdb)) byTmdb.set(item.tmdb, []);
             byTmdb.get(item.tmdb).push(item);
@@ -23,7 +25,18 @@ export const buildIndex = (items) => {
         if (!byTitle.has(key)) byTitle.set(key, []);
         byTitle.get(key).push(item);
     }
-    return { byTmdb, byTitle, items, size: items.length };
+    return { byTmdb, byTitle, byKey, items, size: items.length };
+};
+
+/** The TMDB id of a title in the library (any of its copies), for titles opened without one. */
+export const tmdbIdOf = (index, title) => {
+    if (title.tmdb) return title.tmdb;
+    if (!index) return null;
+    for (const copy of [title, ...(title.versions || [])]) {
+        const item = index.byKey.get(`${copy.source || 'xtream'}|${copy.id}`);
+        if (item?.tmdb) return item.tmdb;
+    }
+    return null;
 };
 
 /** The library's copies of a list entry, merged into one item; null when it isn't there. */

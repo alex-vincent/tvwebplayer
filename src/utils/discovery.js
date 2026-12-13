@@ -147,6 +147,15 @@ export const tmdbPoster = (key, type, id) => cached(`poster|${type}|${id}`, POST
     return tmdbImage(data.poster_path);
 });
 
+/**
+ * TMDB's recommendations for a title ("More like this"): one page of 20, as list entries.
+ * Kept for hours on the device, and for days in Vercel's cache.
+ */
+export const recommendedEntries = (type, tmdbId, settings) => cached(`recs|${type}|${tmdbId}`, LIST_TTL, async () => {
+    const data = await tmdbFetch(settings.tmdbKey.trim(), `/${TMDB_KIND[type]}/${tmdbId}/recommendations`, { language: 'en-US', page: 1 });
+    return (data.results || []).map(fromTmdb(type));
+});
+
 /* ---------- MDBList ---------- */
 
 /** "https://mdblist.com/lists/user/name" or "user/name" -> "user/name"; null if it isn't one. */

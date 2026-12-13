@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
-import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, Loader2, EyeOff } from 'lucide-react';
+import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
-import { useVodCategories, MY_LIST } from '../Vod/VodBrowser';
-import { categoryKey, parseCategoryKey } from '../../utils/vodSources';
+import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
+import { rowsFor, useTmdbReady } from '../../utils/discovery';
 import { focusSearchInput } from './SearchScreen';
 
 const CHANNEL_PREVIEW_LIMIT = 50;
@@ -68,21 +68,22 @@ const NavItem = ({ active, label, onClick, count }) => (
     </button>
 );
 
-/** Movie or series categories for the sidebar. */
+/**
+ * Movies or Series in the sidebar: Home, My list, then the home page's lists (TMDB and MDBList
+ * rows, see discovery.js), each opening in full. The provider's and media servers' own
+ * categories aren't offered: the lists sort the library better.
+ */
 const VodCategoryNav = ({ type, onPick }) => {
-    const { categoryId, myListCount, onBrowse } = useVodStore(useShallow((s) => ({
+    const { categoryId, myListCount, onBrowse, settings } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type],
         myListCount: s.myList.filter((x) => x.type === type).length,
         onBrowse: !s.detail && (!s.playing || s.vodMinimized) && !s.search,
+        settings: s.discover,
     })));
     const forceShowPlaylistManager = useStore((s) => s.forceShowPlaylistManager);
-    const { groups, categories, loading, error } = useVodCategories(type);
+    const tmdbReady = useTmdbReady(settings);
+    const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
     const browsing = onBrowse && !forceShowPlaylistManager;
-    // Categories saved before media servers existed are plain (provider) ids
-    const current = categoryId && categoryId !== MY_LIST
-        ? (() => { const c = parseCategoryKey(categoryId); return categoryKey(c.sourceId, c.categoryId); })()
-        : categoryId;
-    const heading = 'text-xs font-medium text-tv-subtle mt-4 mb-1 px-2.5 truncate';
 
     return (
         <section>
@@ -91,21 +92,16 @@ const VodCategoryNav = ({ type, onPick }) => {
                 <NavItem active={browsing && !categoryId} label="Home" onClick={() => onPick(null)} />
                 <NavItem active={browsing && categoryId === MY_LIST} label="My list" count={myListCount} onClick={() => onPick(MY_LIST)} />
             </nav>
-            {error && <p className="px-1.5 mt-4 text-xs text-tv-danger">Couldn&apos;t load categories.</p>}
-            {!error && !categories.length && loading && (
-                <p className="px-1.5 mt-4 flex items-center gap-2 text-xs text-tv-subtle"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading…</p>
-            )}
-            {groups.filter((g) => g.categories.length || g.error).map((g) => (
-                <div key={g.source.id}>
-                    <h2 className={heading} title={g.source.label}>{groups.length > 1 ? g.source.label : 'Categories'}</h2>
-                    {g.error && <p className="px-1.5 text-xs text-tv-danger">Couldn&apos;t load: {g.error}</p>}
+            {rows.length > 0 && (
+                <>
+                    <h2 className="text-xs font-medium text-tv-subtle mt-4 mb-1 px-2.5">Lists</h2>
                     <nav className="space-y-px">
-                        {g.categories.map((c) => (
-                            <NavItem key={c.id} active={browsing && current === c.id} label={c.name} onClick={() => onPick(c.id)} />
+                        {rows.map((row) => (
+                            <NavItem key={row.id} active={browsing && categoryId === `${DISCOVER}${row.id}`} label={row.title} onClick={() => onPick(`${DISCOVER}${row.id}`)} />
                         ))}
                     </nav>
-                </div>
-            ))}
+                </>
+            )}
         </section>
     );
 };
@@ -405,7 +401,7 @@ const Sidebar = () => {
                         <>
                             <RailButton label="Home" onClick={() => handlePickVodCategory(null)}><Home size={20} /></RailButton>
                             <RailButton label="My list" onClick={() => handlePickVodCategory(MY_LIST)}><Bookmark size={20} /></RailButton>
-                            <RailButton label="Categories" active={vodCategoryOpen} onClick={toggleSidebar}><List size={20} /></RailButton>
+                            <RailButton label="Lists" active={vodCategoryOpen} onClick={toggleSidebar}><List size={20} /></RailButton>
                         </>
                     ) : <>
                     <RailButton label="All channels" active={onGuide && currentGroup === 'All'} onClick={() => handleSelectGroup('All')}>

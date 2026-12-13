@@ -9,8 +9,8 @@ import { rowsFor, rowEntries, tmdbPoster, useTmdbReady } from '../../utils/disco
 import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
 import { PosterCard, Poster, posterThumb, titleProgress, RatingBadge } from './PosterGrid';
 import { episodeItem } from './VodDetail';
-import { MY_LIST, LABELS, useVodCategories, Header, Message, PosterRow } from './vodShared';
-import { Loader2, Play, X, LayoutGrid, Sparkles, ChevronDown } from 'lucide-react';
+import { MY_LIST, DISCOVER, LABELS, Header, Message, PosterRow } from './vodShared';
+import { Loader2, Play, X, Sparkles } from 'lucide-react';
 
 const ROW_SIZE = 24; // titles shown in a row on the home page
 
@@ -221,40 +221,12 @@ const openDiscoverSettings = () => {
     setTimeout(scrollToSection, 50);
 };
 
-/** Every category of every source, as chips, behind a toggle (they used to fill the page). */
-const CategoryChips = ({ type }) => {
-    const setCategory = useVodStore((s) => s.setCategory);
-    const { groups, categories, loading } = useVodCategories(type);
-    const shown = groups.filter((g) => g.categories.length || g.error);
-    if (!categories.length && loading) return <p className="flex items-center gap-2 text-sm text-tv-muted py-2"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading categories…</p>;
-    return shown.map((g) => (
-        <div key={g.source.id} className="mb-3 last:mb-0">
-            {shown.length > 1 && <h2 className="text-xs font-medium text-tv-subtle mb-2">{g.source.label}</h2>}
-            {g.error ? (
-                <p className="text-sm text-tv-danger">Couldn&apos;t load: {g.error}</p>
-            ) : (
-                <div className="flex flex-wrap gap-2">
-                    {g.categories.map((c) => (
-                        <button
-                            key={c.id}
-                            onClick={() => setCategory(type, c.id)}
-                            className="px-3 py-1.5 rounded-full bg-tv-surface border border-tv-border text-sm text-tv-muted hover:text-tv-text hover:border-tv-subtle hover:bg-tv-hover transition"
-                        >
-                            {c.name}
-                        </button>
-                    ))}
-                </div>
-            )}
-        </div>
-    ));
-};
-
 /* ---------- Home ---------- */
 
 /**
  * Movies or Series home, like a discovery app: Continue watching, My list, Recently added, then
  * rows from TMDB and MDBList (see discovery.js), each showing only titles in the library, once.
- * The provider's categories are a click away.
+ * The provider's and media servers' own categories aren't shown: the lists sort the library.
  */
 const VodHome = ({ type, onOpen }) => {
     const { myList, progress, setCategory, playVod, hideResume, settings } = useVodStore(useShallow((s) => ({
@@ -265,7 +237,6 @@ const VodHome = ({ type, onOpen }) => {
     const resume = useResumeCards(type);
     const saved = myList.filter((x) => x.type === type);
     const scrollRef = useRef(null);
-    const [showCategories, setShowCategories] = useState(false);
     const tmdbReady = useTmdbReady(settings); // null while checking whether the site has a key
     const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
     const [results, setResults] = useState({}); // row id -> { count } | { error }
@@ -288,26 +259,12 @@ const VodHome = ({ type, onOpen }) => {
 
             <div className="flex flex-wrap items-center gap-2 -mt-1 mb-6">
                 <button
-                    onClick={() => setShowCategories((v) => !v)}
-                    aria-expanded={showCategories}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm transition ${showCategories ? 'bg-tv-accent/15 border-tv-accent text-tv-accent-fg' : 'bg-tv-surface border-tv-border text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
-                >
-                    <LayoutGrid size={14} aria-hidden="true" /> Categories
-                    <ChevronDown size={14} className={`transition-transform ${showCategories ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-                <button
                     onClick={openDiscoverSettings}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tv-surface border border-tv-border text-sm text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
                 >
                     <Sparkles size={14} aria-hidden="true" /> Choose rows
                 </button>
             </div>
-
-            {showCategories && (
-                <section className="mb-8" aria-label="Categories">
-                    <CategoryChips type={type} />
-                </section>
-            )}
 
             {tmdbReady === false && (
                 <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 rounded-xl bg-tv-surface border border-tv-border text-sm">
@@ -365,7 +322,7 @@ const VodHome = ({ type, onOpen }) => {
                     indexLoading={indexLoading}
                     rootRef={scrollRef}
                     onOpen={onOpen}
-                    onSeeAll={() => setCategory(type, `discover:${row.id}`)}
+                    onSeeAll={() => setCategory(type, `${DISCOVER}${row.id}`)}
                     onResult={onResult}
                 />
             ))}
@@ -375,10 +332,10 @@ const VodHome = ({ type, onOpen }) => {
             )}
             {allEmpty && !rowErrors.length && (
                 <Message action={(
-                    <button onClick={() => setShowCategories(true)} className="px-4 py-2 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text font-medium">Browse categories</button>
+                    <button onClick={openDiscoverSettings} className="px-4 py-2 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text font-medium">Choose rows</button>
                 )}
                 >
-                    None of the titles on your rows are in your library yet. Try other rows in Settings, or browse by category.
+                    None of the titles on your rows are in your library yet. Try other rows, or add your own MDBList lists.
                 </Message>
             )}
         </div>

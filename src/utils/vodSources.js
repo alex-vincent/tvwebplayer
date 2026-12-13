@@ -1,17 +1,15 @@
 /**
  * Movies & series sources behind one interface: the Xtream provider plus any Jellyfin or
  * Silo media servers. Items carry `source` (the source id) so pages and the player know
- * where to load details and stream from.
- *
- * Category ids are namespaced as "sourceId|categoryId" (plain ids are the Xtream provider's,
- * for categories saved before media servers existed).
+ * where to load details and stream from. Browsing is by discovery lists matched against every
+ * source's whole catalog (`all`, see libraryIndex.js), not by each source's own categories.
  */
 import { useMemo } from 'react';
 import { useStore } from '../store/useStore';
 import { useVodStore } from '../store/useVodStore';
 import * as xtream from './xtreamVod';
 import * as jellyfin from './jellyfinClient';
-import { siloApi, SILO_PAGE_SIZE } from './siloClient';
+import { siloApi } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
 
@@ -59,8 +57,6 @@ const xtreamSource = (creds) => ({
     id: XTREAM,
     kind: 'xtream',
     label: 'IPTV provider',
-    categories: (type) => xtream.fetchCategories(creds, type),
-    items: (type, categoryId) => xtream.fetchCategoryItems(creds, type, categoryId),
     search: (type, query) => xtream.fetchAllItems(creds, type).then((all) => all.filter(matches(query))),
     // Every title, for matching discovery lists (see libraryIndex.js)
     all: (type) => xtream.fetchAllItems(creds, type),
@@ -101,11 +97,6 @@ const siloSource = (server) => {
         id,
         kind: 'silo',
         label: server.name || SERVER_KINDS.silo,
-        categories: (type) => cached(key('libraries', type), () => api.libraries(type), SILO_TTL),
-        items: (type, categoryId) => cached(key('items', type, categoryId), () => api.items(type, categoryId), SILO_TTL),
-        // Libraries are browsed a page at a time (see usePagedCatalog in VodBrowser), sorted by Silo
-        pageSize: SILO_PAGE_SIZE,
-        page: (type, categoryId, sort, offset) => cached(key('page', type, categoryId, sort, offset), () => api.page(type, categoryId, sort, offset), SILO_TTL),
         search: (type, query) => api.search(type, query),
         all: (type) => cached(key('all', type), () => api.all(type), SILO_TTL),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
@@ -130,8 +121,6 @@ const serverSource = (server) => {
         id,
         kind: server.kind,
         label: server.name || SERVER_KINDS[server.kind],
-        categories: (type) => cached(key('libraries', type), () => jellyfin.libraries(server, type)),
-        items: (type, categoryId) => cached(key('items', type, categoryId), () => jellyfin.items(server, id, type, { parentId: categoryId })),
         search: (type, query) => jellyfin.items(server, id, type, { search: query }),
         all: (type) => cached(key('all', type), () => jellyfin.items(server, id, type)),
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
@@ -174,12 +163,6 @@ export const useVodSources = () => {
 /** A source by id outside React (items saved before sources existed are the provider's). */
 export const getSource = (id) =>
     buildSources(useStore.getState().xtreamCredentials, useVodStore.getState().mediaServers).find((s) => s.id === (id || XTREAM)) || null;
-
-export const categoryKey = (sourceId, categoryId) => `${sourceId}|${categoryId}`;
-export const parseCategoryKey = (key) => {
-    const i = String(key).lastIndexOf('|');
-    return i < 0 ? { sourceId: XTREAM, categoryId: String(key) } : { sourceId: key.slice(0, i), categoryId: key.slice(i + 1) };
-};
 
 /** Search every source; a source that fails is skipped (its error is returned). */
 export const searchAll = async (sources, type, query) => {
