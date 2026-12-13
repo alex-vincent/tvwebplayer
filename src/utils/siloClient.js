@@ -19,7 +19,7 @@ const DEFAULT_PROFILE = 'Main';
 const PAGE = 200; // Silo's largest page
 const MAX_ITEMS = 5000; // when paging by cursor (one page after another)
 const MAX_LIBRARY = 250000; // a whole library, read by position for discovery lists
-const PARALLEL = 6; // pages requested at once
+const PARALLEL = 12; // pages requested at once (Silo allows 120 requests a second per address by default)
 
 // The app's sort options as Silo sort terms ("Provider order" has always been A-Z for Silo)
 const SORT_TERMS = { default: 'title', name: 'title', added: '-added_at', rating: '-rating', year: '-year' };
@@ -265,23 +265,51 @@ export const siloApi = (server, sourceId, onSession) => {
     };
 
     /**
-     * Every title matching `params`, however many: the first page gives the count, then the rest
-     * load several at a time by position (seek=). Libraries run to tens of thousands of titles.
+     * Every title matching `params`, however many (libraries run to tens of thousands). The
+     * first page gives the count; the rest is split into PARALLEL runs read side by side. Each
+     * run jumps to its start once (seek=, with the first page's window_cursor so the server
+     * reuses the positions it noted) and then follows next_cursor, which is cheap for the
+     * server. A seek alone rescans every title before it, so seeking to every page made reading
+     * a big library slow. The last run reads on to the end, as the count can be an estimate.
      */
     const whole = async (params) => {
         const first = await getPage(params);
         const out = [...(first?.items || [])];
         if (!first?.page?.has_more) return out;
         const total = Math.min(typeof first.total === 'number' ? first.total : 0, MAX_LIBRARY);
-        const offsets = [];
-        for (let offset = out.length; offset < total; offset += PAGE) offsets.push(offset);
-        const pages = await Promise.all(offsets.map((seek) => getPage({ ...params, seek, skip_total: 'true' })));
-        pages.forEach((p) => out.push(...(p?.items || [])));
-        // The count can be an estimate: carry on from the last page while there's more
-        let last = pages[pages.length - 1] || first;
-        while (last?.page?.has_more && last.page.next_cursor && out.length < MAX_LIBRARY) {
-            last = await getPage({ ...params, cursor: last.page.next_cursor, skip_total: 'true' });
-            out.push(...(last?.items || []));
+        const pagesLeft = Math.max(1, Math.ceil((total - out.length) / PAGE));
+        const perRun = Math.ceil(pagesLeft / Math.min(PARALLEL, pagesLeft));
+        const starts = [];
+        for (let start = out.length; start < Math.max(total, out.length + 1); start += perRun * PAGE) starts.push(start);
+
+        const readRun = async (start, end) => {
+            const items = [];
+            // A run can begin from the first page's own continuation; the others jump
+            let page = start === out.length
+                ? await getPage({ ...params, cursor: first.page.next_cursor, skip_total: 'true' })
+                : await getPage({ ...params, seek: start, cursor: first.window_cursor || null, skip_total: 'true' })
+                    // A server that won't take this cursor with seek= still takes seek= alone
+                    .catch((err) => (err.status === 400 && first.window_cursor
+                        ? getPage({ ...params, seek: start, skip_total: 'true' })
+                        : Promise.reject(err)));
+            for (;;) {
+                items.push(...(page?.items || []));
+                const reachedEnd = end != null && start + items.length >= end;
+                if (reachedEnd || !page?.page?.has_more || !page.page.next_cursor || start + items.length >= MAX_LIBRARY) break;
+                page = await getPage({ ...params, cursor: page.page.next_cursor, skip_total: 'true' });
+            }
+            return end != null ? items.slice(0, end - start) : items;
+        };
+        const runs = await Promise.all(starts.map((start, i) => readRun(start, starts[i + 1] ?? null)));
+
+        // Titles added or retitled during the read can shift a run by one: keep each title once
+        const seen = new Set(out.map((i) => i.content_id));
+        for (const items of runs) {
+            for (const item of items) {
+                if (seen.has(item.content_id)) continue;
+                seen.add(item.content_id);
+                out.push(item);
+            }
         }
         return out;
     };
