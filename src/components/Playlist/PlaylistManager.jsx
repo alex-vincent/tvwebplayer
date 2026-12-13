@@ -581,7 +581,6 @@ const StremioAddons = () => {
 
     const installed = new Set(addons.map((a) => manifestUrlOf(a.url)));
     const suggestions = SUGGESTED_ADDONS.filter((s) => !installed.has(s.url) && !addons.some((a) => a.name === s.name));
-    const hasStreams = addons.some((a) => usedResources(a).includes('stream'));
 
     return (
         <div className="space-y-4">
@@ -681,18 +680,6 @@ const StremioAddons = () => {
                     ))}
                 </div>
             )}
-
-            <div className="space-y-1.5 text-xs text-tv-subtle">
-                <p>
-                    {hasStreams
-                        ? 'Their streams are another source for the titles you have, and titles on your rows that your library hasn’t got play from them too (details from TMDB).'
-                        : 'Add an addon with streams to get more sources, and to watch titles on your rows that your library hasn’t got. Subtitle addons work with any library.'}
-                </p>
-                <p>
-                    Only streams with a direct link play in a browser, so torrents are left out. Set addons such as Torrentio up with a debrid service to get links that play here.
-                    Addon links can hold your settings for them, like a debrid key: they&apos;re kept only on this device.
-                </p>
-            </div>
         </div>
     );
 };
