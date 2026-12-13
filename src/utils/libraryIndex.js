@@ -88,19 +88,36 @@ const buildOnce = (type, lists) => {
 /**
  * The library index for a type, built as each source's catalog arrives (a large Xtream catalog
  * can take a few seconds the first time; sources keep their catalogs, so later visits are quick).
- * `index` is null until the first source answers.
+ * A source with a catalog saved from an earlier visit (`saved`, Silo) counts as loaded with that
+ * copy until its fresh one arrives. `index` is null until the first source answers.
  */
 export const useLibraryIndex = (sources, type) => {
-    const [state, setState] = useState({ lists: {}, errors: [], left: sources.length });
+    // lists: source id -> items; fresh: source ids whose current catalog has arrived
+    const [state, setState] = useState({ lists: {}, fresh: {}, errors: [] });
 
     useEffect(() => {
         let cancelled = false;
-        setState({ lists: {}, errors: [], left: sources.length });
+        setState({ lists: {}, fresh: {}, errors: [] });
         sources.forEach((source) => {
+            source.saved?.(type).then((items) => {
+                if (cancelled || !items) return;
+                setState((s) => (s.fresh[source.id] ? s : { ...s, lists: { ...s.lists, [source.id]: items } }));
+            }, () => {});
             const load = source.all ? source.all(type) : Promise.resolve([]);
             load.then(
-                (items) => !cancelled && setState((s) => ({ ...s, lists: { ...s.lists, [source.id]: items }, left: s.left - 1 })),
-                (err) => !cancelled && setState((s) => ({ ...s, errors: [...s.errors, `${source.label}: ${err.message || 'failed'}`], left: s.left - 1 })),
+                (items) => !cancelled && setState((s) => ({ ...s, lists: { ...s.lists, [source.id]: items }, fresh: { ...s.fresh, [source.id]: true } })),
+                (err) => {
+                    if (cancelled) return;
+                    setState((s) => {
+                        const fresh = { ...s.fresh, [source.id]: true };
+                        // Keep showing a saved copy rather than reporting the source missing
+                        if (s.lists[source.id]) {
+                            console.warn(`${source.label}: couldn't refresh the library, showing the saved copy:`, err);
+                            return { ...s, fresh };
+                        }
+                        return { ...s, fresh, errors: [...s.errors, `${source.label}: ${err.message || 'failed'}`] };
+                    });
+                },
             );
         });
         return () => { cancelled = true; };
@@ -111,5 +128,7 @@ export const useLibraryIndex = (sources, type) => {
         return lists.length ? buildOnce(type, lists) : null;
     }, [sources, type, state.lists]);
 
-    return { index, loading: state.left > 0, errors: state.errors };
+    // A source showing its saved copy isn't holding anything up
+    const loading = sources.some((s) => !state.fresh[s.id] && !state.lists[s.id]);
+    return { index, loading, errors: state.errors };
 };
