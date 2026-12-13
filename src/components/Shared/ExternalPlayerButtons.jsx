@@ -33,7 +33,9 @@ const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen
             setBusy(true);
             try { link = await getUrl(); } catch { link = null; } finally { setBusy(false); }
         }
-        if (link) action(link);
+        // Stream links come from the provider (a Stalker portal's `cmd`, a server's download link):
+        // only ever open web addresses, never javascript: or other schemes
+        if (link && /^https?:\/\//i.test(link)) action(link);
     };
 
     const openApp = (e) => withUrl(e, (link) => {

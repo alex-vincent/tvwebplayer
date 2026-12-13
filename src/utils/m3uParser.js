@@ -92,8 +92,8 @@ const fetchDropboxDirect = async (link) => {
 // (/api/playlist), or in the desktop app through its main process (electron/main.cjs)
 const fetchViaApp = async (url) => {
     if (isElectron) {
-        const { ipcRenderer } = window.require('electron');
-        const result = await ipcRenderer.invoke('cloud-playlist:download', url);
+        // Exposed by electron/preload.cjs
+        const result = await window.plexifyDesktop.downloadCloudPlaylist(url);
         if (result?.error) throw new Error(result.error);
         return result.text;
     }
