@@ -5,6 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/playlist.js": { "maxDuration": 30 }
+    "api/playlist.js": { "maxDuration": 30 },
+    "api/discover.js": { "maxDuration": 30 }
   }
 }

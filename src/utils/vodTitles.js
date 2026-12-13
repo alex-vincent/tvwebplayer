@@ -102,7 +102,7 @@ export const qualityTags = (name) => cleanTitle(name).tags.filter((t) => QUALITY
 export const tidyList = (text) => String(text || '').split(/\s*[,/|]\s*/).filter(Boolean).join(', ');
 
 /** Key two copies of one title share: plain lower-case letters and digits. */
-const titleKey = (title) => title
+export const titleKey = (title) => title
     .toLowerCase()
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/&/g, 'and')
@@ -156,7 +156,7 @@ export const mergeVersions = (items) => {
         // The same item twice (it's in two categories) is one copy
         const seen = new Set();
         const copies = group.filter((x) => { const k = `${x.source}|${x.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
-        for (const cluster of byTmdb(copies)) out.push(merged(cluster));
+        for (const cluster of byTmdb(copies)) out.push(mergeCopies(cluster));
     }
     return out;
 };
@@ -186,7 +186,8 @@ const byTmdb = (copies) => {
     return [...clusters, ...alone];
 };
 
-const merged = (copies) => {
+/** Copies of one title as one item: the preferred copy, with `versions` when there are several. */
+export const mergeCopies = (copies) => {
     if (copies.length === 1) return copies[0];
     const sorted = [...copies].sort((a, b) => versionRank(a) - versionRank(b));
     const best = sorted[0];
