@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
-import { getSource, findAddonSubtitles } from '../../utils/vodSources';
+import { getSource, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
 import { linkBlocked } from '../../utils/urlPolicy';
 import { defaultFile, fileLabel, filePlays } from '../../utils/vodFiles';
 import { ExternalSubtitles } from '../../utils/externalSubtitles';
@@ -338,6 +338,24 @@ const VodPlayer = ({ item, mini = false }) => {
         return () => { cancelled = true; };
     }, [mini, source, item.type, item.id]);
 
+    // The Stremio addons' streams when another copy is playing, asked for now so the menu lists them
+    const addonCopy = useMemo(
+        () => (item.copies || item.series?.copies || []).find((c) => c.source === STREMIO && copyKey(c.source, c.id) !== currentCopy) || null,
+        [item.copies, item.series?.copies, currentCopy],
+    );
+    const addonCopyId = !addonCopy ? null : item.type === 'movie' ? addonCopy.id : `${addonCopy.id}:${item.season}:${item.episode}`;
+    const [addonFiles, setAddonFiles] = useState([]);
+    useEffect(() => {
+        setAddonFiles([]);
+        if (mini || !addonCopyId) return undefined;
+        let cancelled = false;
+        Promise.resolve(getSource(STREMIO)?.fileVersions(item.type === 'movie' ? 'movie' : 'episode', addonCopyId)).then(
+            (list) => { if (!cancelled) setAddonFiles(list || []); },
+            () => {},
+        );
+        return () => { cancelled = true; };
+    }, [mini, addonCopyId, item.type]);
+
     // Every copy of the title, and for the one playing each of its files when it has several
     const sourceOptions = useMemo(() => {
         const listed = item.copies || item.series?.copies || [];
@@ -348,16 +366,20 @@ const VodPlayer = ({ item, mini = false }) => {
         const manySources = new Set(copies.map((c) => c.source || 'xtream')).size > 1;
         const option = (key, copy, file, version, current) => {
             const name = getSource(copy.source)?.label || 'Other source';
-            return { key, copy, file, name, label: version || name, detail: manySources && version ? name : '', current };
+            // An addon's stream names its addon in its label already
+            return { key, copy, file, name, label: version || name, detail: manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
         };
         return copies.flatMap((c) => {
             const isCurrent = copyKey(c.source, c.id) === currentCopy;
             if (isCurrent && files.length > 1) {
                 return files.map((f) => option(`${currentCopy}|${f.fileId}`, c, f, fileLabel(f), f.fileId === playingFile));
             }
+            if (c === addonCopy && addonFiles.length) {
+                return addonFiles.map((f) => option(`${copyKey(c.source, c.id)}|${f.fileId}`, c, f, fileLabel(f), false));
+            }
             return [option(copyKey(c.source, c.id), c, null, c.label, isCurrent)];
         });
-    }, [item, sourceId, currentCopy, files]);
+    }, [item, sourceId, currentCopy, files, addonCopy, addonFiles]);
     const sourceIndex = Math.max(0, sourceOptions.findIndex((o) => o.current));
     const [sourcesOpen, setSourcesOpen] = useState(false);
     const [opening, setOpening] = useState(null); // key of the option being looked up
@@ -375,7 +397,8 @@ const VodPlayer = ({ item, mini = false }) => {
         const at = Math.floor((castingRef.current ? useCast.getState().remote.current : videoRef.current?.currentTime) || 0);
         const { vodMinimized } = useVodStore.getState();
         save();
-        if (option.file) {
+        // Another file of the copy playing; a stream of another copy is opened below, then picked
+        if (option.file && copyKey(option.copy.source, option.copy.id) === currentCopy) {
             const f = option.file;
             resumeAt.current = null;
             playVod({
@@ -400,8 +423,9 @@ const VodPlayer = ({ item, mini = false }) => {
             return;
         }
         resumeAt.current = null;
-        playVod({ ...replacement, startAt: at, tried: [], triedFiles: [], switchedFrom: null }, vodMinimized);
-    }, [opening, castingRef, save, item, playVod, copyItem]);
+        const picked = option.file ? { fileId: option.file.fileId, ext: option.file.ext, quality: option.file.resolution || replacement.quality } : {};
+        playVod({ ...replacement, ...picked, startAt: at, tried: [], triedFiles: [], switchedFrom: null }, vodMinimized);
+    }, [opening, castingRef, save, item, playVod, copyItem, currentCopy]);
 
     /* ---------- Video element ---------- */
 

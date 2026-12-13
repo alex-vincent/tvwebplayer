@@ -325,15 +325,47 @@ const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
  * "4K · HDR10 · HEVC · 81.8 GB ▾": the title's copies (see mergeVersions) and, for the open copy,
  * each of its files when its source keeps several (Silo). Hidden when there's only one.
  */
+/**
+ * The Stremio addons' streams for a title whose page shows another copy (the library's), asked
+ * for as the page opens so the picker lists them straight away: { copy, files, loading } or null.
+ * `episode` ({ season, episode }) for a series: that episode's streams.
+ */
+const useAddonCopyFiles = (detail, episode) => {
+    const copy = (detail.versions || []).find((v) => v.source === STREMIO && !(detail.source === STREMIO && String(v.id) === String(detail.id)));
+    const type = detail.type === 'movie' ? 'movie' : 'episode';
+    const id = !copy ? null : type === 'movie' ? copy.id : episode ? `${copy.id}:${episode.season}:${episode.episode}` : null;
+    const [state, setState] = useState({ id: null, files: [], loading: false });
+    useEffect(() => {
+        if (!id) return undefined;
+        let cancelled = false;
+        setState({ id, files: [], loading: true });
+        Promise.resolve(getSource(STREMIO)?.fileVersions(type, id)).then(
+            (files) => !cancelled && setState({ id, files: files || [], loading: false }),
+            () => !cancelled && setState({ id, files: [], loading: false }),
+        );
+        return () => { cancelled = true; };
+    }, [type, id]);
+    if (!copy) return null;
+    return { copy, files: id && state.id === id ? state.files : [], loading: !id || state.id !== id || state.loading };
+};
+
 const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const switchVersion = useVodStore((s) => s.switchVersion);
+    const addon = useAddonCopyFiles(detail, carry?.focusEp);
     const copies = detail.versions?.length ? detail.versions : [detail];
     const manySources = new Set(copies.map((v) => v.source || 'xtream')).size > 1;
     const isCurrent = (v) => (v.source || 'xtream') === (detail.source || 'xtream') && String(v.id) === String(detail.id);
     const options = copies.flatMap((v) => {
         const sourceLabel = getSource(v.source)?.label;
+        // A stream's label names its addon already
+        const withSource = (f) => [fileLabel(f), manySources && v.source !== STREMIO && sourceLabel].filter(Boolean).join(' · ');
         if (isCurrent(v) && files.length > 1) {
-            return files.map((f) => ({ value: { copy: v, file: f }, label: [fileLabel(f), manySources && sourceLabel].filter(Boolean).join(' · ') }));
+            return files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f) }));
+        }
+        // The addons' streams, listed before you switch to them
+        if (addon && v === addon.copy) {
+            if (addon.files.length) return addon.files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f) }));
+            return [{ value: { copy: v }, label: `${sourceLabel} · ${addon.loading ? 'finding streams…' : 'nothing that plays here'}` }];
         }
         return [{ value: { copy: v }, label: versionLabel(v, sourceLabel) }];
     });
@@ -347,7 +379,8 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
             options={options}
             isSelected={isSelected}
             onPick={({ copy, file: f }) => {
-                if (!isCurrent(copy)) switchVersion({ ...copy, ...carry });
+                // Another copy opens on the file picked in it (an addon's stream), else its default
+                if (!isCurrent(copy)) switchVersion({ ...copy, ...carry, pickedFileId: f?.fileId || null });
                 else if (f) onPickFile?.(f.fileId);
             }}
         />
@@ -547,7 +580,7 @@ const MovieDetail = ({ detail }) => {
 
     // Sources with several files per title (Silo): the one picked, else the default this browser plays
     const files = useFiles(detail, 'movie', detail.id);
-    const [fileId, setFileId] = useState(null);
+    const [fileId, setFileId] = useState(detail.pickedFileId || null); // picked in the version menu before switching here
     const file = files.files.find((f) => f.fileId === fileId) || defaultFile(files.files);
     const ext = file?.ext || info?.ext || detail.ext;
 
@@ -707,7 +740,10 @@ const SeriesDetail = ({ detail }) => {
     // best (judged from the episode's full file details: its audio decides as much as its video).
     // The resolution carries over to other episodes played from here.
     const [pickedQuality, setQuality] = useState(null);
-    const [pickedFile, setPickedFile] = useState(null); // { epId, fileId }
+    // { epId, fileId }: picked here, or in the version menu before switching here (for the episode shown then)
+    const [pickedFile, setPickedFile] = useState(() => (detail.pickedFileId && detail.focusEp
+        ? { epId: `${detail.id}:${detail.focusEp.season}:${detail.focusEp.episode}`, fileId: detail.pickedFileId }
+        : null));
     const epFiles = useFiles(detail, 'episode', focusEp?.id);
     const chosenFile = (pickedFile && String(pickedFile.epId) === String(focusEp?.id) && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
         || (pickedQuality && epFiles.files.find((f) => f.resolution === pickedQuality))
