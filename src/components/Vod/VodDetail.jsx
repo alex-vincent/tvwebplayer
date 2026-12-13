@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
 import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
-import { getSource, useVodSources } from '../../utils/vodSources';
+import { getSource, useVodSources, useAddonItem, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
 import { displayName, qualityTags, tidyList, versionLabel } from '../../utils/vodTitles';
 import { recommendedEntries, useTmdbReady } from '../../utils/discovery';
 import { useLibraryIndex, matchEntries, tmdbIdOf } from '../../utils/libraryIndex';
@@ -367,6 +367,7 @@ const WatchedButton = ({ watched, onToggle }) => (
 const MoreLikeThis = ({ detail }) => {
     const { openDetail, progress, settings } = useVodStore(useShallow((s) => ({ openDetail: s.openDetail, progress: s.progress, settings: s.discover })));
     const sources = useVodSources();
+    const addonItem = useAddonItem();
     const { index } = useLibraryIndex(sources, detail.type);
     const tmdbReady = useTmdbReady(settings);
     const tmdbId = tmdbIdOf(index, detail);
@@ -386,11 +387,11 @@ const MoreLikeThis = ({ detail }) => {
     const items = useMemo(() => {
         if (!entries || !index) return [];
         const mine = new Set([detail, ...(detail.versions || [])].map((v) => `${v.source || 'xtream'}|${v.id}`));
-        return matchEntries(index, entries)
+        return matchEntries(index, entries, addonItem)
             .filter((m) => m.item && ![m.item, ...(m.item.versions || [])].some((v) => mine.has(`${v.source || 'xtream'}|${v.id}`)))
             .map(discoverCard)
             .slice(0, 20);
-    }, [entries, index, detail]);
+    }, [entries, index, detail, addonItem]);
 
     if (!items.length) return null;
     return (
@@ -453,6 +454,77 @@ const SubtitlePicker = ({ subtitles, value, onChange }) => {
     );
 };
 
+/* ---------- Stremio addons ---------- */
+
+/**
+ * For a title played from Stremio addons: says so while they're asked for streams, and why
+ * there's nothing to play when none of their streams plays in a browser (torrents, mostly).
+ */
+const AddonStreamsNotice = ({ detail, type, id, files }) => {
+    const [report, setReport] = useState(null);
+    const isAddon = detail.source === STREMIO;
+    const empty = isAddon && !files.loading && !files.files.length;
+    useEffect(() => {
+        setReport(null);
+        if (!empty || !id) return undefined;
+        let cancelled = false;
+        Promise.resolve(getSource(STREMIO)?.streamReport(type, id)).then(
+            (r) => !cancelled && setReport(r || { asked: 0, hidden: {}, errors: [] }),
+            (err) => !cancelled && setReport({ asked: 1, hidden: {}, errors: [err.message || 'Network error'] }),
+        );
+        return () => { cancelled = true; };
+    }, [empty, type, id]);
+    if (!isAddon) return null;
+    if (files.loading) {
+        return <p className="mt-4 flex items-center gap-2 text-sm text-white/70"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Asking your Stremio addons for streams…</p>;
+    }
+    if (!empty || !report) return null;
+    const torrents = report.hidden?.torrent || 0;
+    const message = !report.asked
+        ? 'None of your Stremio addons offers streams for this title.'
+        : report.errors?.length
+            ? `Couldn't get streams: ${report.errors.join('; ')}.`
+            : torrents
+                ? `Your addons found ${torrents} torrent${torrents === 1 ? '' : 's'}, which can't play in a browser. Set the addon up with a debrid service (such as Real-Debrid) to get links that play here.`
+                : (report.hidden?.http ? 'Your addons only found http:// links, which the web version can\'t play. Use the desktop app for them.'
+                    : 'Your Stremio addons found no streams for this title.');
+    return (
+        <div role="status" className="mt-4 max-w-2xl flex items-start gap-3 p-3.5 rounded-xl bg-black/55 border border-amber-400/30 backdrop-blur-sm">
+            <AlertTriangle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
+            <p className="text-sm text-white/90">{message}</p>
+        </div>
+    );
+};
+
+/**
+ * The file's own subtitles plus the languages the Stremio subtitle addons have for what would
+ * play (`item`, a play item): the player matches the choice by language.
+ */
+const useSubtitleChoices = (item, embedded) => {
+    const [found, setFound] = useState([]);
+    const latest = useRef(item);
+    latest.current = item;
+    const key = item ? `${item.key}|${item.fileId || ''}|${item.source || ''}` : '';
+    useEffect(() => {
+        setFound([]);
+        if (!latest.current) return undefined;
+        let cancelled = false;
+        findAddonSubtitles(latest.current).then((list) => !cancelled && setFound(list), () => {});
+        return () => { cancelled = true; };
+    }, [key]);
+    return useMemo(() => {
+        const out = [...(embedded || [])];
+        const have = new Set(out.map((s) => languageLabel(s.language) || s.label));
+        for (const s of found) {
+            const language = languageLabel(s.lang) || s.lang;
+            if (have.has(language)) continue;
+            have.add(language);
+            out.push({ language: s.lang, label: `${language} (${s.addon})`, forced: false, hearingImpaired: false });
+        }
+        return out;
+    }, [embedded, found]);
+};
+
 /* ---------- Movie ---------- */
 
 /**
@@ -484,6 +556,9 @@ const MovieDetail = ({ detail }) => {
         type: 'movie',
         id: detail.id,
         source: detail.source,
+        // For Stremio subtitle addons, which know titles by IMDb id
+        imdb: info?.imdb || detail.imdb || null,
+        tmdb: info?.tmdb || detail.tmdb || null,
         ext,
         fileId: file?.fileId || null,
         copies: copiesOf(detail),
@@ -503,7 +578,9 @@ const MovieDetail = ({ detail }) => {
     const fileInfo = files.supported ? { info: file?.info || null, loading: files.loading } : remoteInfo;
     const playCheck = useMemo(() => checkPlayability(fileInfo.info, ext), [fileInfo.info, ext]);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
-    const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb };
+    const subtitleChoices = useSubtitleChoices(info || !loading ? playItem(0) : null, fileInfo.info?.subtitles);
+    const noStreams = detail.source === STREMIO && !files.loading && !files.files.length;
+    const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb, imdb: detail.imdb || info?.imdb || null };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
@@ -514,19 +591,24 @@ const MovieDetail = ({ detail }) => {
                     ...qualityBadges(fileInfo.info, detail.name)]}
                 actions={(
                     <>
-                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading}>
+                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading || noStreams}>
                             {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
                         </ActionButton>
                         {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
                         <VersionPicker detail={detail} files={files.files} file={file} onPickFile={setFileId} />
-                        <SubtitlePicker subtitles={fileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
+                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <WatchedButton watched={watched} onToggle={toggleWatched} />
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
-                notice={!error && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={displayName(info?.name || detail.name)} />}
-                extra={!error && <FileFacts detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo} />}
+                notice={!error && (
+                    <>
+                        <AddonStreamsNotice detail={detail} type="movie" id={detail.id} files={files} />
+                        {!noStreams && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={displayName(info?.name || detail.name)} />}
+                    </>
+                )}
+                extra={!error && !noStreams && <FileFacts detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo} />}
             />
             {canResume && (
                 <div className="px-4 sm:px-8 -mt-4 mb-6 max-w-md">
@@ -562,7 +644,10 @@ export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = 
         backdrop: ep.image || series.backdrop || '',
         durationSecs: ep.durationSecs,
         source: series.source,
-        series: { id: series.id, name: series.name, poster: series.poster, source: series.source, copies: series.copies || null },
+        series: {
+            id: series.id, name: series.name, poster: series.poster, source: series.source, copies: series.copies || null,
+            imdb: series.imdb || null, tmdb: series.tmdb || null, // for Stremio subtitle addons
+        },
         season: ep.season,
         episode: ep.episode,
         startAt,
@@ -580,7 +665,7 @@ const SeriesDetail = ({ detail }) => {
     const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
     const series = {
         id: detail.id, source: detail.source, name: displayName(info?.name || detail.name), poster: info?.poster || detail.poster, backdrop: info?.backdrop,
-        copies: copiesOf(detail),
+        copies: copiesOf(detail), imdb: info?.imdb || detail.imdb || null, tmdb: info?.tmdb || detail.tmdb || null,
     };
 
     // Where to pick up: the last episode touched, or the one after it if it was finished
@@ -642,7 +727,9 @@ const SeriesDetail = ({ detail }) => {
         : remoteEpInfo;
     const playCheck = useMemo(() => checkPlayability(epFileInfo.info, focusExt), [epFileInfo.info, focusExt]);
     const [subtitle, setSubtitle] = useState(null);
-    const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb };
+    const subtitleChoices = useSubtitleChoices(focusEp ? episodeItem(series, focusEp, 0, null, quality, chosenFile) : null, epFileInfo.info?.subtitles);
+    const noStreams = detail.source === STREMIO && !!focusEp && !epFiles.loading && !epFiles.files.length;
+    const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb, imdb: detail.imdb || info?.imdb || null };
     const playFocus = (startAt) => playVod(episodeItem(series, focusEp, startAt, subtitle, quality, chosenFile));
 
     // Picking an episode in the list shows it at the top, with its files and subtitles
@@ -663,7 +750,7 @@ const SeriesDetail = ({ detail }) => {
                 actions={(
                     <>
                         {focus && (
-                            <ActionButton primary icon={Play} onClick={() => playFocus(focus.startAt)} disabled={epFiles.loading}>
+                            <ActionButton primary icon={Play} onClick={() => playFocus(focus.startAt)} disabled={epFiles.loading || noStreams}>
                                 {focus.resume ? (focus.picked ? `Resume ${epLabel} from ${formatClock(focus.startAt)}` : `Continue ${epLabel}`) : `Play ${epLabel}`}
                             </ActionButton>
                         )}
@@ -675,21 +762,26 @@ const SeriesDetail = ({ detail }) => {
                             onPickFile={pickFile}
                             carry={focusEp ? { focusEp: { season: focusEp.season, episode: focusEp.episode } } : null}
                         />
-                        <SubtitlePicker subtitles={epFileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
+                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
                 notice={focus && (
-                    <PlayNotice
-                        check={playCheck}
-                        detail={detail}
-                        type="episode"
-                        id={focusEp.id}
-                        ext={focusExt}
-                        fileId={focusFile?.fileId}
-                        title={`${series.name} ${epLabel}`}
-                    />
+                    <>
+                        <AddonStreamsNotice detail={detail} type="episode" id={focusEp.id} files={epFiles} />
+                        {!noStreams && (
+                            <PlayNotice
+                                check={playCheck}
+                                detail={detail}
+                                type="episode"
+                                id={focusEp.id}
+                                ext={focusExt}
+                                fileId={focusFile?.fileId}
+                                title={`${series.name} ${epLabel}`}
+                            />
+                        )}
+                    </>
                 )}
                 extra={focus && !error && (
                     <div className="mt-6 max-w-3xl pt-5 border-t border-white/10">
@@ -701,7 +793,7 @@ const SeriesDetail = ({ detail }) => {
                             <p className="mt-0.5 text-sm text-white/60">{formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs)}</p>
                         )}
                         {focusEp.plot && <p className="mt-2 text-sm leading-relaxed text-white/80 line-clamp-3">{focusEp.plot}</p>}
-                        <FileFacts detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo} />
+                        {!noStreams && <FileFacts detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo} />}
                     </div>
                 )}
             />

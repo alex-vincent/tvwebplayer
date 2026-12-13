@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore } from '../../store/useVodStore';
 import { sortItems } from '../../utils/xtreamVod';
-import { useVodSources, searchAll } from '../../utils/vodSources';
+import { useVodSources, useAddonItem, searchAll } from '../../utils/vodSources';
 import { mergeVersions } from '../../utils/vodTitles';
 import { findRow, rowEntries } from '../../utils/discovery';
 import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
@@ -43,6 +43,7 @@ const useSearch = (sources, type, query) => {
 const DiscoverGrid = ({ type, rowId, onOpen }) => {
     const settings = useVodStore((s) => s.discover);
     const sources = useVodSources();
+    const addonItem = useAddonItem(); // titles you haven't got, from Stremio addons
     const row = useMemo(() => findRow(type, settings, rowId), [type, settings, rowId]);
     const { index, loading: indexLoading } = useLibraryIndex(sources, type);
     const [state, setState] = useState({ entries: null, error: null });
@@ -60,14 +61,14 @@ const DiscoverGrid = ({ type, rowId, onOpen }) => {
     }, [row, type, settings, attempt]);
 
     const items = useMemo(
-        () => (state.entries && index ? matchEntries(index, state.entries).filter((m) => m.item).map(discoverCard) : []),
-        [state.entries, index],
+        () => (state.entries && index ? matchEntries(index, state.entries, addonItem).filter((m) => m.item).map(discoverCard) : []),
+        [state.entries, index, addonItem],
     );
     const loading = !state.entries || (indexLoading && !items.length);
 
     const header = (
         <>
-            <Header type={type} title={row?.title || LABELS[type].plural} subtitle={loading ? 'Loading…' : `${items.length.toLocaleString()} ${items.length === 1 ? 'title' : 'titles'} in your library`} />
+            <Header type={type} title={row?.title || LABELS[type].plural} subtitle={loading ? 'Loading…' : `${items.length.toLocaleString()} ${items.length === 1 ? 'title' : 'titles'}${addonItem ? '' : ' in your library'}`} />
             {!row && <Message>This row is no longer available.</Message>}
             {state.error && <Message action={<RetryButton onClick={() => setAttempt((n) => n + 1)} />}>Couldn&apos;t load this list: {state.error}</Message>}
             {row && loading && !state.error && <Message icon={Loader2}>Loading titles…</Message>}

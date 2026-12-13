@@ -206,7 +206,7 @@ export const mergeCopies = (copies) => {
 /** What a title page needs to open one copy. */
 export const versionRef = (item) => ({
     type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext,
-    year: item.year, rating: item.rating, tmdb: item.tmdb || null,
+    year: item.year, rating: item.rating, tmdb: item.tmdb || null, imdb: item.imdb || null,
 });
 
 /** "4K · IPTV provider", "KR · IPTV provider", or just "Silo", for a version picker. */

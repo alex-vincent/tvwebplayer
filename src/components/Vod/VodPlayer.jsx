@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
-import { getSource } from '../../utils/vodSources';
+import { getSource, findAddonSubtitles } from '../../utils/vodSources';
 import { linkBlocked } from '../../utils/urlPolicy';
-import { defaultFile, fileLabel } from '../../utils/vodFiles';
+import { defaultFile, fileLabel, filePlays } from '../../utils/vodFiles';
+import { ExternalSubtitles } from '../../utils/externalSubtitles';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
@@ -29,6 +30,7 @@ const START_TIMEOUT_SECS = 10;
 const START_TIMEOUT_LAST_SECS = 25;
 const LOOKUP_TIMEOUT_MS = 10000;
 const SWITCH_NOTE_MS = 6000;
+const MAX_STREAM_TRIES = 4; // Stremio addon streams tried in turn when one doesn't start
 
 const copyKey = (source, id) => `${source || 'xtream'}|${id}`;
 // Sources that didn't start a title this visit. Usually it's the whole source (an Xtream
@@ -58,6 +60,27 @@ const matchSubtitle = (tracks, choice) => {
         || sameLanguage.find((t) => t.forced === !!choice.forced)
         || sameLanguage[0];
     return pick ? pick.number : null;
+};
+
+/** Subtitle tracks for the files Stremio addons found: "English · OpenSubtitles v3", numbered when there are several. */
+const addonSubtitleTracks = (list) => {
+    const counts = new Map();
+    list.forEach((s) => counts.set(s.lang, (counts.get(s.lang) || 0) + 1));
+    const seen = new Map();
+    const saved = savedSubtitleLanguage();
+    const tracks = list.map((s) => {
+        const n = (seen.get(s.lang) || 0) + 1;
+        seen.set(s.lang, n);
+        const language = languageLabel(s.lang) || s.lang;
+        return {
+            number: `ext:${s.id}`, url: s.url, language: s.lang, forced: false, image: false,
+            label: `${language}${counts.get(s.lang) > 1 ? ` ${n}` : ''} · ${s.addon}`,
+        };
+    });
+    // Your usual language first, then the browser's, then the rest by name
+    const browser = (navigator.language || 'en').split('-')[0];
+    const rank = (t) => (saved && languageLabel(t.language) === languageLabel(saved) ? 0 : languageLabel(t.language) === languageLabel(browser) ? 1 : 2);
+    return tracks.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.t.label.localeCompare(b.t.label) || a.i - b.i).map(({ t }) => t);
 };
 
 const IconButton = ({ label, onClick, children, className = '' }) => (
@@ -128,8 +151,29 @@ const VodPlayer = ({ item, mini = false }) => {
         );
     }, [item]);
 
+    /**
+     * Stremio addons find many streams for a title, and some links are dead: the next ones that
+     * should play are tried before the title's other copies (a few at most).
+     */
+    const switchToOtherStream = useCallback(async (startAt) => {
+        if (source?.kind !== 'stremio' || (item.triedFiles?.length || 0) >= MAX_STREAM_TRIES - 1) return false;
+        const playingFile = item.fileId || chosenFile.current?.fileId;
+        const tried = new Set([...(item.triedFiles || []), playingFile].filter(Boolean));
+        const files = await source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id).catch(() => []);
+        const nextFile = files.find((f) => !tried.has(f.fileId) && filePlays(f));
+        if (!nextFile || useVodStore.getState().playing?.key !== item.key) return false;
+        resumeAt.current = null;
+        const vodState = useVodStore.getState();
+        vodState.playVod({
+            ...item, fileId: nextFile.fileId, ext: nextFile.ext, quality: nextFile.resolution || item.quality,
+            startAt, triedFiles: [...tried], switchedFrom: source.label,
+        }, vodState.vodMinimized);
+        return true;
+    }, [item, source]);
+
     /** Plays the next copy that can be found, from `startAt`; false when there's none. */
     const switchToOtherCopy = useCallback(async (startAt) => {
+        if (await switchToOtherStream(startAt)) return true;
         const tried = [...(item.tried || []), currentCopy];
         for (const copy of otherCopies()) {
             tried.push(copyKey(copy.source, copy.id));
@@ -145,11 +189,11 @@ const VodPlayer = ({ item, mini = false }) => {
             if (useVodStore.getState().playing?.key !== item.key) return true;
             resumeAt.current = null;
             const vodState = useVodStore.getState();
-            vodState.playVod({ ...replacement, startAt, tried: [...tried], switchedFrom: source?.label || 'IPTV provider' }, vodState.vodMinimized);
+            vodState.playVod({ ...replacement, startAt, tried: [...tried], triedFiles: [], switchedFrom: source?.label || 'IPTV provider' }, vodState.vodMinimized);
             return true;
         }
         return false;
-    }, [item, currentCopy, otherCopies, copyItem, source]);
+    }, [item, currentCopy, otherCopies, copyItem, source, switchToOtherStream]);
 
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -171,7 +215,10 @@ const VodPlayer = ({ item, mini = false }) => {
     const [converter, setConverter] = useState(null); // { name, state: 'loading'|'active' } when audio is converted in the browser
     const [engine, setEngine] = useState(null); // MkvMsePlayer when this title plays through it
     const [subTracks, setSubTracks] = useState([]); // [{ number, label, language, forced, image }]
-    const [subtitle, setSubtitle] = useState(null); // selected subtitle track number
+    const [subtitle, setSubtitle] = useState(null); // selected subtitle track: a number (the MKV file's), or "ext:…" (an addon's)
+    const [addonTracks, setAddonTracks] = useState([]); // subtitles from Stremio addons, see addonSubtitleTracks
+    const addonSubs = useMemo(() => new ExternalSubtitles(), [item.key]); // eslint-disable-line react-hooks/exhaustive-deps
+    const [playbackReady, setPlaybackReady] = useState(false); // playing (or ready to): the file's own subtitles are known by then
     const [subMenuOpen, setSubMenuOpen] = useState(false);
     const [switchNote, setSwitchNote] = useState(null); // "playing from Silo" after a copy didn't play
 
@@ -204,7 +251,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const save = useCallback(() => {
         const video = videoRef.current;
         if (castingRef.current || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-        const { startAt, tried, switchedFrom, ...info } = item;
+        const { startAt, tried, triedFiles, switchedFrom, ...info } = item;
         saveProgress(item.key, { ...info, pos: Math.floor(video.currentTime), dur: Math.floor(video.duration) });
         lastSaved.current = video.currentTime;
     }, [item, saveProgress]);
@@ -214,7 +261,7 @@ const VodPlayer = ({ item, mini = false }) => {
     useEffect(() => {
         const { current, duration } = useCast.getState().remote;
         if (!cast.casting || current <= 0 || !duration) return;
-        const { startAt, tried, switchedFrom, ...info } = item;
+        const { startAt, tried, triedFiles, switchedFrom, ...info } = item;
         saveProgress(item.key, { ...info, pos: Math.floor(current), dur: Math.floor(duration) });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cast.casting, castTick]);
@@ -252,10 +299,10 @@ const VodPlayer = ({ item, mini = false }) => {
         save();
         setCountdown(null);
         // Keep the subtitles you're watching with for the next episode
-        const track = subTracks.find((t) => t.number === subtitle);
+        const track = [...subTracks, ...addonTracks].find((t) => t.number === subtitle);
         // Started from the bar, it stays in the bar
         playVod({ ...next, subtitleChoice: track ? { language: track.language, label: track.label, forced: track.forced, hearingImpaired: /sdh/i.test(track.label) } : null }, useVodStore.getState().vodMinimized);
-    }, [next, playVod, save, subTracks, subtitle]);
+    }, [next, playVod, save, subTracks, addonTracks, subtitle]);
 
     // Count down to the next episode once this one ends
     useEffect(() => {
@@ -333,7 +380,7 @@ const VodPlayer = ({ item, mini = false }) => {
             resumeAt.current = null;
             playVod({
                 ...item, fileId: f.fileId, ext: f.ext, quality: f.resolution || item.quality,
-                startAt: at, tried: [], switchedFrom: null,
+                startAt: at, tried: [], triedFiles: [], switchedFrom: null,
             }, vodMinimized);
             return;
         }
@@ -353,7 +400,7 @@ const VodPlayer = ({ item, mini = false }) => {
             return;
         }
         resumeAt.current = null;
-        playVod({ ...replacement, startAt: at, tried: [], switchedFrom: null }, vodMinimized);
+        playVod({ ...replacement, startAt: at, tried: [], triedFiles: [], switchedFrom: null }, vodMinimized);
     }, [opening, castingRef, save, item, playVod, copyItem]);
 
     /* ---------- Video element ---------- */
@@ -370,6 +417,7 @@ const VodPlayer = ({ item, mini = false }) => {
         setEngine(null);
         setSubTracks([]);
         setSubtitle(null);
+        setPlaybackReady(false);
         video.volume = sessionVolume;
 
         // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
@@ -399,7 +447,8 @@ const VodPlayer = ({ item, mini = false }) => {
         };
         const fail = async (message, { stalled = false } = {}) => {
             if (cancelled || switching) return;
-            if (!started) failingSources.add(sourceId || 'xtream');
+            // One dead addon link isn't the whole source failing: their other streams are tried next
+            if (!started && source?.kind !== 'stremio') failingSources.add(sourceId || 'xtream');
             setIsBuffering(true);
             if (await tryOtherCopy() || cancelled) return;
             setIsBuffering(false);
@@ -420,6 +469,7 @@ const VodPlayer = ({ item, mini = false }) => {
             && otherCopies().some((c) => !failingSources.has(c.source || 'xtream'));
         const markStarted = () => {
             started = true;
+            setPlaybackReady(true);
             failingSources.delete(sourceId || 'xtream');
             clearTimeout(watchdog);
             if (stallShown) { stallShown = false; setError(null); }
@@ -677,23 +727,73 @@ const VodPlayer = ({ item, mini = false }) => {
         } catch { /* not available */ }
     }, []);
 
-    const chooseSubtitle = useCallback((number) => {
+    /* ---------- Subtitles from Stremio addons ---------- */
+
+    // What the subtitle addons have for this title (and the stream's own, for addon streams)
+    useEffect(() => {
+        setAddonTracks([]);
+        if (mini) return undefined;
+        let cancelled = false;
+        findAddonSubtitles(item).then((list) => {
+            if (cancelled) return;
+            const tracks = addonSubtitleTracks(list);
+            tracks.forEach((t) => addonSubs.add(t.number, t.url));
+            setAddonTracks(tracks);
+        }, () => {});
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mini, item.key, item.fileId, addonSubs]);
+
+    // Every subtitle track: the file's own first, then the addons'
+    const allTracks = useMemo(() => [...subTracks, ...addonTracks], [subTracks, addonTracks]);
+    // What SubtitleOverlay reads cues from: the MKV engine's tracks and the addons' files
+    const subtitleCues = useMemo(() => ({
+        subtitles: {
+            get version() { return (engine?.subtitles?.version || 0) + addonSubs.version; },
+            at: (track, t) => (typeof track === 'string' ? addonSubs.at(track, t) : engine?.subtitles?.at(track, t) ?? null),
+        },
+    }), [engine, addonSubs]);
+
+    /** Shows a track; an addon's is downloaded first (and switched off again if it can't be). */
+    const showTrack = useCallback((number) => {
         setSubtitle(number);
+        if (typeof number !== 'string') return;
+        addonSubs.load(number).catch((err) => {
+            console.warn('Could not load subtitles:', err);
+            setSubtitle((current) => (current === number ? null : current));
+            setSwitchNote(`Those subtitles couldn't be loaded: ${err.message}.`);
+            setTimeout(() => setSwitchNote(null), SWITCH_NOTE_MS);
+        });
+    }, [addonSubs]);
+
+    // Subtitles chosen on the title's page that the file hasn't got: the addons' in that language
+    const autoPicked = useRef(null);
+    useEffect(() => {
+        if (!playbackReady || !addonTracks.length || !item.subtitleChoice || autoPicked.current === item.key) return;
+        autoPicked.current = item.key;
+        if (subtitle != null || matchSubtitle(subTracks, item.subtitleChoice) != null) return;
+        const pick = matchSubtitle(addonTracks, item.subtitleChoice);
+        if (pick != null) showTrack(pick);
+    }, [playbackReady, addonTracks, subTracks, subtitle, item.key, item.subtitleChoice, showTrack]);
+
+    const chooseSubtitle = useCallback((number) => {
+        showTrack(number);
         setSubMenuOpen(false);
-        const track = subTracks.find((t) => t.number === number);
+        const track = allTracks.find((t) => t.number === number);
         try { localStorage.setItem(SUBTITLE_KEY, track ? (track.language || 'und') : 'off'); } catch { /* private mode */ }
-    }, [subTracks]);
+    }, [allTracks, showTrack]);
 
     // C: subtitles on/off (on = your usual language, else English, else the first track)
     const toggleSubtitles = useCallback(() => {
-        if (!subTracks.length) return;
+        if (!allTracks.length) return;
         if (subtitle != null) { chooseSubtitle(null); return; }
         const saved = savedSubtitleLanguage();
-        const pick = subTracks.find((t) => !t.forced && saved && saved !== 'off' && t.language === saved)
-            || subTracks.find((t) => !t.forced && /^(eng|en)$/.test(t.language || ''))
-            || subTracks.find((t) => !t.forced) || subTracks[0];
+        const same = (t, code) => languageLabel(t.language) === languageLabel(code);
+        const pick = allTracks.find((t) => !t.forced && saved && saved !== 'off' && (t.language === saved || same(t, saved)))
+            || allTracks.find((t) => !t.forced && /^(eng|en)$/.test(t.language || ''))
+            || allTracks.find((t) => !t.forced) || allTracks[0];
         chooseSubtitle(pick.number);
-    }, [subTracks, subtitle, chooseSubtitle]);
+    }, [allTracks, subtitle, chooseSubtitle]);
 
     const leave = useCallback(() => {
         save();
@@ -775,7 +875,7 @@ const VodPlayer = ({ item, mini = false }) => {
                 onClick={togglePlay}
             />
 
-            {!mini && !casting && <SubtitleOverlay engine={engine} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
+            {!mini && !casting && <SubtitleOverlay engine={subtitleCues} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
 
             <CastingOverlay cast={cast} mini={mini} image={posterThumb(item.backdrop, 'w1280') || castImage} />
 
@@ -995,7 +1095,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                     )}
                                 </div>
                             )}
-                            {subTracks.length > 0 && (
+                            {allTracks.length > 0 && (
                                 <div className="relative">
                                     <IconButton
                                         label="Subtitles (C)"
@@ -1011,7 +1111,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                             onClick={(e) => e.stopPropagation()}
                                             className="absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur custom-scrollbar"
                                         >
-                                            {[{ number: null, label: 'Off' }, ...subTracks].map((t) => (
+                                            {[{ number: null, label: 'Off' }, ...allTracks].map((t) => (
                                                 <li key={t.number ?? 'off'} role="none">
                                                     <button
                                                         role="menuitemradio"

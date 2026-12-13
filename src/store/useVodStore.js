@@ -3,8 +3,28 @@ import { persist } from 'zustand/middleware';
 import { idbPersistStorage } from '../utils/idbStorage';
 import { useStore } from './useStore';
 import { vodKey } from '../utils/xtreamVod';
+import { versionRef } from '../utils/vodTitles';
+import { STREMIO, hasStreams } from '../utils/stremio';
 
 const MAX_PROGRESS_ENTRIES = 300;
+
+/**
+ * A title's copies with the Stremio addons' streams added as one more (last, so the library's
+ * own copy stays the one played), when an addon has streams for it. That copy is the title on
+ * TMDB ("tmdb:603"): details from there, streams asked for by its IMDb id (see vodSources).
+ */
+const withAddonCopy = (item, addons) => {
+    const versions = item.versions || null;
+    if ((item.source || 'xtream') === STREMIO || !item.tmdb) return versions;
+    const id = `tmdb:${item.tmdb}`;
+    if (!hasStreams(addons, item.type, id)) return versions;
+    const copies = versions || [versionRef(item)];
+    if (copies.some((v) => v.source === STREMIO)) return versions;
+    return [...copies, {
+        type: item.type, id, source: STREMIO, name: item.name, poster: item.poster, ext: null,
+        year: item.year, rating: item.rating, tmdb: item.tmdb || null, imdb: item.imdb || null,
+    }];
+};
 /** Past this share of the runtime a title counts as watched. */
 export const WATCHED_AT = 0.92;
 
@@ -31,6 +51,8 @@ export const useVodStore = create(
             // Movies & series home (see discovery.js). rows: chosen row ids per type, in order (null = the defaults);
             // customLists: [{ slug: 'user/name', title }] public MDBList lists
             discover: { tmdbKey: '', region: '', showMissing: false, rows: { movie: null, series: null }, customLists: [] },
+            stremioAddons: [], // Stremio addons, in the order they're asked: see utils/stremio.js (toAddon)
+            stremioPresetsAdded: [], // manifest links from VITE_STREMIO_ADDONS already added once (see stremioPresets.js)
             mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
 
             addMediaServer: (server) => set((s) => ({
@@ -40,6 +62,21 @@ export const useVodStore = create(
             // BetterPosters artwork for movies and series (see utils/betterPosters.js); missing keys take its defaults
             betterPosters: {},
             setBetterPosters: (patch) => set((s) => ({ betterPosters: { ...s.betterPosters, ...patch } })),
+            // Adding an addon that's already there (same id: e.g. configured again) replaces it in place
+            addStremioAddon: (addon) => set((s) => ({
+                stremioAddons: s.stremioAddons.some((a) => a.id === addon.id)
+                    ? s.stremioAddons.map((a) => (a.id === addon.id ? addon : a))
+                    : [...s.stremioAddons, addon],
+            })),
+            markStremioPresetsAdded: (urls) => set((s) => ({ stremioPresetsAdded: [...new Set([...s.stremioPresetsAdded, ...urls])] })),
+            removeStremioAddon: (id) => set((s) => ({ stremioAddons: s.stremioAddons.filter((a) => a.id !== id) })),
+            moveStremioAddon: (from, to) => set((s) => {
+                if (to < 0 || to >= s.stremioAddons.length) return {};
+                const list = [...s.stremioAddons];
+                const [addon] = list.splice(from, 1);
+                list.splice(to, 0, addon);
+                return { stremioAddons: list };
+            }),
             removeMediaServer: (id) => set((s) => ({ mediaServers: s.mediaServers.filter((x) => x.id !== id) })),
             // Silo refreshes its tokens; keep the new ones without changing anything else
             updateMediaServer: (id, patch) => set((s) => ({ mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
@@ -76,12 +113,12 @@ export const useVodStore = create(
             setSort: (sort) => set({ sort }),
 
             // versions: other copies of the same title (see mergeVersions); tmdb: for "More like this"
-            openDetail: (item) => set({
+            openDetail: (item) => set((s) => ({
                 detail: {
                     type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext,
-                    versions: item.versions || null, tmdb: item.tmdb || null, imdb: item.imdb || null,
+                    versions: withAddonCopy(item, s.stremioAddons), tmdb: item.tmdb || null, imdb: item.imdb || null,
                 },
-            }),
+            })),
             // Another copy of the open title, keeping the list of copies
             switchVersion: (version) => set((s) => (s.detail
                 ? { detail: { ...s.detail, ...version, source: version.source || 'xtream', versions: s.detail.versions } }
@@ -173,6 +210,8 @@ export const useVodStore = create(
                 myList: s.myList,
                 hiddenResume: s.hiddenResume,
                 mediaServers: s.mediaServers,
+                stremioAddons: s.stremioAddons,
+                stremioPresetsAdded: s.stremioPresetsAdded,
                 discover: s.discover,
                 betterPosters: s.betterPosters,
             }),
@@ -214,10 +253,11 @@ export const continueWatching = (progress, hidden = {}) => {
         .filter((e) => (e.finished ? !!e.series : e.pos > 30));
 };
 
-/** Whether Movies & Series can be shown: enabled in settings, with an Xtream login or a media server. */
+/** Whether Movies & Series can be shown: enabled in settings, with an Xtream login, a media server or a Stremio addon with streams. */
 export const useVodAvailable = () => {
     const enabled = useVodStore((s) => s.vodEnabled);
     const hasServers = useVodStore((s) => s.mediaServers.length > 0);
+    const hasAddons = useVodStore((s) => s.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream')));
     const hasXtream = useStore((s) => !!s.xtreamCredentials);
-    return enabled && (hasXtream || hasServers);
+    return enabled && (hasXtream || hasServers || hasAddons);
 };

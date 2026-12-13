@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { useVodStore, continueWatching, progressFraction, resumeGroup } from '../../store/useVodStore';
 import { formatClock, vodKey } from '../../utils/xtreamVod';
-import { getSource, useVodSources } from '../../utils/vodSources';
+import { getSource, useVodSources, useAddonItem } from '../../utils/vodSources';
 import { displayName, mergeVersions } from '../../utils/vodTitles';
 import { rowsFor, rowEntries, tmdbPoster, useTmdbReady } from '../../utils/discovery';
 import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
@@ -123,12 +123,14 @@ const useNearScreen = (ref, rootRef) => {
     return near;
 };
 
-/** A discovery row's card: the library's copy, with the list's artwork when it has some. */
+/** A discovery row's card: the library's copy, with the list's artwork (and ids) when it has some. */
 export const discoverCard = ({ entry, item }) => ({
     ...item,
     poster: entry.poster || item.poster,
     rating: item.rating || entry.rating,
     year: item.year || entry.year,
+    tmdb: item.tmdb || entry.tmdb || null,
+    imdb: item.imdb || entry.imdb || null,
 });
 
 /** A title on the list that isn't in the library (only with "Show titles you don't have"). */
@@ -171,6 +173,7 @@ const DiscoverRow = ({ row, type, settings, tmdbReady, index, indexLoading, root
     const ref = useRef(null);
     const near = useNearScreen(ref, rootRef);
     const progress = useVodStore((s) => s.progress);
+    const addonItem = useAddonItem(); // titles you haven't got, from Stremio addons
     const [state, setState] = useState({ entries: null, error: null });
 
     useEffect(() => {
@@ -183,7 +186,7 @@ const DiscoverRow = ({ row, type, settings, tmdbReady, index, indexLoading, root
         return () => { cancelled = true; };
     }, [near, row, type, settings]);
 
-    const matched = useMemo(() => (state.entries ? matchEntries(index, state.entries) : null), [index, state.entries]);
+    const matched = useMemo(() => (state.entries ? matchEntries(index, state.entries, addonItem) : null), [index, state.entries, addonItem]);
     const available = matched ? matched.filter((m) => m.item) : [];
     const cards = settings.showMissing ? (matched || []).slice(0, ROW_SIZE) : available.slice(0, ROW_SIZE);
     const settled = !!state.entries && !indexLoading;
@@ -255,7 +258,7 @@ const VodHome = ({ type, onOpen }) => {
 
     return (
         <div ref={scrollRef} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
-            <Header type={type} title={LABELS[type].plural} subtitle={index ? `${index.size.toLocaleString()} in your library` : null} />
+            <Header type={type} title={LABELS[type].plural} subtitle={index?.size ? `${index.size.toLocaleString()} in your library` : null} />
 
             <div className="flex flex-wrap items-center gap-2 -mt-1 mb-6">
                 <button

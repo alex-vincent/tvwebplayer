@@ -17,7 +17,7 @@ const ISO_639_2 = {
     dan: 'da', fin: 'fi', pol: 'pl', cze: 'cs', ces: 'cs', slo: 'sk', slk: 'sk', hun: 'hu', rum: 'ro', ron: 'ro', gre: 'el', ell: 'el',
     tur: 'tr', rus: 'ru', ukr: 'uk', bul: 'bg', hrv: 'hr', srp: 'sr', slv: 'sl', est: 'et', lav: 'lv', lit: 'lt', ice: 'is', isl: 'is',
     ara: 'ar', heb: 'he', hin: 'hi', tha: 'th', vie: 'vi', ind: 'id', may: 'ms', msa: 'ms', chi: 'zh', zho: 'zh', jpn: 'ja', kor: 'ko',
-    per: 'fa', fas: 'fa', tam: 'ta', tel: 'te', ben: 'bn', urd: 'ur', fil: 'fil', cat: 'ca', baq: 'eu', eus: 'eu', glg: 'gl',
+    pob: 'pt-BR', spn: 'es', spl: 'es-419', zht: 'zh-TW', zhe: 'zh', mne: 'cnr', per: 'fa', fas: 'fa', tam: 'ta', tel: 'te', ben: 'bn', urd: 'ur', fil: 'fil', cat: 'ca', baq: 'eu', eus: 'eu', glg: 'gl',
 };
 
 export const languageLabel = (code) => {
@@ -40,7 +40,7 @@ export const subtitleLabel = (track) => {
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Subtitle text as safe HTML: only <i>, <b> and <u> survive. */
-const toSafeHtml = (text) => escapeHtml(text)
+export const toSafeHtml = (text) => escapeHtml(text)
     .replace(/&lt;(\/?)(i|b|u)&gt;/gi, '<$1$2>')
     .replace(/&lt;\/?[a-z][^&]*?&gt;/gi, '') // other tags such as <font color=…>
     .replace(/\r?\n/g, '<br>');
