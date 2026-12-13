@@ -1012,6 +1012,9 @@ const VodPlayer = ({ item, mini = false }) => {
                             </p>
                         )}
                     </div>
+                    <div className="ml-auto flex-shrink-0">
+                        <CastButton cast={cast} />
+                    </div>
                 </div>
 
                 <div className={`absolute bottom-0 left-0 right-0 p-4 sm:px-8 sm:pb-6 space-y-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
@@ -1154,7 +1157,6 @@ const VodPlayer = ({ item, mini = false }) => {
                                     )}
                                 </div>
                             )}
-                            <CastButton cast={cast} />
                             {pipSupported && !casting && (
                                 <IconButton label="Picture in picture" onClick={togglePip}><PictureInPicture size={22} /></IconButton>
                             )}

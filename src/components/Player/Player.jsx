@@ -740,7 +740,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 )}
                         </p>
                     </div>
-                    <div className="flex justify-end">
+                    <div className="flex justify-end items-center gap-1 sm:gap-2">
                         <IconButton
                             label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
                             onClick={() => toggleFavorite(title)}
@@ -748,6 +748,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         >
                             <Star size={22} fill={isFavorite ? 'currentColor' : 'none'} />
                         </IconButton>
+                        <CastButton cast={cast} />
                     </div>
                 </div>}
 
@@ -978,7 +979,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 )}
                             </div>
                         )}
-                        <CastButton cast={cast} />
+                        {/* Docked there's no top bar, so the cast button stays here */}
+                        {docked && <CastButton cast={cast} />}
                         {pipSupported && !casting && (
                             <IconButton label="Picture in picture" onClick={togglePip}>
                                 <PictureInPicture size={22} />
