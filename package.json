@@ -63,5 +63,8 @@
       "target": "AppImage",
       "category": "AudioVideo"
     }
+  },
+  "overrides": {
+    "tar": "^8.1.8"
   }
 }
