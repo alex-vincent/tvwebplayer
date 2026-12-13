@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -17,6 +18,34 @@ const devApi = {
   },
 }
 
+// Built pages only (the dev server adds inline scripts of its own): a Content Security Policy that lets
+// only the app's own scripts run. The page shows names, guides and artwork from IPTV providers, so if a
+// bug ever let some of that through as HTML, the browser still wouldn't run it. That matters most in the
+// desktop app, which turns off the browser's cross-site checks (see electron/main.cjs).
+// Only scripts, plugins and <base> are restricted: streams, guides, artwork and provider APIs can be anywhere.
+const contentSecurityPolicy = {
+  name: 'content-security-policy',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      // The inline scripts in index.html (the theme script), allowed by their exact content
+      const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+        .map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`)
+      const policy = [
+        // 'wasm-unsafe-eval' lets FFmpeg's WebAssembly compile; it allows no JavaScript eval().
+        // gstatic.com is the Google Cast SDK; the extension id is Chrome's built-in Cast component, which the SDK loads.
+        `script-src 'self' ${inline.join(' ')} 'wasm-unsafe-eval' https://www.gstatic.com chrome-extension://pkedcjkdefgpdelpbcmbmeomcjbeemfm`,
+        // hls.js and the guide reader run in workers made from blob: (or data:) URLs
+        "worker-src 'self' blob: data:",
+        "object-src 'none'",
+        "base-uri 'none'",
+      ].join('; ')
+      return { html, tags: [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }] }
+    },
+  },
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // The functions read secrets (TMDB_API_KEY) from process.env, as on Vercel: in dev, take them from .env.local
@@ -24,7 +53,7 @@ export default defineConfig(({ mode }) => {
   if (env.TMDB_API_KEY && !process.env.TMDB_API_KEY) process.env.TMDB_API_KEY = env.TMDB_API_KEY
   return {
     base: './',
-    plugins: [react(), devApi],
+    plugins: [react(), devApi, contentSecurityPolicy],
     // The app's version, for services that ask apps to name themselves (LRCLIB)
     define: {
       __APP_VERSION__: JSON.stringify(version),
