@@ -6,7 +6,7 @@ import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } 
 import { clearVodCache } from '../../utils/xtreamVod';
 import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
 import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
-import { SERVER_KINDS } from '../../utils/vodSources';
+import { SERVER_KINDS, forgetSavedCatalogs } from '../../utils/vodSources';
 import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
@@ -393,6 +393,7 @@ const MediaServers = () => {
     const remove = (server) => {
         if (!confirm(`Remove ${server.name}? Its movies and series disappear from Plexify (nothing changes on the server).`)) return;
         (server.kind === 'silo' && server.accessToken ? signOutSilo : signOutJellyfin)(server);
+        if (server.kind === 'silo') forgetSavedCatalogs(server);
         removeMediaServer(server.id);
     };
 

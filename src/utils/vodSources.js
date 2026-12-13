@@ -12,6 +12,7 @@ import * as jellyfin from './jellyfinClient';
 import { siloApi } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
+import { idbGet, idbSet, idbDel } from './idbStorage';
 
 export const XTREAM = 'xtream';
 export const SERVER_KINDS = { silo: 'Silo Server', jellyfin: 'Jellyfin' };
@@ -36,6 +37,31 @@ const cached = (key, load, ttlMs = Infinity) => {
     return promise;
 };
 const SILO_TTL = 20 * 60 * 1000;
+
+// A Silo library runs to tens of thousands of titles and takes 10-20 s to read, so its whole
+// catalog is also kept in IndexedDB: a reload shows the saved copy at once and, when that copy
+// is older than SILO_TTL, reads the server again in the background (see useLibraryIndex).
+const catalogKey = (server, type) => `silo-catalog|${server.id}|${server.profileId}|${type}`;
+const savedCatalogs = new Map(); // key -> Promise<{ at, items } | null>, read once per session
+const readSavedCatalog = (key) => {
+    if (!savedCatalogs.has(key)) {
+        savedCatalogs.set(key, idbGet(key).then((v) => (Array.isArray(v?.items) ? v : null), () => null));
+    }
+    return savedCatalogs.get(key);
+};
+const saveCatalog = (key, items) => {
+    const value = { at: Date.now(), items };
+    savedCatalogs.set(key, Promise.resolve(value));
+    idbSet(key, value).catch((err) => console.warn('Silo: could not save the catalog for next time:', err));
+};
+/** Drops a server's saved catalogs (when it's removed). */
+export const forgetSavedCatalogs = (server) => {
+    ['movie', 'series'].forEach((type) => {
+        const key = catalogKey(server, type);
+        savedCatalogs.delete(key);
+        idbDel(key).catch(() => {});
+    });
+};
 
 // Specials (season 0) go after the numbered seasons, so a series opens on (and plays on from)
 // Season 1 and the season tabs read 1, 2, 3 … Specials.
@@ -104,7 +130,16 @@ const siloSource = (server) => {
         kind: 'silo',
         label: server.name || SERVER_KINDS.silo,
         search: (type, query) => api.search(type, query),
-        all: (type) => cached(key('all', type), () => api.all(type), SILO_TTL),
+        // The fresh catalog; a saved one younger than SILO_TTL counts as fresh
+        all: (type) => cached(key('all', type), async () => {
+            const saved = await readSavedCatalog(catalogKey(server, type));
+            if (saved && Date.now() - saved.at < SILO_TTL) return saved.items;
+            const items = await api.all(type);
+            saveCatalog(catalogKey(server, type), items);
+            return items;
+        }, SILO_TTL),
+        // The catalog saved on an earlier visit (any age), or null: shown while `all` loads
+        saved: (type) => readSavedCatalog(catalogKey(server, type)).then((v) => v?.items || null),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
         seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId).then(specialsLast), SILO_TTL),
         // Short-lived links: the player asks again when one expires (streamUrlRenewable).
