@@ -8,6 +8,7 @@ import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
 import { subtitleLabel, languageLabel, PGS_SUBTITLES } from '../../utils/mkvSubtitles';
 import SubtitleOverlay from './SubtitleOverlay';
+import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
     AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles,
@@ -53,7 +54,8 @@ const IconButton = ({ label, onClick, children, className = '' }) => (
 );
 
 /**
- * Plays a movie or episode (progressive MP4/MKV files) with resume and next-episode support.
+ * Plays a movie or episode (progressive MP4/MKV files; MPEG-TS files and HLS links through
+ * hls.js) with resume and next-episode support.
  * mini: playing in the bar at the bottom while another tab is open: just the picture (the bar
  * has the controls), and no keyboard shortcuts.
  */
@@ -198,9 +200,35 @@ const VodPlayer = ({ item, mini = false }) => {
         video.volume = sessionVolume;
 
         // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
-        // Everything else plays directly.
+        // MPEG-TS files and HLS links: through hls.js (see hlsVodPlayer.js). Everything else plays
+        // directly, and goes to hls.js if the browser can't open it (a server answering with HLS).
         let engine = null;
+        let hlsPlayer = null;
+        let triedHls = false;
         let cancelled = false;
+        const kindName = item.type === 'movie' ? 'movie' : 'episode';
+        // true: playing through hls.js; false: the link isn't HLS or MPEG-TS
+        const playWithHls = async (url) => {
+            triedHls = true;
+            try {
+                const player = await startHlsPlayback(video, url, {
+                    startAt: resumeAt.current ?? (item.startAt || 0),
+                    durationHint: item.durationSecs,
+                    onError: (message) => { if (!cancelled) { setIsBuffering(false); setError(message); } },
+                });
+                if (cancelled) { player.destroy(); return true; }
+                resumeAt.current = null;
+                hlsPlayer = player;
+                return true;
+            } catch (err) {
+                if (cancelled) return true;
+                if (err instanceof NotAStreamError) return false;
+                console.warn('Could not play through hls.js:', err);
+                setIsBuffering(false);
+                setError(`This ${kindName} could not be played in the browser: ${err.message}.`);
+                return true;
+            }
+        };
         const begin = async () => {
             let url;
             try {
@@ -248,6 +276,7 @@ const VodPlayer = ({ item, mini = false }) => {
                     setConverter(null);
                 }
             }
+            if (needsHls(item.ext) && canUseHls() && await playWithHls(url)) return;
             if (!cancelled) video.src = url;
         };
         begin();
@@ -289,6 +318,7 @@ const VodPlayer = ({ item, mini = false }) => {
         let renewals = 0;
         const onError = () => {
             // An expired short-lived link: get a new one and carry on from the same spot
+            if (hlsPlayer) return; // hls.js reports its own errors
             if (renewable && !engine && renewals < 3 && video.src && !video.src.startsWith('blob:')) {
                 renewals++;
                 resumeAt.current = video.currentTime || resumeAt.current || item.startAt || 0;
@@ -299,11 +329,19 @@ const VodPlayer = ({ item, mini = false }) => {
                 }).catch(() => {});
                 return;
             }
-            setIsBuffering(false);
             const code = video.error?.code;
-            setError(code === 4
-                ? `This ${item.type === 'movie' ? 'movie' : 'episode'} is in a format the browser can't play (${String(item.ext || '').toUpperCase() || 'unknown'}).`
-                : 'The video could not be loaded. The server may be busy or the title unavailable.');
+            const formatError = `This ${kindName} is in a format the browser can't play (${String(item.ext || '').toUpperCase() || 'unknown'}).`;
+            // The browser can't open it: it may be an HLS playlist or MPEG-TS, whatever its name says
+            const directUrl = video.getAttribute('src');
+            if (code === 4 && !engine && !triedHls && canUseHls() && directUrl && !directUrl.startsWith('blob:')) {
+                video.removeAttribute('src');
+                playWithHls(directUrl).then((started) => {
+                    if (!started && !cancelled) { setIsBuffering(false); setError(formatError); }
+                });
+                return;
+            }
+            setIsBuffering(false);
+            setError(code === 4 ? formatError : 'The video could not be loaded. The server may be busy or the title unavailable.');
         };
 
         const events = {
@@ -314,6 +352,7 @@ const VodPlayer = ({ item, mini = false }) => {
         return () => {
             cancelled = true;
             engine?.destroy();
+            hlsPlayer?.destroy();
             Object.entries(events).forEach(([e, fn]) => video.removeEventListener(e, fn));
             video.removeAttribute('src');
             video.load();

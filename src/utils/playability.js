@@ -3,6 +3,7 @@
  * (mediaInfo) before pressing Play. Mirrors what VodPlayer can do:
  *  - MKV with H.264/HEVC video goes through the MKV engine, which converts Dolby, DTS and
  *    TrueHD audio itself, so only the video format matters there.
+ *  - MPEG-TS goes through hls.js (tsVodPlayer), which needs Media Source Extensions.
  *  - Everything else is played by the browser directly, so its audio has to be one the
  *    browser plays (Chrome has no Dolby or DTS).
  *
@@ -57,7 +58,7 @@ const ENGINE_AUDIO = new Set(['AAC', 'FLAC', 'Dolby Digital', 'Dolby Digital Plu
 export const checkPlayability = (info, ext) => {
     if (!info) return null;
     const container = String(ext || info.container || '').toUpperCase().replace(/^MATROSKA$/, 'MKV');
-    if (NEVER_CONTAINERS.has(container)) {
+    if (NEVER_CONTAINERS.has(container) && !(container === 'TS' && window.MediaSource)) {
         return { level: 'none', reason: `${container} files don't play in web browsers` };
     }
 
