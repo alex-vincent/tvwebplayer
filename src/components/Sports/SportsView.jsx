@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useSportsStore, sameChannel } from '../../store/useSportsStore';
-import { fetchDay, fetchAhead, matchChannelsAsync, progressOf, isSoccer, replayWindow, LEAGUES, DAY } from '../../utils/sports';
+import { fetchDay, fetchAhead, followedLeagues, matchChannelsAsync, progressOf, isSoccer, isTennis, replayWindow, LEAGUES, DAY } from '../../utils/sports';
 import { replayChannel, catchupDays } from '../../utils/catchup';
 import { loadEPG } from '../../utils/xmltvParser';
 import { xtreamXmltvUrl, fetchXtreamCatchup } from '../../utils/xtreamClient';
@@ -45,14 +45,32 @@ const dayWord = (ms, today) => {
     return new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
 };
 
-/** The two teams in the order people say them: home first in soccer ("Arsenal v Everton"), away first elsewhere ("Knicks at 76ers"). */
-const sides = (game) => (isSoccer(game) ? [...game.teams].reverse() : game.teams);
+/** Soccer and tennis say "A v B", home (or the first-named player) first; the rest "A at B", away first. */
+const saysV = (game) => isSoccer(game) || isTennis(game);
+
+/** The two teams in the order people say them: "Arsenal v Everton", "Sinner v Alcaraz", "Knicks at 76ers". */
+const sides = (game) => (saysV(game) ? [...game.teams].reverse() : game.teams);
 
 /** "Knicks at 76ers", "Arsenal v Everton", or the event's name. */
 const gameTitle = (game) => {
     if (game.teams.length !== 2) return game.name;
     const [a, b] = sides(game);
-    return `${a.short} ${isSoccer(game) ? 'v' : 'at'} ${b.short}`;
+    return `${a.short} ${saysV(game) ? 'v' : 'at'} ${b.short}`;
+};
+
+/** A tennis player's games in each set: "6 3 6⁵" (the tiebreak points of a tiebreak set they lost, raised). */
+const SetScores = ({ team, className = '' }) => (
+    <span className={`flex items-baseline gap-1.5 tabular-nums ${className}`}>
+        {team.sets.map((s, i) => (
+            <span key={i}>{s.value}{s.tiebreak != null && !s.won && <sup className="text-[0.6em] font-medium">{s.tiebreak}</sup>}</span>
+        ))}
+    </span>
+);
+
+/** "6–4  3–6  2–1": a tennis match's sets, first-named player first. */
+const setLine = (game) => {
+    const [a, b] = sides(game);
+    return a.sets.map((s, i) => `${s.value}–${b.sets[i]?.value ?? 0}`).join('   ');
 };
 
 /**
@@ -251,7 +269,9 @@ const LiveCard = ({ game, matches, followedKeys }) => {
             <div className="flex items-center gap-2 text-xs min-w-0">
                 <span className="font-semibold text-tv-live whitespace-nowrap">LIVE{game.detail ? ` · ${game.detail}` : ''}</span>
                 <span className="flex-1" />
-                <span className="text-tv-subtle truncate">{game.league.label}</span>
+                <span className="text-tv-subtle truncate" title={game.round || undefined}>
+                    {game.tournament ? `${game.league.label} · ${game.tournament}` : game.league.label}
+                </span>
                 <GameMenu game={game} className="-my-2 -mr-2" />
             </div>
             {game.teams.length === 2 ? (
@@ -259,6 +279,9 @@ const LiveCard = ({ game, matches, followedKeys }) => {
                     <LiveSide team={a} followed={followedKeys.has(a.key)} />
                     <span className="text-3xl sm:text-4xl font-bold tabular-nums tracking-tight whitespace-nowrap">{a.score ?? 0} – {b.score ?? 0}</span>
                     <LiveSide team={b} followed={followedKeys.has(b.key)} />
+                    {isTennis(game) && a.sets.length > 0 && (
+                        <p className="col-span-3 -mt-1 text-center text-sm text-tv-muted tabular-nums whitespace-pre" aria-label="Games in each set">{setLine(game)}</p>
+                    )}
                 </div>
             ) : (
                 <div className="min-w-0">
@@ -309,9 +332,14 @@ const GameTile = ({ game, matches, now, followedKeys }) => {
                             <span className="truncate text-[0.8125rem] font-semibold text-tv-text" title={t.name}>{t.short}</span>
                             {followedKeys.has(t.key) && <FollowStar size={11} />}
                             <span className="flex-1" />
-                            {final && t.score != null && <span className="text-[0.8125rem] font-bold tabular-nums">{t.score}</span>}
+                            {final && (t.sets
+                                ? <SetScores team={t} className="text-[0.8125rem] font-bold" />
+                                : t.score != null && <span className="text-[0.8125rem] font-bold tabular-nums">{t.score}</span>)}
                         </div>
                     ))}
+                    {game.tournament && (
+                        <p className="text-[0.6875rem] text-tv-subtle truncate">{[game.tournament, game.round].filter(Boolean).join(' · ')}</p>
+                    )}
                 </div>
             ) : (
                 <p className="text-[0.8125rem] font-semibold text-tv-text leading-snug">{game.name}</p>
@@ -330,7 +358,7 @@ const TeamCard = ({ team, game, matches, today, now, editing, onUnfollow }) => {
     if (game) {
         const me = game.teams.find((t) => t.key === team.key);
         const them = game.teams.find((t) => t.key !== team.key);
-        const vs = `${me?.home ? 'v' : 'at'} ${them?.short || ''}`;
+        const vs = `${me?.home || isTennis(game) ? 'v' : 'at'} ${them?.short || ''}`;
         const score = `${me?.score ?? 0}–${them?.score ?? 0}`;
         if (game.state === 'in') { line = `LIVE · ${score} ${vs}`; tone = 'text-tv-live font-semibold'; }
         else if (game.state === 'post') line = `Final · ${score} ${vs}`;
@@ -482,9 +510,9 @@ const useMatches = (games, channels, xmltvData, favorites, slot) => {
     return { matches: sameGames ? m.result : null, finding: !current };
 };
 
-/** The coming week's games in the leagues of the teams you follow. */
+/** The coming week's games in the leagues of the teams you follow (every soccer competition for a soccer team). */
 const useTeamGames = (followed, today) => {
-    const leagueKey = [...new Set(followed.map((f) => f.league))].sort().join(',');
+    const leagueKey = followedLeagues(followed).sort().join(',');
     const [games, setGames] = useState([]);
     useEffect(() => {
         if (!leagueKey) { setGames([]); return undefined; }

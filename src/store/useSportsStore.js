@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { idbPersistStorage } from '../utils/idbStorage';
 import { useStore } from './useStore';
+import { teamKey } from '../utils/sports';
 
 const MAX_HIDDEN_GAMES = 300;
 
@@ -9,7 +10,7 @@ const MAX_HIDDEN_GAMES = 300;
 export const useSportsStore = create(
     persist(
         (set) => ({
-            followed: [], // [{ key: 'epl:359', league: 'epl', id, name, short, abbr, logo }]
+            followed: [], // [{ key: 'soccer:359', league: 'epl', id, name, short, abbr, logo }], key: see teamKey
             hiddenLeagues: [], // league ids, as in LEAGUES
             hiddenGames: [], // game ids ('epl:740123'), newest last
             // The game last played from Sports and the channels showing it, so the player can switch
@@ -36,6 +37,17 @@ export const useSportsStore = create(
             storage: idbPersistStorage,
             // IndexedDB can't store the actions: save the data only
             partialize: (s) => ({ followed: s.followed, hiddenLeagues: s.hiddenLeagues, hiddenGames: s.hiddenGames }),
+            // 1: soccer teams are followed in every competition ('epl:359' became 'soccer:359')
+            version: 1,
+            migrate: (saved, version) => {
+                if (version < 1 && Array.isArray(saved?.followed)) {
+                    const seen = new Set();
+                    saved.followed = saved.followed
+                        .map((f) => ({ ...f, key: teamKey(f.league, f.id) }))
+                        .filter((f) => !seen.has(f.key) && seen.add(f.key));
+                }
+                return saved;
+            },
         }
     )
 );
