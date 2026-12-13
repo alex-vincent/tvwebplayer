@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "electron": "electron .",
     "electron:dev": "concurrently -k \"cross-env BROWSER=none npm run dev\" \"wait-on tcp:5173 && cross-env ELECTRON_START_URL=http://localhost:5173 electron .\"",
-    "electron:build": "npm run build && electron-builder"
+    "electron:build": "cross-env ELECTRON_BUILD=1 npm run build && electron-builder"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",

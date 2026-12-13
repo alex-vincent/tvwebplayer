@@ -11,8 +11,9 @@ import RadioBar from './components/Radio/RadioBar'
 import VideoBar, { PlaybackHost } from './components/Player/VideoBar'
 import { usePageTitle } from './components/Layout/usePageTitle'
 import { useXtreamCatchup } from './store/useXtreamCatchup'
-import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
-import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
+import { useVodStore, loadVodState } from './store/useVodStore'
+import { useStore, loadSavedState } from './store/useStore'
+import { useAppView, useUrlSync, restoreRoute } from './utils/router'
 import { requestPersistentStorage } from './utils/idbStorage'
 import { addPresetAddons } from './utils/stremioPresets'
 import { useShallow } from 'zustand/react/shallow'
@@ -28,29 +29,22 @@ function App() {
         isSidebarOpen,
         toggleSidebar,
         hasChannels,
-        forceShowPlaylistManager,
     } = useStore(useShallow((s) => ({
         selectedChannel: s.selectedChannel,
         isSidebarOpen: s.isSidebarOpen,
         toggleSidebar: s.toggleSidebar,
         hasChannels: s.channels.length > 0,
-        forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
-    const storedSection = useVodStore((s) => s.section);
-    // Media servers, or Stremio addons with streams: movies and series without a TV playlist
-    const hasServers = useVodStore((s) => s.mediaServers.length > 0 || s.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream')));
-    const sportsEnabled = useVodStore((s) => s.sportsEnabled);
-    const vodAvailable = useVodAvailable();
-    const radioEnabled = useVodStore((s) => s.radioEnabled);
-    const hasRadio = useStore((s) => selectRadioStations(s).length > 0) && radioEnabled;
-    // With only a media server or addons (no TV playlist) there's no Live TV or Sports to show: open Movies instead
-    const isVodSection = (s) => s === 'movie' || s === 'series';
-    const section = !hasChannels && hasServers && !isVodSection(storedSection) ? 'movie' : storedSection;
-    const showVod = vodAvailable && isVodSection(section);
-    const showSports = hasChannels && sportsEnabled && section === 'sports';
-    const showRadio = hasRadio && section === 'radio';
-    const showPlaylistManager = forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable));
-    const showLive = !showPlaylistManager && !showVod && !showSports && !showRadio;
+    // Which page to show: Settings, Live TV, Sports, Radio, Movies or Series (see appView)
+    const view = useAppView();
+    const showPlaylistManager = view === 'settings';
+    const showVod = view === 'movie' || view === 'series';
+    const showSports = view === 'sports';
+    const showRadio = view === 'radio';
+    const showLive = view === 'live';
+
+    // The address bar follows the page, so a refresh comes back to it (and Back/Forward work)
+    useUrlSync(ready, view);
 
     // A video keeps playing while you browse the other tabs, in the bar at the bottom
     const vodPlaying = useVodStore((s) => s.playing);
@@ -116,6 +110,8 @@ function App() {
             if (isSmallScreen() && useStore.getState().isSidebarOpen) {
                 useStore.setState({ isSidebarOpen: false });
             }
+            // The page in the address (after a refresh, or from a link)
+            restoreRoute();
             setReady(true);
         });
     }, []);
@@ -153,7 +149,7 @@ function App() {
                 {showPlaylistManager ? (
                     <PlaylistManager />
                 ) : showVod ? (
-                    <VodView type={section} />
+                    <VodView type={view} />
                 ) : showSports ? (
                     <SportsView />
                 ) : showRadio ? (
