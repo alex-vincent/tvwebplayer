@@ -13,9 +13,27 @@ const HOUR = 60 * MINUTE;
 const SLOT = 30 * MINUTE; // one timeline column
 const WINDOW_HOURS = 24; // how far ahead the guide shows
 const WINDOW_MS = WINDOW_HOURS * HOUR;
-// How far back it goes when some channels have catch-up: their earlier programmes can be played
+// The most it goes back when some channels have catch-up: their earlier programmes can be played
 const PAST_MS = 24 * HOUR;
 const REFRESH_INTERVAL = 8 * HOUR;
+
+/**
+ * How far back the guide goes for these channels: to the earliest programme one of them can still
+ * replay from its catch-up, in whole hours, at most PAST_MS. 0 when none can, so a list without
+ * catch-up (or whose guide has no past) doesn't open onto hours of empty rows.
+ */
+const replayablePast = (channels, xmltvData, now) => {
+    if (!xmltvData) return 0;
+    let earliest = now;
+    for (const channel of channels) {
+        if (catchupDays(channel) <= 0) continue;
+        // Sorted by start: the first one that can be replayed is the earliest
+        const first = findProgrammes(xmltvData, channel)?.find((p) => canReplay(channel, p.startMs, now));
+        if (first && first.startMs < earliest) earliest = first.startMs;
+    }
+    const back = Math.floor(now / SLOT) * SLOT - earliest;
+    return back > 0 ? Math.min(PAST_MS, Math.ceil(back / HOUR) * HOUR) : 0;
+};
 
 /** Pixel sizes for the grid, scaled with the interface size setting (narrower on phones). */
 const makeLayout = (scale, compact, slotCount) => {
@@ -193,17 +211,19 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const scrollRef = useRef(null);
     const scrollFrame = useRef(0);
 
-    // With catch-up the guide also goes back in time; it opens at now
-    const pastMs = useMemo(() => (channels.some((c) => catchupDays(c) > 0) ? PAST_MS : 0), [channels]);
-    const slotCount = (pastMs + WINDOW_MS) / SLOT;
-    const compact = viewportWidth < 640;
-    const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact, slotCount), [uiScale, compact, slotCount]);
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
     const filteredChannels = useMemo(
         () => filterGuideChannels(channels, currentGroup, favoriteSet, searchQuery),
         [channels, currentGroup, favoriteSet, searchQuery]
     );
+
+    // With catch-up the guide also goes back in time, as far as the listed channels can replay; it opens at now.
+    // Worked out when the list or guide changes, not every minute, so the timeline doesn't jump under the user.
+    const pastMs = useMemo(() => replayablePast(filteredChannels, xmltvData, Date.now()), [filteredChannels, xmltvData]);
+    const slotCount = (pastMs + WINDOW_MS) / SLOT;
+    const compact = viewportWidth < 640;
+    const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact, slotCount), [uiScale, compact, slotCount]);
 
     // Custom EPG URL wins over the Xtream server's guide
     const epgUrl = useMemo(() => {
