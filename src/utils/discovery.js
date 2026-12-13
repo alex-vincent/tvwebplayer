@@ -61,11 +61,15 @@ const cached = (key, ttl, load) => {
  * A TMDB request: with the user's own key straight to TMDB (v4 read access tokens, long JWTs,
  * go in a header; v3 keys in the query), else through the site's /api/tmdb and its key.
  */
-const tmdbFetch = async (key, path, params = {}) => {
+export const tmdbFetch = async (key, path, params = {}) => {
     if (!key) {
         if (API_BASE == null) throw new Error('Add a TMDB API key in Settings.');
         const response = await fetch(`${API_BASE}/api/tmdb?${new URLSearchParams({ path, ...params })}`, { headers: { Accept: 'application/json' } });
-        if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `TMDB returned ${response.status}`);
+        if (!response.ok) {
+            const err = new Error((await response.json().catch(() => null))?.error || `TMDB returned ${response.status}`);
+            err.status = response.status;
+            throw err;
+        }
         return response.json();
     }
     const bearer = key.startsWith('eyJ');
@@ -74,7 +78,7 @@ const tmdbFetch = async (key, path, params = {}) => {
         headers: { Accept: 'application/json', ...(bearer ? { Authorization: `Bearer ${key}` } : {}) },
     });
     if (response.status === 401) throw new Error('TMDB didn’t accept the API key. Check it in Settings.');
-    if (!response.ok) throw new Error(`TMDB returned ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`TMDB returned ${response.status}`), { status: response.status });
     return response.json();
 };
 

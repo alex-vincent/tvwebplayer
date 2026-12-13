@@ -37,6 +37,9 @@ export const useVodStore = create(
                 mediaServers: [...s.mediaServers.filter((x) => !(x.url === server.url && x.userId === server.userId)), server],
             })),
             setDiscover: (patch) => set((s) => ({ discover: { ...s.discover, ...patch } })),
+            // BetterPosters artwork for movies and series (see utils/betterPosters.js); missing keys take its defaults
+            betterPosters: {},
+            setBetterPosters: (patch) => set((s) => ({ betterPosters: { ...s.betterPosters, ...patch } })),
             removeMediaServer: (id) => set((s) => ({ mediaServers: s.mediaServers.filter((x) => x.id !== id) })),
             // Silo refreshes its tokens; keep the new ones without changing anything else
             updateMediaServer: (id, patch) => set((s) => ({ mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
@@ -76,7 +79,7 @@ export const useVodStore = create(
             openDetail: (item) => set({
                 detail: {
                     type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext,
-                    versions: item.versions || null, tmdb: item.tmdb || null,
+                    versions: item.versions || null, tmdb: item.tmdb || null, imdb: item.imdb || null,
                 },
             }),
             // Another copy of the open title, keeping the list of copies
@@ -143,7 +146,7 @@ export const useVodStore = create(
                 return {
                     myList: exists
                         ? s.myList.filter((x) => vodKey(x.type, x.id) !== key)
-                        : [{ type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, year: item.year, rating: item.rating, ext: item.ext, tmdb: item.tmdb || null }, ...s.myList],
+                        : [{ type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, year: item.year, rating: item.rating, ext: item.ext, tmdb: item.tmdb || null, imdb: item.imdb || null }, ...s.myList],
                 };
             }),
         }),
@@ -171,6 +174,7 @@ export const useVodStore = create(
                 hiddenResume: s.hiddenResume,
                 mediaServers: s.mediaServers,
                 discover: s.discover,
+                betterPosters: s.betterPosters,
             }),
         }
     )

@@ -143,7 +143,7 @@ const MissingCard = ({ entry, tmdbKey, tmdbReady }) => {
     return (
         <div className="w-full" title={`${entry.title} isn't in your library`}>
             <div className="relative aspect-[2/3] rounded-xl overflow-hidden ring-1 ring-tv-border">
-                <Poster src={poster} className="absolute inset-0 opacity-35 grayscale" />
+                <Poster src={poster} item={entry} className="absolute inset-0 opacity-35 grayscale" />
                 <span className="absolute bottom-2 left-2 right-2 text-center px-2 py-1 rounded-md bg-black/70 text-[0.6875rem] font-medium text-white/90 backdrop-blur-sm">Not in your library</span>
             </div>
             <p className="mt-2 text-sm font-medium text-tv-subtle line-clamp-2 leading-snug">{entry.title}</p>

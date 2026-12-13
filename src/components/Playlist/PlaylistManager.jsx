@@ -9,6 +9,7 @@ import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloCl
 import { SERVER_KINDS } from '../../utils/vodSources';
 import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
@@ -17,7 +18,7 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink, Image as ImageIcon
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -1022,6 +1023,44 @@ const DiscoverSettings = () => {
     );
 };
 
+/** BetterPosters artwork for movies and series: on or off, and which tags it draws. */
+const PosterSettings = () => {
+    const { saved, setBetterPosters } = useVodStore(useShallow((s) => ({ saved: s.betterPosters, setBetterPosters: s.setBetterPosters })));
+    const o = { ...BETTER_POSTERS_DEFAULTS, ...saved };
+    const sourceId = useId();
+    const select = 'bg-tv-field border border-tv-border rounded-lg py-1.5 px-2 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent outline-none';
+    return (
+        <div className="flex gap-5 items-start">
+            <div className="min-w-0 flex-1 divide-y divide-tv-border">
+                <ToggleRow label="BetterPosters" note="Posters with tags, from btttr.cc" checked={o.on} onChange={(on) => setBetterPosters({ on })} />
+                {o.on && (
+                    <>
+                        <ToggleRow label="Trend tags" note="Trending, award winners, new seasons" checked={o.trend} onChange={(trend) => setBetterPosters({ trend })} />
+                        <ToggleRow label="Genre" checked={o.genre} onChange={(genre) => setBetterPosters({ genre })} />
+                        <ToggleRow label="Rating" checked={o.rating} onChange={(rating) => setBetterPosters({ rating })} />
+                        {o.rating && (
+                            <div className="flex items-center justify-between gap-4 py-2">
+                                <label htmlFor={sourceId} className="text-sm font-medium text-tv-text">Rating from</label>
+                                <select id={sourceId} value={o.ratingSource} onChange={(e) => setBetterPosters({ ratingSource: e.target.value })} className={select}>
+                                    {RATING_SOURCES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                                </select>
+                            </div>
+                        )}
+                        <ToggleRow label="Age rating" note="PG-13, TV-MA, R" checked={o.age} onChange={(age) => setBetterPosters({ age })} />
+                    </>
+                )}
+            </div>
+            {o.on && (
+                <img
+                    src={betterPosterUrl('tt1375666', o)}
+                    alt="Example poster with these tags"
+                    className="hidden sm:block w-28 aspect-[2/3] rounded-lg object-cover ring-1 ring-tv-border bg-tv-field flex-shrink-0"
+                />
+            )}
+        </div>
+    );
+};
+
 /* ---------- Settings page ---------- */
 
 const PlaylistManager = () => {
@@ -1425,6 +1464,13 @@ const PlaylistManager = () => {
                             <DiscoverSettings />
                         </Section>
                     </div>
+                )}
+
+                {/* Poster artwork */}
+                {vodShown && (
+                    <Section compact icon={ImageIcon} title="Poster artwork" description="Movie and series posters drawn by BetterPosters, with tags for what's trending, genre and rating. Titles it doesn't know keep their own poster.">
+                        <PosterSettings />
+                    </Section>
                 )}
 
                 {/* Tabs next to Live TV */}
