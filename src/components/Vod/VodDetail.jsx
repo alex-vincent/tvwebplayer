@@ -457,10 +457,11 @@ const SubtitlePicker = ({ subtitles, value, onChange }) => {
 
 /**
  * The title's copies (see mergeVersions) for the player to fall back on when the one played
- * doesn't start: [{ source, id, ext }]. Null when there's only one.
+ * doesn't start, and for its Sources menu: [{ source, id, ext, label }] (label: "4K HDR").
+ * Null when there's only one.
  */
 const copiesOf = (detail) => (detail.versions?.length > 1
-    ? detail.versions.map((v) => ({ source: v.source || 'xtream', id: v.id, ext: v.ext || null }))
+    ? detail.versions.map((v) => ({ source: v.source || 'xtream', id: v.id, ext: v.ext || null, label: versionLabel(v) }))
     : null);
 
 const MovieDetail = ({ detail }) => {

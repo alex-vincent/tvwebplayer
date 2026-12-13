@@ -4,7 +4,7 @@ import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource } from '../../utils/vodSources';
 import { linkBlocked } from '../../utils/urlPolicy';
-import { defaultFile } from '../../utils/vodFiles';
+import { defaultFile, fileLabel } from '../../utils/vodFiles';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
@@ -13,7 +13,7 @@ import SubtitleOverlay from './SubtitleOverlay';
 import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
-    AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers,
+    AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers, ListVideo,
 } from 'lucide-react';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
@@ -106,36 +106,41 @@ const VodPlayer = ({ item, mini = false }) => {
         return [...left.filter((c) => !failingSources.has(c.source || 'xtream')), ...left.filter((c) => failingSources.has(c.source || 'xtream'))];
     }, [item, currentCopy]);
 
+    /** A play item for `copy` of this title (for a series, the same episode in it); null when it hasn't got it. */
+    const copyItem = useCallback(async (copy) => {
+        const other = getSource(copy.source);
+        if (!other) return null;
+        if (item.type === 'movie') {
+            // Xtream links need the file type; the list usually has it, else its info does
+            const ext = copy.ext || (await withTimeout(other.movieInfo(copy.id), LOOKUP_TIMEOUT_MS))?.ext;
+            if (!ext && other.kind === 'xtream') return null;
+            // Same key: its progress stays with the title you opened
+            return { ...item, source: copy.source, id: copy.id, ext: ext || null, fileId: null };
+        }
+        // The same episode in that copy of the series
+        const info = await withTimeout(other.seriesInfo(copy.id), LOOKUP_TIMEOUT_MS);
+        const ep = info.seasons.flatMap((x) => x.episodes)
+            .find((e) => Number(e.season) === Number(item.season) && Number(e.episode) === Number(item.episode));
+        if (!ep) return null;
+        return episodeItem(
+            { ...item.series, id: copy.id, source: copy.source, backdrop: info.backdrop, poster: item.series.poster || info.poster },
+            ep, 0, item.subtitleChoice, item.quality,
+        );
+    }, [item]);
+
     /** Plays the next copy that can be found, from `startAt`; false when there's none. */
     const switchToOtherCopy = useCallback(async (startAt) => {
         const tried = [...(item.tried || []), currentCopy];
         for (const copy of otherCopies()) {
             tried.push(copyKey(copy.source, copy.id));
-            const other = getSource(copy.source);
-            if (!other) continue;
             let replacement;
             try {
-                if (item.type === 'movie') {
-                    // Xtream links need the file type; the list usually has it, else its info does
-                    const ext = copy.ext || (await withTimeout(other.movieInfo(copy.id), LOOKUP_TIMEOUT_MS))?.ext;
-                    if (!ext && other.kind === 'xtream') continue;
-                    // Same key: its progress stays with the title you opened
-                    replacement = { ...item, source: copy.source, id: copy.id, ext: ext || null, fileId: null };
-                } else {
-                    // The same episode in that copy of the series
-                    const info = await withTimeout(other.seriesInfo(copy.id), LOOKUP_TIMEOUT_MS);
-                    const ep = info.seasons.flatMap((x) => x.episodes)
-                        .find((e) => Number(e.season) === Number(item.season) && Number(e.episode) === Number(item.episode));
-                    if (!ep) continue;
-                    replacement = episodeItem(
-                        { ...item.series, id: copy.id, source: copy.source, backdrop: info.backdrop, poster: item.series.poster || info.poster },
-                        ep, 0, item.subtitleChoice, item.quality,
-                    );
-                }
+                replacement = await copyItem(copy);
             } catch (err) {
-                console.warn(`Could not open the ${other.label} copy:`, err);
+                console.warn(`Could not open the ${getSource(copy.source)?.label || 'other'} copy:`, err);
                 continue;
             }
+            if (!replacement) continue;
             // Something else was started meanwhile
             if (useVodStore.getState().playing?.key !== item.key) return true;
             resumeAt.current = null;
@@ -144,7 +149,7 @@ const VodPlayer = ({ item, mini = false }) => {
             return true;
         }
         return false;
-    }, [item, currentCopy, otherCopies, source]);
+    }, [item, currentCopy, otherCopies, copyItem, source]);
 
     const videoRef = useRef(null);
     const containerRef = useRef(null);
@@ -270,6 +275,86 @@ const VodPlayer = ({ item, mini = false }) => {
         const t = setTimeout(() => setSwitchNote(null), SWITCH_NOTE_MS);
         return () => clearTimeout(t);
     }, [item.switchedFrom, item.id, source]);
+
+    /* ---------- Sources menu: "1 of 4", like Live TV's channels showing a game ---------- */
+
+    // The current copy's files, for sources that keep several (Silo, Jellyfin versions)
+    const [files, setFiles] = useState([]);
+    useEffect(() => {
+        setFiles([]);
+        if (mini || !source?.fileVersions) return undefined;
+        let cancelled = false;
+        source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id).then(
+            (list) => { if (!cancelled) setFiles(list || []); },
+            () => {},
+        );
+        return () => { cancelled = true; };
+    }, [mini, source, item.type, item.id]);
+
+    // Every copy of the title, and for the one playing each of its files when it has several
+    const sourceOptions = useMemo(() => {
+        const listed = item.copies || item.series?.copies || [];
+        const here = { source: sourceId || 'xtream', id: item.series ? item.series.id : item.id };
+        const copies = listed.some((c) => copyKey(c.source, c.id) === currentCopy) ? listed : [here, ...listed];
+        const playingFile = item.fileId || chosenFile.current?.fileId || files[0]?.fileId;
+        // Named by version ("4K DV"); by source too when they're on more than one
+        const manySources = new Set(copies.map((c) => c.source || 'xtream')).size > 1;
+        const option = (key, copy, file, version, current) => {
+            const name = getSource(copy.source)?.label || 'Other source';
+            return { key, copy, file, name, label: version || name, detail: manySources && version ? name : '', current };
+        };
+        return copies.flatMap((c) => {
+            const isCurrent = copyKey(c.source, c.id) === currentCopy;
+            if (isCurrent && files.length > 1) {
+                return files.map((f) => option(`${currentCopy}|${f.fileId}`, c, f, fileLabel(f), f.fileId === playingFile));
+            }
+            return [option(copyKey(c.source, c.id), c, null, c.label, isCurrent)];
+        });
+    }, [item, sourceId, currentCopy, files]);
+    const sourceIndex = Math.max(0, sourceOptions.findIndex((o) => o.current));
+    const [sourcesOpen, setSourcesOpen] = useState(false);
+    const [opening, setOpening] = useState(null); // key of the option being looked up
+    useEffect(() => {
+        if (!sourcesOpen) return undefined;
+        const close = () => setSourcesOpen(false);
+        window.addEventListener('click', close);
+        return () => window.removeEventListener('click', close);
+    }, [sourcesOpen]);
+
+    /** Carries on from the same spot with another copy, or another file of this one. */
+    const pickSource = useCallback(async (option) => {
+        setSourcesOpen(false);
+        if (option.current || opening) return;
+        const at = Math.floor((castingRef.current ? useCast.getState().remote.current : videoRef.current?.currentTime) || 0);
+        const { vodMinimized } = useVodStore.getState();
+        save();
+        if (option.file) {
+            const f = option.file;
+            resumeAt.current = null;
+            playVod({
+                ...item, fileId: f.fileId, ext: f.ext, quality: f.resolution || item.quality,
+                startAt: at, tried: [], switchedFrom: null,
+            }, vodMinimized);
+            return;
+        }
+        setOpening(option.key);
+        let replacement = null;
+        try {
+            replacement = await copyItem(option.copy);
+        } catch (err) {
+            console.warn(`Could not open the ${option.name} copy:`, err);
+        }
+        setOpening(null);
+        // Something else was started meanwhile
+        if (useVodStore.getState().playing?.key !== item.key) return;
+        if (!replacement) {
+            setSwitchNote(item.type === 'movie' ? `Couldn't open it from ${option.name}.` : `${option.name} hasn't got this episode.`);
+            setTimeout(() => setSwitchNote(null), SWITCH_NOTE_MS);
+            return;
+        }
+        resumeAt.current = null;
+        playVod({ ...replacement, startAt: at, tried: [], switchedFrom: null }, vodMinimized);
+    }, [opening, castingRef, save, item, playVod, copyItem]);
 
     /* ---------- Video element ---------- */
 
@@ -668,7 +753,7 @@ const VodPlayer = ({ item, mini = false }) => {
     );
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
-    const controlsVisible = showControls || !playingNow || !!error || countdown != null || subMenuOpen || casting;
+    const controlsVisible = showControls || !playingNow || !!error || countdown != null || subMenuOpen || sourcesOpen || casting;
     const playedPct = duration ? (Math.min(position, duration) / duration) * 100 : 0;
     const bufferedPct = duration && !casting ? (time.buffered / duration) * 100 : 0;
     const nearEnd = duration && position / duration >= WATCHED_AT;
@@ -867,11 +952,54 @@ const VodPlayer = ({ item, mini = false }) => {
                                     <span className="hidden sm:inline">Next episode</span>
                                 </button>
                             )}
+                            {sourceOptions.length > 1 && (
+                                <div className="relative">
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); setSourcesOpen((open) => !open); setSubMenuOpen(false); }}
+                                        aria-label={`Sources for ${title}`}
+                                        aria-haspopup="menu"
+                                        aria-expanded={sourcesOpen}
+                                        title={`Sources for ${title}`}
+                                        className="flex items-center gap-1.5 p-2 sm:px-3 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition"
+                                    >
+                                        {opening ? <Loader2 size={22} className="animate-spin" aria-hidden="true" /> : <ListVideo size={22} aria-hidden="true" />}
+                                        <span className="hidden sm:inline text-sm font-medium tabular-nums">{sourceIndex + 1} of {sourceOptions.length}</span>
+                                    </button>
+                                    {sourcesOpen && (
+                                        <div
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="absolute right-0 bottom-full mb-2 w-[min(22rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                        >
+                                            <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Sources for {title}</p>
+                                            <ul role="menu" aria-label={`Sources for ${title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
+                                                {sourceOptions.map((o) => (
+                                                    <li key={o.key} role="none">
+                                                        <button
+                                                            role="menuitemradio"
+                                                            aria-checked={o.current}
+                                                            onClick={() => pickSource(o)}
+                                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-white/10"
+                                                        >
+                                                            {opening === o.key
+                                                                ? <Loader2 size={16} className="flex-shrink-0 animate-spin" aria-hidden="true" />
+                                                                : <Check size={16} className={`flex-shrink-0 ${o.current ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />}
+                                                            <span className="flex-1 min-w-0">
+                                                                <span className="block truncate">{o.label}</span>
+                                                                {o.detail && <span className="block truncate text-xs text-white/60">{o.detail}</span>}
+                                                            </span>
+                                                        </button>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {subTracks.length > 0 && (
                                 <div className="relative">
                                     <IconButton
                                         label="Subtitles (C)"
-                                        onClick={() => setSubMenuOpen((open) => !open)}
+                                        onClick={() => { setSubMenuOpen((open) => !open); setSourcesOpen(false); }}
                                         className={subtitle != null ? 'text-white bg-white/15' : ''}
                                     >
                                         <Subtitles size={22} />
