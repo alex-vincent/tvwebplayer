@@ -107,7 +107,7 @@ const ScrollRow = ({ as: Tag = 'div', className = '', children, ...props }) => {
         <Tag
             ref={ref}
             {...props}
-            className={`overflow-x-auto no-scrollbar ${edges.left || edges.right ? '[@media(pointer:fine)]:cursor-grab' : ''} ${className}`}
+            className={`relative overflow-x-auto no-scrollbar ${edges.left || edges.right ? '[@media(pointer:fine)]:cursor-grab' : ''} ${className}`}
             style={{ WebkitMaskImage: mask, maskImage: mask }}
         >
             {children}
