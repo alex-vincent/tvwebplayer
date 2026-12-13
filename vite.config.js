@@ -52,7 +52,9 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   if (env.TMDB_API_KEY && !process.env.TMDB_API_KEY) process.env.TMDB_API_KEY = env.TMDB_API_KEY
   return {
-    base: './',
+    // The website uses paths for its pages (/movies/…), which a refresh loads from the server, so its
+    // files are linked from the root. The desktop app loads index.html from a file: links relative to it.
+    base: process.env.ELECTRON_BUILD ? './' : '/',
     plugins: [react(), devApi, contentSecurityPolicy],
     // The app's version, for services that ask apps to name themselves (LRCLIB)
     define: {
