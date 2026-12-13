@@ -33,8 +33,9 @@ export const parseCatchup = (attrs, url, defaults = {}) => {
     const days = positiveDays(get('catchup-days') ?? get('tvg-rec') ?? get('timeshift'));
     let mode = MODES[(get('catchup') || get('catchup-type') || '').toLowerCase()];
     const source = get('catchup-source') || undefined;
-    // Days but no type: an Xtream Codes link can only mean its own timeshift
-    if (!mode && days && XC_URL.test(url) && /\/live\//.test(url)) mode = 'xc';
+    // Days but no type: an Xtream Codes link (/live/user/pass/1.m3u8, or user/pass/1 from its
+    // get.php playlists) can only mean its own timeshift
+    if (!mode && days && XC_URL.test(url)) mode = 'xc';
     if (!mode || !days) return null;
     if (mode === 'xc' && !XC_URL.test(url)) return null;
     const templated = mode === 'default' || mode === 'append';

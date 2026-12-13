@@ -10,6 +10,7 @@ import RadioView from './components/Radio/RadioView'
 import RadioBar from './components/Radio/RadioBar'
 import VideoBar, { PlaybackHost } from './components/Player/VideoBar'
 import { usePageTitle } from './components/Layout/usePageTitle'
+import { useXtreamCatchup } from './store/useXtreamCatchup'
 import { useVodStore, loadVodState, useVodAvailable } from './store/useVodStore'
 import { useStore, loadSavedState, selectRadioStations } from './store/useStore'
 import { requestPersistentStorage } from './utils/idbStorage'
@@ -61,6 +62,9 @@ function App() {
         liveChannel: ready ? selectedChannel : null,
         vodItem: ready ? vodPlaying : null,
     });
+
+    // Which Xtream channels keep a catch-up archive, for channels saved before that was read
+    useXtreamCatchup(ready);
 
     // Apply theme/accent/size once saved settings have loaded
     useAppearance(ready);
