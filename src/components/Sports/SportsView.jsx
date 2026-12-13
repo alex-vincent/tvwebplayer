@@ -551,7 +551,10 @@ const SportsView = () => {
     const [offset, setOffset] = useState(0);
     const dayStart = dayAt(today, offset);
     const isToday = offset === 0;
-    const [status, setStatus] = useState('all');
+    // Only today mixes live, upcoming and finished games: on another day (all results, or all
+    // still to come) All / Live / Upcoming / Results is hidden and everything shows
+    const [statusPick, setStatus] = useState('all');
+    const status = isToday ? statusPick : 'all';
     const statusPill = useSlidingIndicator(status, STATUS_IDS);
     const [picked, setPicked] = useState([]); // league ids, and 'following'
     const [showAll, setShowAll] = useState(false); // games that aren't on your channels too
@@ -675,7 +678,7 @@ const SportsView = () => {
                     </nav>
 
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5 sm:flex-wrap sm:overflow-visible">
-                        <div ref={statusPill.navRef} role="group" aria-label="Show" className="relative flex gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border">
+                        <div ref={statusPill.navRef} role="group" aria-label="Show" className={`relative ${isToday ? 'flex' : 'hidden'} gap-0.5 flex-shrink-0 p-[3px] rounded-[0.625rem] bg-tv-field border border-tv-border`}>
                             <span
                                 ref={statusPill.pillRef}
                                 aria-hidden="true"
@@ -700,7 +703,7 @@ const SportsView = () => {
                                 );
                             })}
                         </div>
-                        {chips.length > 0 && <span className="w-px h-5 bg-tv-border mx-1.5 flex-shrink-0" aria-hidden="true" />}
+                        {chips.length > 0 && isToday && <span className="w-px h-5 bg-tv-border mx-1.5 flex-shrink-0" aria-hidden="true" />}
                         {chips.map((c) => (
                             <Chip key={c.id} active={picked.includes(c.id)} onClick={() => togglePick(c.id)}>
                                 {c.star && <Star size={12} fill="currentColor" className={picked.includes(c.id) ? '' : 'text-amber-500'} aria-hidden="true" />}
