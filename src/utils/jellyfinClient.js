@@ -256,13 +256,23 @@ export const seriesInfo = async (server, id) => {
 };
 
 /** The original file, streamed as-is (supports seeking). */
-export const streamUrl = (server, id) =>
-    `${server.url}/Videos/${id}/stream?${new URLSearchParams({ static: 'true', mediaSourceId: id, api_key: server.token, deviceId })}`;
+/** Link to the original file. `mediaSourceId`: one of the item's media sources (versions); the first without it. */
+export const streamUrl = (server, id, mediaSourceId) =>
+    `${server.url}/Videos/${id}/stream?${new URLSearchParams({ static: 'true', mediaSourceId: mediaSourceId || id, api_key: server.token, deviceId })}`;
 
-/** File details (size, tracks…) from the item's first media source. */
-export const fileInfo = async (server, id) => {
+/**
+ * The item's media sources: a title can have several versions (PenguPlay lists e.g. a 4K MKV
+ * with Dolby audio, a 4K HLS stream with AAC and a few 1080p copies), the server's default first.
+ */
+export const mediaSources = async (server, id) => {
     const item = await request(server, `/Users/${server.userId}/Items/${id}`, { params: { Fields: 'MediaSources,MediaStreams' } });
-    return item?.MediaSources?.[0] || null;
+    return item?.MediaSources || [];
+};
+
+/** File details (size, tracks…) from one of the item's media sources (the first without `mediaSourceId`). */
+export const fileInfo = async (server, id, mediaSourceId) => {
+    const sources = await mediaSources(server, id);
+    return (mediaSourceId && sources.find((s) => s.Id === mediaSourceId)) || sources[0] || null;
 };
 
 /** Jellyfin's own download endpoint for the original file. */

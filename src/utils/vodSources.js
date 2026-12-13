@@ -132,9 +132,26 @@ const serverSource = (server) => {
         search: (type, query) => jellyfin.items(server, id, type, { search: query }),
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
         seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId)),
-        streamUrl: (type, itemId) => jellyfin.streamUrl(server, itemId),
-        downloadUrl: (type, itemId) => jellyfin.downloadUrl(server, itemId),
-        fileInfo: (type, itemId) => cached(key('file', itemId), () => jellyfin.fileInfo(server, itemId).then(fromJellyfin)),
+        // `fileId` is one of the item's media sources (see fileVersions); without it, the first
+        streamUrl: (type, itemId, ext, fileId) => jellyfin.streamUrl(server, itemId, fileId),
+        // Jellyfin's download endpoint only gives the first version; others come from their file link
+        downloadUrl: (type, itemId, ext, fileId) => (fileId && !/^(ts|m3u8)$/i.test(String(ext || ''))
+            ? jellyfin.streamUrl(server, itemId, fileId)
+            : jellyfin.downloadUrl(server, itemId)),
+        fileInfo: (type, itemId, ext, fileId) => cached(key('file', itemId, fileId || 'default'), () => jellyfin.fileInfo(server, itemId, fileId).then(fromJellyfin)),
+        /** The item's versions (media sources), the server's default first: [{ fileId, ext, resolution, info }]. */
+        fileVersions: (type, itemId) => cached(key('files', itemId), () => jellyfin.mediaSources(server, itemId).then((list) => list
+            .filter((s) => s.Id)
+            .map((s) => {
+                const info = fromJellyfin(s);
+                const height = info.video?.height;
+                return {
+                    fileId: s.Id,
+                    ext: String(s.Container || '').split(',')[0].toLowerCase() || null,
+                    resolution: height ? `${height >= 1800 ? 2160 : height}p` : null,
+                    info,
+                };
+            }))),
     };
 };
 

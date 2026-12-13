@@ -81,3 +81,15 @@ export const checkPlayability = (info, ext) => {
     const names = [...new Set(tracks.map((a) => a.codec))].join(' / ');
     return { level: 'silent', reason: `Its ${names} audio won't play in this browser` };
 };
+
+/**
+ * Whether none of the file's audio tracks plays in the browser as it is, so it only has sound
+ * through the MKV engine's in-browser conversion. That needs the server to let this site read
+ * the file, which some don't (PenguPlay's remote MKV copies), so a version with audio the
+ * browser plays itself is the safer pick. False when the tracks aren't known.
+ */
+export const audioNeedsConversion = (info) => {
+    const audio = info?.audio || [];
+    if (!audio.length || audio.every((a) => !a.codec)) return false;
+    return audio.every((a) => audioPlaysNatively(a.codec) === false);
+};

@@ -1,9 +1,10 @@
 /**
- * Choosing between the files of one title. A media server (Silo) can keep several files under one
- * movie or episode, typically a 4K HEVC/AV1 copy and a 1080p H.264 one. Files look like
+ * Choosing between the files of one title. A media server can keep several files under one
+ * movie or episode: Silo typically a 4K HEVC/AV1 copy and a 1080p H.264 one, PenguPlay (Jellyfin
+ * media sources) MKV, HLS and MP4 copies. Files look like
  * { fileId, ext, resolution, info? (mediaInfo), codec?, hdr?, size? } (see siloClient).
  */
-import { checkPlayability } from './playability';
+import { checkPlayability, audioNeedsConversion } from './playability';
 import { formatBytes, resolutionLabel, videoCodecName } from './mediaInfo';
 
 /** '2160p' → '4K', '1080p' → '1080p' */
@@ -39,11 +40,24 @@ const playRank = (f) => ({ silent: 1, none: 2 }[checkPlayability(infoOf(f), f.ex
 /** Whether this browser should play the file, sound or not. */
 export const filePlays = (f) => playRank(f) < 2;
 
-/** The server's default (listed first), unless another file plays better in this browser. */
+/** "4K", "1080p"… from the file's details, else its resolution field. */
+const resolutionOf = (f) => {
+    const v = infoOf(f).video;
+    return (v?.width || v?.height) ? resolutionLabel(v.width, v.height) : resolutionName(f.resolution);
+};
+
+/**
+ * The server's default (listed first), unless another file plays better in this browser. Among
+ * files that play equally well, one in the same resolution whose audio needs no in-browser
+ * conversion beats a Dolby/DTS one (its server may not allow the conversion: no sound).
+ */
 export const defaultFile = (files) => {
     if (!files?.length) return null;
     const best = Math.min(...files.map(playRank));
-    return playRank(files[0]) === best ? files[0] : files.find((f) => playRank(f) === best);
+    const pool = files.filter((f) => playRank(f) === best);
+    const first = pool[0];
+    if (!audioNeedsConversion(infoOf(first))) return first;
+    return pool.find((f) => !audioNeedsConversion(infoOf(f)) && resolutionOf(f) === resolutionOf(first)) || first;
 };
 
 /**
