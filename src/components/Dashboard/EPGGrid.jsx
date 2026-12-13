@@ -5,7 +5,6 @@ import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, Hi
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
 import { uiScaleFactor } from '../../theme';
-import { catchupDays, canReplay, replayChannel } from '../../utils/catchup';
 
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
 const MINUTE = 60 * 1000;
@@ -13,27 +12,9 @@ const HOUR = 60 * MINUTE;
 const SLOT = 30 * MINUTE; // one timeline column
 const WINDOW_HOURS = 24; // how far ahead the guide shows
 const WINDOW_MS = WINDOW_HOURS * HOUR;
-// The most it goes back when some channels have catch-up: their earlier programmes can be played
-const PAST_MS = 24 * HOUR;
+// The guide starts at the current half hour: catch-up replays are offered on the Sports tab, not here
+const SLOT_COUNT = WINDOW_MS / SLOT;
 const REFRESH_INTERVAL = 8 * HOUR;
-
-/**
- * How far back the guide goes for these channels: to the earliest programme one of them can still
- * replay from its catch-up, in whole hours, at most PAST_MS. 0 when none can, so a list without
- * catch-up (or whose guide has no past) doesn't open onto hours of empty rows.
- */
-const replayablePast = (channels, xmltvData, now) => {
-    if (!xmltvData) return 0;
-    let earliest = now;
-    for (const channel of channels) {
-        if (catchupDays(channel) <= 0) continue;
-        // Sorted by start: the first one that can be replayed is the earliest
-        const first = findProgrammes(xmltvData, channel)?.find((p) => canReplay(channel, p.startMs, now));
-        if (first && first.startMs < earliest) earliest = first.startMs;
-    }
-    const back = Math.floor(now / SLOT) * SLOT - earliest;
-    return back > 0 ? Math.min(PAST_MS, Math.ceil(back / HOUR) * HOUR) : 0;
-};
 
 /** Pixel sizes for the grid, scaled with the interface size setting (narrower on phones). */
 const makeLayout = (scale, compact, slotCount) => {
@@ -49,12 +30,8 @@ const makeLayout = (scale, compact, slotCount) => {
     };
 };
 
-/**
- * replayingMs: the start of the programme being replayed from this channel's catch-up, if one is.
- * onReplay(channel, programme): plays an earlier programme from the channel's catch-up.
- */
-const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, now, windowStart, windowEnd, layout, onSelect, onReplay, onToggleFavorite }) => {
-    const nowLeft = (Math.floor(now / SLOT) * SLOT - windowStart) * layout.pxPerMs;
+/** replaying: the channel is playing a catch-up replay (started from the Sports tab), not live. */
+const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite }) => {
     const visible = programmes
         ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd)
         : [];
@@ -86,7 +63,7 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, n
                 <span className="relative flex-1 min-w-0" title={channel.name}>
                     {/* The name wraps (up to three lines, which fit the row) rather than cutting off after a few words */}
                     <span className={`block ${layout.compact ? 'text-[0.8125rem]' : 'text-sm'} leading-tight line-clamp-3 break-words ${isActive ? 'font-semibold text-tv-text' : 'text-tv-muted'}`}>{channel.name}</span>
-                    {isActive && (replayingMs != null
+                    {isActive && (replaying
                         ? <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><History size={11} aria-hidden="true" />Replay</span>
                         : <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Watching</span>)}
                 </span>
@@ -104,7 +81,7 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, n
             {/* Programmes, positioned by time */}
             <div className="relative flex-shrink-0" style={{ width: layout.timelineWidth }}>
                 {visible.length === 0 ? (
-                    <div className="absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg group-hover:bg-tv-field" style={{ left: nowLeft + 2, width: layout.slotWidth * 2 - 4 }}>
+                    <div className="absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg group-hover:bg-tv-field" style={{ left: 2, width: layout.slotWidth * 2 - 4 }}>
                         <p className="text-[0.8125rem] text-tv-subtle truncate">No guide information</p>
                         <p className="text-xs text-tv-subtle truncate">Select to watch live</p>
                     </div>
@@ -113,38 +90,9 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, n
                     const end = Math.min(p.endMs, windowEnd);
                     const isCurrent = p.startMs <= now && p.endMs > now;
                     const isPast = p.endMs <= now;
-                    // Over, but still in the channel's catch-up: plays from its start
-                    const replayable = isPast && canReplay(channel, p.startMs, now);
-                    const replaying = replayingMs === p.startMs;
                     const progress = isCurrent ? Math.min(100, ((now - p.startMs) / (p.endMs - p.startMs)) * 100) : 0;
                     const time = `${formatProgramTime(p.startMs)} - ${formatProgramTime(p.endMs)}`;
                     const style = { left: (start - windowStart) * layout.pxPerMs + 2, width: Math.max(2, (end - start) * layout.pxPerMs - 4) };
-                    const body = (
-                        <>
-                            <p className={`flex items-center gap-1.5 text-[0.8125rem] min-w-0 ${isCurrent || replaying ? 'font-medium text-tv-text' : 'text-tv-muted'}`}>
-                                {replayable && <History size={12} className="flex-shrink-0 text-tv-subtle" aria-hidden="true" />}
-                                <span className="truncate">{p.title || 'Untitled'}</span>
-                            </p>
-                            <p className="text-xs text-tv-subtle tabular-nums truncate mt-0.5">{time}</p>
-                        </>
-                    );
-                    if (replayable) {
-                        return (
-                            <button
-                                key={p.startMs}
-                                onClick={(e) => { e.stopPropagation(); onReplay(channel, p); }}
-                                title={[p.title, time, 'Play from catch-up', p.description].filter(Boolean).join('\n')}
-                                aria-label={`Replay ${p.title || 'Untitled'} on ${channel.name}, ${time}`}
-                                aria-current={replaying || undefined}
-                                className={`absolute inset-y-1 px-3 flex flex-col justify-center text-left rounded-lg overflow-hidden transition-colors ${replaying
-                                    ? 'bg-tv-hover ring-1 ring-inset ring-tv-accent/70'
-                                    : 'bg-tv-field hover:!bg-tv-hover group-hover:bg-tv-hover/70'}`}
-                                style={style}
-                            >
-                                {body}
-                            </button>
-                        );
-                    }
                     return (
                         <div
                             key={p.startMs}
@@ -154,7 +102,8 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replayingMs, n
                                 : 'bg-tv-field group-hover:bg-tv-hover/70'} ${isPast ? 'opacity-50' : ''}`}
                             style={style}
                         >
-                            {body}
+                            <p className={`text-[0.8125rem] truncate ${isCurrent ? 'font-medium text-tv-text' : 'text-tv-muted'}`}>{p.title || 'Untitled'}</p>
+                            <p className="text-xs text-tv-subtle tabular-nums truncate mt-0.5">{time}</p>
                             {isCurrent && (
                                 <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-tv-text/10" aria-hidden="true">
                                     <div className="h-full bg-tv-text/60" style={{ width: `${progress}%` }} />
@@ -218,12 +167,8 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         [channels, currentGroup, favoriteSet, searchQuery]
     );
 
-    // With catch-up the guide also goes back in time, as far as the listed channels can replay; it opens at now.
-    // Worked out when the list or guide changes, not every minute, so the timeline doesn't jump under the user.
-    const pastMs = useMemo(() => replayablePast(filteredChannels, xmltvData, Date.now()), [filteredChannels, xmltvData]);
-    const slotCount = (pastMs + WINDOW_MS) / SLOT;
     const compact = viewportWidth < 640;
-    const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact, slotCount), [uiScale, compact, slotCount]);
+    const layout = useMemo(() => makeLayout(uiScaleFactor(uiScale), compact, SLOT_COUNT), [uiScale, compact]);
 
     // Custom EPG URL wins over the Xtream server's guide
     const epgUrl = useMemo(() => {
@@ -285,11 +230,10 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         return () => observer.disconnect();
     }, []);
 
-    // Where the timeline shows now (the current half hour) at the left
-    const nowScrollLeft = pastMs * layout.pxPerMs;
+    // The timeline's start is now (the current half hour)
     const scrollToNow = useCallback((smooth = false) => {
-        scrollRef.current?.scrollTo({ left: nowScrollLeft, behavior: smooth ? 'smooth' : 'auto' });
-    }, [nowScrollLeft]);
+        scrollRef.current?.scrollTo({ left: 0, behavior: smooth ? 'smooth' : 'auto' });
+    }, []);
 
     // Back to the top, and to now, when the list changes
     useEffect(() => {
@@ -298,20 +242,13 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         scrollToNow();
     }, [currentGroup, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // And when the past is added or the grid's scale changes
-    useEffect(() => { scrollToNow(); }, [scrollToNow]);
-
     // Keep the playing channel's row in view
-    // (a replay from catch-up is its channel's: replay.of is the channel's own URL)
+    // (a replay from catch-up, started on the Sports tab, is its channel's: replay.of is the channel's own URL)
     const isActiveChannel = useCallback((c) => !!activeChannel && (c === activeChannel ||
         (c.url ? c.url === (activeChannel.replay?.of ?? activeChannel.url) : c.name === activeChannel.name)), [activeChannel]);
-    const replayingMs = activeChannel?.replay?.startMs ?? null;
+    const replaying = !!activeChannel?.replay;
 
     const select = onSelect || setSelectedChannel;
-    const replay = useCallback((channel, p) => {
-        const next = replayChannel(channel, p.startMs, p.endMs, p.title);
-        if (next) select(next);
-    }, [select]);
     const activeIndex = useMemo(() => filteredChannels.findIndex(isActiveChannel), [filteredChannels, isActiveChannel]);
     useEffect(() => {
         const el = scrollRef.current;
@@ -333,18 +270,18 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         });
     };
 
-    // The timeline runs from pastMs before the current half hour to WINDOW_HOURS after it
-    const windowStart = Math.floor(now / SLOT) * SLOT - pastMs;
-    const windowEnd = windowStart + pastMs + WINDOW_MS;
-    // Scrolled away from now (into the past, or far ahead): offer a way back
-    const awayFromNow = pastMs > 0 && Math.abs(scrollLeft - nowScrollLeft) > layout.slotWidth * 2;
-    const slots = useMemo(() => Array.from({ length: slotCount }, (_, i) => {
+    // The timeline runs from the current half hour to WINDOW_HOURS after it
+    const windowStart = Math.floor(now / SLOT) * SLOT;
+    const windowEnd = windowStart + WINDOW_MS;
+    // Scrolled far ahead: offer a way back
+    const awayFromNow = scrollLeft > layout.slotWidth * 2;
+    const slots = useMemo(() => Array.from({ length: SLOT_COUNT }, (_, i) => {
         const time = new Date(windowStart + i * SLOT);
         const label = time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         // Show the day when the timeline crosses midnight
         const isMidnight = time.getHours() === 0 && time.getMinutes() === 0;
         return { label, day: isMidnight ? time.toLocaleDateString([], { weekday: 'short' }) : null };
-    }), [windowStart, slotCount]);
+    }), [windowStart]);
 
     // Only render the rows in (or near) the viewport
     const total = filteredChannels.length;
@@ -444,13 +381,12 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                     programmes={findProgrammes(xmltvData, channel)}
                                     isFavorite={favoriteSet.has(channel.name)}
                                     isActive={startIndex + i === activeIndex}
-                                    replayingMs={startIndex + i === activeIndex ? replayingMs : null}
+                                    replaying={startIndex + i === activeIndex && replaying}
                                     now={now}
                                     windowStart={windowStart}
                                     windowEnd={windowEnd}
                                     layout={layout}
                                     onSelect={select}
-                                    onReplay={replay}
                                     onToggleFavorite={toggleFavorite}
                                 />
                             ))}
