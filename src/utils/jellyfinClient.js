@@ -151,6 +151,7 @@ const normalizeItem = (server, sourceId, item) => ({
     year: year(item),
     ext: container(item),
     tmdb: item.ProviderIds?.Tmdb ? String(item.ProviderIds.Tmdb) : null,
+    imdb: item.ProviderIds?.Imdb || null,
     added: item.DateCreated ? Date.parse(item.DateCreated) / 1000 : 0,
     num: 0,
 });

@@ -3,19 +3,43 @@ import { Film, Star, Layers } from 'lucide-react';
 import { useVodStore, progressFraction } from '../../store/useVodStore';
 import { vodKey } from '../../utils/xtreamVod';
 import { cleanTitle, qualityTags } from '../../utils/vodTitles';
+import { useBetterPoster } from '../../utils/betterPosters';
 
 /** Smaller TMDB poster sizes for grids (the API hands out 600px+ images). */
 export const posterThumb = (url, size = 'w342') =>
     typeof url === 'string' ? url.replace(/(image\.tmdb\.org\/t\/p\/)[^/]+\//, `$1${size}/`) : '';
 
-export const Poster = ({ src, alt = '', className = '', iconSize = 28 }) => {
-    const [failed, setFailed] = useState(false);
-    useEffect(() => setFailed(false), [src]);
+/**
+ * A poster image, or a film icon when there's none. With `item` (a movie or series: type, tmdb),
+ * the BetterPosters artwork when that's on, in place of `src`: the card stays empty until it has
+ * loaded (the service draws a poster the first time it's asked, which can take a few seconds),
+ * and `src` shows only if it doesn't load. `onBetterShown(bool)` says whether it's showing.
+ */
+export const Poster = ({ src, item = null, alt = '', className = '', iconSize = 28, onBetterShown }) => {
+    const better = useBetterPoster(item);
+    const [failed, setFailed] = useState(() => new Set());
+    const [loaded, setLoaded] = useState(null); // the BetterPosters address once it has loaded
+    useEffect(() => setFailed(new Set()), [src, better.src]);
+    const fail = (url) => setFailed((f) => new Set(f).add(url));
+    const top = better.src && !failed.has(better.src) ? better.src : null;
+    const shown = top || (better.waiting ? null : src && !failed.has(src) ? src : null);
+    const topShown = !!top && loaded === top;
+    useEffect(() => { onBetterShown?.(topShown); }, [topShown]); // eslint-disable-line react-hooks/exhaustive-deps
     return (
         <div className={`${/\babsolute\b/.test(className) ? '' : 'relative'} bg-tv-field overflow-hidden ${className}`}>
-            {src && !failed ? (
-                <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
-            ) : (
+            {shown && (
+                <img
+                    key={shown}
+                    src={shown}
+                    alt={alt}
+                    loading="lazy"
+                    decoding="async"
+                    onLoad={() => setLoaded(shown)}
+                    onError={() => fail(shown)}
+                    className="absolute inset-0 w-full h-full object-cover"
+                />
+            )}
+            {!shown && !better.waiting && (
                 <div className="absolute inset-0 flex items-center justify-center text-tv-subtle">
                     <Film size={iconSize} aria-hidden="true" />
                 </div>
@@ -51,6 +75,8 @@ export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => {
     const { title, year } = cleanTitle(item.name);
     const badges = posterBadges(item);
     const copies = item.versions?.length || 0;
+    const better = useBetterPoster(item);
+    const [betterShown, setBetterShown] = useState(false);
     return (
         <button
             onClick={() => onOpen(item)}
@@ -58,9 +84,9 @@ export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => {
             title={copies > 1 ? `${title} (${copies} versions)` : title}
         >
             <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
-                <Poster src={posterThumb(item.poster)} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
+                <Poster src={posterThumb(item.poster)} item={item} onBetterShown={setBetterShown} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
                 {badges.length > 0 && (
-                    <div className="absolute top-1.5 left-1.5 flex gap-1" aria-hidden="true">
+                    <div className={`absolute ${better.topTag && betterShown ? 'top-[13%]' : 'top-1.5'} left-1.5 flex gap-1`} aria-hidden="true">
                         {badges.slice(0, 2).map((b) => (
                             <span key={b} className="px-1.5 py-px rounded bg-black/70 text-[0.625rem] font-bold tracking-wide text-white backdrop-blur-sm">{b}</span>
                         ))}

@@ -224,6 +224,7 @@ export const siloApi = (server, sourceId, onSession) => {
         year: i.year || (i.release_date ? Number(String(i.release_date).slice(0, 4)) : null),
         ext: ext(i.overlay_summary?.container),
         tmdb: i.tmdb_id ? String(i.tmdb_id) : null,
+        imdb: i.imdb_id || null,
         added: i.added_at ? Date.parse(i.added_at) / 1000 : 0,
         num: 0,
     });

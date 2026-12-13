@@ -197,6 +197,7 @@ export const mergeCopies = (copies) => {
         rating: best.rating || sorted.find((x) => x.rating)?.rating || null,
         poster: best.poster || sorted.find((x) => x.poster)?.poster || '',
         tmdb: best.tmdb || sorted.find((x) => x.tmdb)?.tmdb || null,
+        imdb: best.imdb || sorted.find((x) => x.imdb)?.imdb || null,
         added: Math.max(...copies.map((x) => x.added || 0)),
         versions: sorted.map(versionRef),
     };

@@ -74,7 +74,7 @@ const Hero = ({ detail, info, meta, actions, notice, extra }) => {
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-start">
-                    <Poster src={posterThumb(poster, 'w342')} alt="" className="w-36 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
+                    <Poster src={posterThumb(poster, 'w342')} item={detail} alt="" className="w-36 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
                     <div className="min-w-0 flex-1 text-white">
                         <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{displayName(info?.name || detail.name)}</h1>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-3 text-sm text-white/75">

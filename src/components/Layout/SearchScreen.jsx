@@ -394,7 +394,7 @@ const SearchScreen = () => {
                                             {vodResults.map((item) => (
                                                 <li key={`${item.source}:${item.id}`}>
                                                     <button onClick={() => pickTitle(item)} className="group w-full text-left">
-                                                        <Poster src={posterThumb(item.poster)} className="aspect-[2/3] rounded-xl ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition" />
+                                                        <Poster src={posterThumb(item.poster)} item={item} className="aspect-[2/3] rounded-xl ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition" />
                                                         <span className="block mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg">{displayName(item.name)}</span>
                                                         <span className="flex items-center gap-2 mt-0.5 text-xs text-tv-subtle">
                                                             {item.year && <span>{item.year}</span>}
