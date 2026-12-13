@@ -6,6 +6,7 @@ import { useVodSources, searchAll } from '../../utils/vodSources';
 import { displayName, mergeVersions } from '../../utils/vodTitles';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
 import { Poster, RatingBadge, posterThumb } from '../Vod/PosterGrid';
+import { useSearchTerm, tooShort } from '../../utils/useSearchTerm';
 import { ArrowLeft, Search, X, Monitor, Clock, Loader2, Tv, Film, Clapperboard, List, ArrowRight } from 'lucide-react';
 
 /**
@@ -154,9 +155,14 @@ const SearchScreen = () => {
     };
 
     const q = query.trim();
+    // What the results are for: the box's text once typing pauses, from 3 characters. Matching
+    // every channel (or a whole movie library) on each keystroke made typing stall.
+    const term = useSearchTerm(query);
+    const short = tooShort(query); // 1–2 characters: "Keep typing…"
+    const shownTerm = short ? '' : term;
     const liveResults = useMemo(() => {
-        if (scope !== 'live' || !q) return [];
-        const words = normalize(q).split(/\s+/).filter(Boolean);
+        if (scope !== 'live' || !term) return [];
+        const words = normalize(term).split(/\s+/).filter(Boolean);
         const first = normalize(words[0]);
         const hits = [];
         for (const c of channels) {
@@ -167,25 +173,24 @@ const SearchScreen = () => {
         // Names that start with the search come first
         hits.sort((a, b) => Number(!normalize(a.name).startsWith(first)) - Number(!normalize(b.name).startsWith(first)));
         return hits.slice(0, LIVE_LIMIT);
-    }, [scope, q, channels]);
+    }, [scope, term, channels]);
 
-    // Movies & series: search every source, a moment after typing stops
+    // Movies & series: search every source, a moment after typing stops. A slower, older search
+    // that finishes late is dropped, so it can't replace the results for what's typed now.
     useEffect(() => {
-        if (scope === 'live' || q.length < 2) {
+        if (scope === 'live' || !term) {
             setVod({ items: [], loading: false, error: null, for: '' });
             return undefined;
         }
         let cancelled = false;
         setVod((v) => ({ ...v, loading: true, error: null }));
-        const t = setTimeout(() => {
-            searchAll(sources, scope, q).then(({ items, errors }) => {
-                if (cancelled) return;
-                // Copies of one title (HD, 4K, a media server's) are one result
-                setVod({ items: mergeVersions(items).slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: q });
-            });
-        }, 300);
-        return () => { cancelled = true; clearTimeout(t); };
-    }, [scope, q, sources]);
+        searchAll(sources, scope, term).then(({ items, errors }) => {
+            if (cancelled) return;
+            // Copies of one title (HD, 4K, a media server's) are one result
+            setVod({ items: mergeVersions(items).slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: term });
+        });
+        return () => { cancelled = true; };
+    }, [scope, term, sources]);
 
     const pickChannel = (channel) => {
         saveRecent(q);
@@ -209,10 +214,10 @@ const SearchScreen = () => {
     // Live TV: categories whose name matches, offered as suggestions
     const groups = useStore((s) => s.groups);
     const matchingGroups = useMemo(() => {
-        if (scope !== 'live' || !q) return [];
-        const nq = normalize(q);
+        if (scope !== 'live' || !term) return [];
+        const nq = normalize(term);
         return groups.filter((g) => g !== 'All' && normalize(g).includes(nq)).slice(0, 6);
-    }, [scope, q, groups]);
+    }, [scope, term, groups]);
 
     const pickGroup = (group) => {
         saveRecent(q);
@@ -237,7 +242,7 @@ const SearchScreen = () => {
         } else {
             const vodStore = useVodStore.getState();
             vodStore.setSection(scope);
-            vodStore.setSearch(q);
+            vodStore.searchFor(q);
         }
     };
 
@@ -316,7 +321,7 @@ const SearchScreen = () => {
                     <div className="flex-1 min-h-0 flex overflow-hidden">
                         {/* Left: suggestions */}
                         <aside className="w-60 flex-shrink-0 border-r border-tv-border overflow-y-auto thin-scrollbar py-4 hidden md:block">
-                            {q && matchingGroups.length > 0 && (
+                            {shownTerm && matchingGroups.length > 0 && (
                                 <section className="mb-4">
                                     <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">Categories</h3>
                                     <ul>
@@ -332,9 +337,9 @@ const SearchScreen = () => {
                                 </section>
                             )}
                             <section>
-                                <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">{q ? 'Suggestions' : 'Recent searches'}</h3>
+                                <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">{shownTerm ? 'Suggestions' : 'Recent searches'}</h3>
                                 <ul>
-                                    {(q
+                                    {(shownTerm
                                         ? [...new Set((scope === 'live' ? liveResults.map((c) => c.name) : vod.items.map((i) => displayName(i.name))).slice(0, 6))]
                                         : recent
                                     ).map((text) => (
@@ -343,13 +348,13 @@ const SearchScreen = () => {
                                                 onClick={() => { setQuery(text); inputRef.current?.focus(); }}
                                                 className="w-full flex items-center gap-2.5 px-5 py-2 text-left text-sm text-tv-text hover:bg-tv-hover"
                                             >
-                                                {q ? <Search size={14} className="text-tv-subtle flex-shrink-0" aria-hidden="true" /> : <Clock size={14} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />}
+                                                {shownTerm ? <Search size={14} className="text-tv-subtle flex-shrink-0" aria-hidden="true" /> : <Clock size={14} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />}
                                                 <span className="truncate">{text}</span>
                                             </button>
                                         </li>
                                     ))}
                                 </ul>
-                                {!q && !recent.length && <p className="px-5 text-sm text-tv-subtle">Your searches will show here.</p>}
+                                {!shownTerm && !recent.length && <p className="px-5 text-sm text-tv-subtle">Your searches will show here.</p>}
                             </section>
                         </aside>
 
@@ -359,14 +364,14 @@ const SearchScreen = () => {
                                 <p className="py-16 text-center text-sm text-tv-subtle">
                                     {scope === 'live' ? 'Search every channel and category.' : `Search all ${scope === 'movie' ? 'movies' : 'series'}${sources.length > 1 ? ' across your sources' : ''}.`}
                                 </p>
-                            ) : scope !== 'live' && q.length < 2 ? (
+                            ) : short ? (
                                 <p className="py-16 text-center text-sm text-tv-subtle">Keep typing…</p>
-                            ) : scope !== 'live' && vod.loading && !vod.items.length ? (
+                            ) : !term || (scope !== 'live' && vod.loading && !vod.items.length) ? (
                                 <p className="py-16 flex items-center justify-center gap-2 text-sm text-tv-muted"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Searching…</p>
                             ) : scope !== 'live' && vod.error ? (
                                 <p className="py-16 text-center text-sm text-tv-danger">Couldn&apos;t search: {vod.error}</p>
                             ) : total === 0 ? (
-                                <p className="py-16 text-center text-sm text-tv-subtle">Nothing matches “{q}”.</p>
+                                <p className="py-16 text-center text-sm text-tv-subtle">Nothing matches “{term}”.</p>
                             ) : (
                                 <>
                                     <h3 className="mb-3 text-xs font-medium text-tv-subtle">{label}</h3>
@@ -412,7 +417,7 @@ const SearchScreen = () => {
                     </div>
 
                     {/* Footer: all results */}
-                    {q && (scope === 'live' || q.length >= 2) && (
+                    {q && !short && (
                         <button
                             onClick={viewAll}
                             className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-tv-border text-sm font-medium text-tv-text hover:bg-tv-hover transition"
@@ -524,16 +529,18 @@ const SearchScreen = () => {
                             {scope === 'live' ? 'Search every channel by name or category.' : `Search all ${scope === 'movie' ? 'movies' : 'series'}${sources.length > 1 ? ' across your sources' : ''}.`}
                         </p>
                     )
+                ) : short ? (
+                    <p className="px-6 py-12 text-center text-sm text-tv-subtle">Keep typing…</p>
+                ) : !term ? (
+                    <p className="flex items-center justify-center gap-2 px-6 py-12 text-sm text-tv-muted"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Searching…</p>
                 ) : scope === 'live' ? (
                     liveResults.length ? (
                         <ul className="py-1">
                             {liveResults.map((c, i) => <ChannelRow key={`${c.id || c.name}-${i}`} channel={c} now={now} xmltvData={xmltvData} onPick={pickChannel} />)}
                         </ul>
                     ) : (
-                        <p className="px-6 py-12 text-center text-sm text-tv-subtle">No channels match “{q}”.</p>
+                        <p className="px-6 py-12 text-center text-sm text-tv-subtle">No channels match “{term}”.</p>
                     )
-                ) : q.length < 2 ? (
-                    <p className="px-6 py-12 text-center text-sm text-tv-subtle">Keep typing…</p>
                 ) : vod.loading && !vod.items.length ? (
                     <p className="flex items-center justify-center gap-2 px-6 py-12 text-sm text-tv-muted"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Searching…</p>
                 ) : vod.error ? (
@@ -545,7 +552,7 @@ const SearchScreen = () => {
                         ))}
                     </ul>
                 ) : (
-                    <p className="px-6 py-12 text-center text-sm text-tv-subtle">Nothing matches “{q}”.</p>
+                    <p className="px-6 py-12 text-center text-sm text-tv-subtle">Nothing matches “{term}”.</p>
                 )}
             </div>
         </div>
