@@ -184,8 +184,17 @@ const VideoBar = ({ kind }) => {
         subtitle: vodItem.series ? `${vodItem.subtitle} · ${vodItem.title}` : vodItem.subtitle,
     };
     const expand = () => {
-        if (kind === 'live') useVodStore.getState().setSection('live');
-        else useVodStore.getState().expandVod();
+        if (kind === 'live') {
+            // Open the guide on the channel's own category (e.g. a game picked in Sports lands
+            // in "US | Sports", not All), unless the category being browsed already lists it.
+            const s = useStore.getState();
+            const group = channel?.group;
+            const listed = s.currentGroup === group || (s.currentGroup === 'Favorites' && s.favorites.includes(channel.name));
+            if (group && !listed && s.groups.includes(group) && !(s.hiddenGroups || []).includes(group)) {
+                s.setCurrentGroup(group);
+            }
+            useVodStore.getState().setSection('live');
+        } else useVodStore.getState().expandVod();
     };
     const close = () => {
         if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
