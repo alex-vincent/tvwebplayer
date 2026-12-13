@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
 import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
@@ -13,7 +13,7 @@ import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangl
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
 import { checkPlayability } from '../../utils/playability';
-import { defaultFile, episodeFile, fileLabel, qualityOptions } from '../../utils/vodFiles';
+import { defaultFile, episodeFile, fileLabel } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
 /** Loads movie or series details for the open page. */
@@ -325,7 +325,7 @@ const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
  * "4K · HDR10 · HEVC · 81.8 GB ▾": the title's copies (see mergeVersions) and, for the open copy,
  * each of its files when its source keeps several (Silo). Hidden when there's only one.
  */
-const VersionPicker = ({ detail, files = [], file, onPickFile }) => {
+const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
     const switchVersion = useVodStore((s) => s.switchVersion);
     const copies = detail.versions?.length ? detail.versions : [detail];
     const manySources = new Set(copies.map((v) => v.source || 'xtream')).size > 1;
@@ -347,24 +347,9 @@ const VersionPicker = ({ detail, files = [], file, onPickFile }) => {
             options={options}
             isSelected={isSelected}
             onPick={({ copy, file: f }) => {
-                if (!isCurrent(copy)) switchVersion(copy);
+                if (!isCurrent(copy)) switchVersion({ ...copy, ...carry });
                 else if (f) onPickFile?.(f.fileId);
             }}
-        />
-    );
-};
-
-/** "4K · HEVC ▾" on a series page: which of each episode's files to play (Silo). */
-const QualityPicker = ({ options, value, onChange }) => {
-    if (options.length < 2) return null;
-    const current = options.find((o) => o.value === value) || options[0];
-    return (
-        <MenuButton
-            icon={Layers}
-            label={current.label}
-            options={options}
-            isSelected={(v) => v === current.value}
-            onPick={onChange}
         />
     );
 };
@@ -558,17 +543,18 @@ const MovieDetail = ({ detail }) => {
 
 /**
  * A play item for an episode. `quality` ('2160p', '1080p'…) picks which of its files to play
- * when the source keeps several (Silo); the next episode keeps the same quality.
+ * when the source keeps several (Silo); the next episode keeps the same quality. `chosen`: one
+ * of the episode's files picked on its page (see fileVersions), played instead.
  */
-export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = null) => {
-    const file = episodeFile(ep, quality);
+export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = null, chosen = null) => {
+    const file = chosen || episodeFile(ep, quality);
     return {
         key: vodKey('episode', ep.id),
         type: 'episode',
         id: ep.id,
         ext: file?.ext || ep.ext,
         fileId: file?.fileId || null,
-        quality: quality || file?.resolution || null,
+        quality: chosen?.resolution || quality || file?.resolution || null,
         title: ep.title,
         subtitle: `S${ep.season}:E${ep.episode}`,
         poster: series.poster,
@@ -611,33 +597,63 @@ const SeriesDetail = ({ detail }) => {
         return { ep: episodes[index], startAt: latest.pos, resume: true };
     }, [progress, episodes, detail.id]);
 
-    // Open on the season you're watching
+    // The episode the page is about: the one picked in the list (kept by season and episode
+    // number, so it survives switching to another copy of the series), else where to pick up
+    const [picked, setPicked] = useState(detail.focusEp || null);
+    const focus = useMemo(() => {
+        const ep = picked && episodes.find((e) => String(e.season) === String(picked.season) && String(e.episode) === String(picked.episode));
+        if (!ep) return upNext;
+        const entry = progress[vodKey('episode', ep.id)];
+        const startAt = entry && entry.pos > 30 && progressFraction(entry) < WATCHED_AT ? entry.pos : 0;
+        return { ep, startAt, resume: startAt > 0, picked: true };
+    }, [picked, episodes, progress, upNext]);
+    const focusEp = focus?.ep;
+
+    // Open on the season of that episode
     useEffect(() => {
         if (!info || season != null) return;
-        setSeason(upNext?.ep.season ?? info.seasons[0]?.number ?? null);
-    }, [info, upNext, season]);
+        setSeason(focusEp?.season ?? info.seasons[0]?.number ?? null);
+    }, [info, focusEp, season]);
 
     const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
-    // Which file of each episode to play, when there are several (Silo): picked here, else the
-    // resolution this browser plays best for the episode "Play/Continue" would start
-    // (judged from that episode's full file details: its audio decides as much as its video)
+    // Which file of the episode to play, when there are several (Silo, PenguPlay): one picked for
+    // it here, else the resolution picked earlier on this page, else the one this browser plays
+    // best (judged from the episode's full file details: its audio decides as much as its video).
+    // The resolution carries over to other episodes played from here.
     const [pickedQuality, setQuality] = useState(null);
-    const upFiles = useFiles(detail, 'episode', upNext?.ep.id);
-    const quality = pickedQuality || defaultFile(upFiles.files)?.resolution || episodeFile(upNext?.ep, null)?.resolution || null;
-    const upFile = episodeFile(upNext?.ep, quality);
-    const qualities = useMemo(() => qualityOptions(upNext?.ep || episodes[0]), [upNext, episodes]);
-    // Subtitle languages from the episode "Play/Continue" would start; the choice applies to any episode played from here
-    const upExt = upFile?.ext || upNext?.ep.ext;
-    const remoteEpInfo = useFileInfo(detail, 'episode', upFiles.supported ? null : upNext?.ep.id, upExt);
-    const epFileInfo = upFiles.supported
-        ? { info: upFiles.files.find((f) => f.fileId === upFile?.fileId)?.info || null, loading: upFiles.loading }
+    const [pickedFile, setPickedFile] = useState(null); // { epId, fileId }
+    const epFiles = useFiles(detail, 'episode', focusEp?.id);
+    const chosenFile = (pickedFile && String(pickedFile.epId) === String(focusEp?.id) && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
+        || (pickedQuality && epFiles.files.find((f) => f.resolution === pickedQuality))
+        || defaultFile(epFiles.files);
+    const quality = pickedQuality || chosenFile?.resolution || episodeFile(focusEp, null)?.resolution || null;
+    const focusFile = chosenFile || episodeFile(focusEp, quality);
+    const focusExt = focusFile?.ext || focusEp?.ext;
+    const pickFile = (fileId) => {
+        const f = epFiles.files.find((x) => x.fileId === fileId);
+        setPickedFile({ epId: focusEp?.id, fileId });
+        if (f?.resolution) setQuality(f.resolution);
+    };
+    // Subtitle languages from that episode; the choice applies to any episode played from here
+    const remoteEpInfo = useFileInfo(detail, 'episode', epFiles.supported ? null : focusEp?.id, focusExt);
+    const epFileInfo = epFiles.supported
+        ? { info: focusFile?.info || null, loading: epFiles.loading }
         : remoteEpInfo;
-    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, upExt), [epFileInfo.info, upExt]);
+    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, focusExt), [epFileInfo.info, focusExt]);
     const [subtitle, setSubtitle] = useState(null);
     const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb };
+    const playFocus = (startAt) => playVod(episodeItem(series, focusEp, startAt, subtitle, quality, chosenFile));
+
+    // Picking an episode in the list shows it at the top, with its files and subtitles
+    const scroller = useRef(null);
+    const selectEpisode = (ep) => {
+        setPicked({ season: ep.season, episode: ep.episode });
+        scroller.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    const epLabel = focusEp && `S${focusEp.season}:E${focusEp.episode}`;
 
     return (
-        <div className="h-full overflow-y-auto custom-scrollbar">
+        <div ref={scroller} className="h-full overflow-y-auto custom-scrollbar">
             <Hero
                 detail={detail}
                 info={info}
@@ -645,28 +661,47 @@ const SeriesDetail = ({ detail }) => {
                     ...qualityBadges(null, detail.name)]}
                 actions={(
                     <>
-                        {upNext && (
-                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt, subtitle, quality))}>
-                                {upNext.resume ? 'Continue' : 'Play'} S{upNext.ep.season}:E{upNext.ep.episode}
+                        {focus && (
+                            <ActionButton primary icon={Play} onClick={() => playFocus(focus.startAt)} disabled={epFiles.loading}>
+                                {focus.resume ? (focus.picked ? `Resume ${epLabel} from ${formatClock(focus.startAt)}` : `Continue ${epLabel}`) : `Play ${epLabel}`}
                             </ActionButton>
                         )}
-                        <VersionPicker detail={detail} />
-                        <QualityPicker options={qualities} value={quality} onChange={setQuality} />
+                        {focus?.picked && focus.resume && <ActionButton icon={RotateCcw} onClick={() => playFocus(0)}>Start over</ActionButton>}
+                        <VersionPicker
+                            detail={detail}
+                            files={epFiles.files}
+                            file={focusFile}
+                            onPickFile={pickFile}
+                            carry={focusEp ? { focusEp: { season: focusEp.season, episode: focusEp.episode } } : null}
+                        />
                         <SubtitlePicker subtitles={epFileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
-                notice={upNext && (
+                notice={focus && (
                     <PlayNotice
                         check={playCheck}
                         detail={detail}
                         type="episode"
-                        id={upNext.ep.id}
-                        ext={upExt}
-                        fileId={upFile?.fileId}
-                        title={`${series.name} S${upNext.ep.season}:E${upNext.ep.episode}`}
+                        id={focusEp.id}
+                        ext={focusExt}
+                        fileId={focusFile?.fileId}
+                        title={`${series.name} ${epLabel}`}
                     />
+                )}
+                extra={focus && !error && (
+                    <div className="mt-6 max-w-3xl pt-5 border-t border-white/10">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-white/50">
+                            {focus.picked ? 'Selected episode' : focus.resume ? 'Up next' : 'First episode'}
+                        </p>
+                        <p className="mt-1 text-base font-semibold text-white">{epLabel} · {focusEp.title}</p>
+                        {formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs) && (
+                            <p className="mt-0.5 text-sm text-white/60">{formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs)}</p>
+                        )}
+                        {focusEp.plot && <p className="mt-2 text-sm leading-relaxed text-white/80 line-clamp-3">{focusEp.plot}</p>}
+                        <FileFacts detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo} />
+                    </div>
                 )}
             />
 
@@ -713,18 +748,17 @@ const SeriesDetail = ({ detail }) => {
                             const entry = progress[vodKey('episode', ep.id)];
                             const fraction = progressFraction(entry);
                             const resumeAt = entry && fraction < WATCHED_AT ? entry.pos : 0;
-                            const isNext = upNext?.ep.id === ep.id && upNext.resume;
+                            const isFocus = focusEp?.id === ep.id;
                             return (
                                 <li key={ep.id} className="relative">
                                     <button
-                                        onClick={() => playVod(episodeItem(series, ep, resumeAt, subtitle, quality))}
-                                        className={`group w-full flex gap-4 p-3 pr-12 rounded-xl text-left transition ${isNext ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
+                                        onClick={() => selectEpisode(ep)}
+                                        aria-current={isFocus ? 'true' : undefined}
+                                        aria-label={`S${ep.season}:E${ep.episode} ${ep.title}: show details`}
+                                        className={`group w-full flex gap-4 p-3 pr-12 rounded-xl text-left transition ${isFocus ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
                                     >
                                         <div className="relative w-32 sm:w-44 aspect-video flex-shrink-0 rounded-lg overflow-hidden ring-1 ring-tv-border">
                                             <Poster src={posterThumb(ep.image || series.backdrop || series.poster, 'w300')} className="absolute inset-0" iconSize={20} />
-                                            <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition">
-                                                <Play size={24} className="text-white" fill="currentColor" aria-hidden="true" />
-                                            </div>
                                             {fraction > 0 && (
                                                 <div className="absolute left-0 right-0 bottom-0 h-1 bg-black/50"><div className="h-full bg-tv-accent-media" style={{ width: `${fraction * 100}%` }} /></div>
                                             )}
