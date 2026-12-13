@@ -97,9 +97,16 @@ const xtreamSource = (creds) => ({
     id: XTREAM,
     kind: 'xtream',
     label: 'IPTV provider',
-    search: (type, query) => xtream.fetchAllItems(creds, type).then((all) => all.filter(matches(query))),
+    // The saved catalog when there is one (it's replaced as soon as a fresh one arrives), so a
+    // search doesn't wait the minute some providers take to send the whole list
+    search: async (type, query) => {
+        const all = (await xtream.savedAllItems(creds, type)) || (await xtream.fetchAllItems(creds, type));
+        return all.filter(matches(query));
+    },
     // Every title, for matching discovery lists (see libraryIndex.js)
     all: (type) => xtream.fetchAllItems(creds, type),
+    // The catalog saved on an earlier visit (any age), or null: shown while `all` loads
+    saved: (type) => xtream.savedAllItems(creds, type),
     movieInfo: (id) => xtream.fetchMovieInfo(creds, id),
     seriesInfo: (id) => xtream.fetchSeriesInfo(creds, id).then(specialsLast),
     streamUrl: (type, id, ext) => (type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext)),

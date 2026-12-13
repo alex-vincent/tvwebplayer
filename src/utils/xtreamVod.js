@@ -1,11 +1,14 @@
 /**
  * Xtream Codes movies (VOD) and series.
  *
- * Catalogs can be huge (100k+ movies, 40+ MB of JSON), so nothing is loaded up front:
- * categories load when opened, the full list only when searching, and everything is kept
- * in memory for the session only (never written to IndexedDB, which has a quota).
+ * Catalogs can be huge (100k+ movies, 40+ MB of JSON) and some providers take a minute to
+ * answer get_vod_streams / get_series, so the whole catalog (normalized, a fraction of the raw
+ * JSON) is also kept in IndexedDB: a reload shows the saved copy at once and, when that copy is
+ * older than CATALOG_TTL, reads the provider again in the background (see useLibraryIndex).
+ * Details (get_vod_info, get_series_info) are kept in memory for the session only.
  */
 import { requireHttps } from './urlPolicy';
+import { idbGet, idbSet, idbDel } from './idbStorage';
 
 const enc = encodeURIComponent;
 
@@ -95,8 +98,42 @@ const cached = (creds, key, load) => {
     return cache.get(key);
 };
 
-/** Drops everything loaded so far (e.g. after signing in again). */
-export const clearVodCache = () => cache.clear();
+/* ---------- Saved catalogs ---------- */
+
+// One saved catalog per type, tagged with the account it came from: signing in to another
+// account replaces it rather than piling up copies.
+const CATALOG_TTL = 6 * 60 * 60 * 1000;
+const TYPES = ['movie', 'series'];
+const catalogKey = (type) => `xtream-catalog|${type}`;
+const ownerOf = (creds) => `${creds.url}|${creds.user}`;
+const savedCatalogs = new Map(); // key -> Promise<{ at, owner, items } | null>, read once per session
+
+const readSavedCatalog = (type) => {
+    const key = catalogKey(type);
+    if (!savedCatalogs.has(key)) {
+        savedCatalogs.set(key, idbGet(key).then((v) => (Array.isArray(v?.items) ? v : null), () => null));
+    }
+    return savedCatalogs.get(key);
+};
+
+const saveCatalog = (creds, type, items) => {
+    const value = { at: Date.now(), owner: ownerOf(creds), items };
+    savedCatalogs.set(catalogKey(type), Promise.resolve(value));
+    idbSet(catalogKey(type), value).catch((err) => console.warn('IPTV provider: could not save the catalog for next time:', err));
+};
+
+/** The catalog saved on an earlier visit for this account (any age), or null. */
+export const savedAllItems = (creds, type) => readSavedCatalog(type)
+    .then((v) => (v && v.owner === ownerOf(creds) ? v.items : null));
+
+/** Drops everything loaded so far, saved catalogs included (e.g. after signing in again). */
+export const clearVodCache = () => {
+    cache.clear();
+    TYPES.forEach((type) => {
+        savedCatalogs.set(catalogKey(type), Promise.resolve(null));
+        idbDel(catalogKey(type)).catch(() => {});
+    });
+};
 
 /* ---------- API ---------- */
 
@@ -115,9 +152,14 @@ export const fetchCategories = (creds, type) => cached(creds, `${type}:categorie
 export const fetchCategoryItems = (creds, type, categoryId) => cached(creds, `${type}:cat:${categoryId}`, async () =>
     normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list, category_id: categoryId }))));
 
-/** Every title (large: only used for searching). */
-export const fetchAllItems = (creds, type) => cached(creds, `${type}:all`, async () =>
-    normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list }))));
+/** Every title (large). A saved copy younger than CATALOG_TTL counts as fresh. */
+export const fetchAllItems = (creds, type) => cached(creds, `${type}:all`, async () => {
+    const saved = await readSavedCatalog(type);
+    if (saved && saved.owner === ownerOf(creds) && Date.now() - saved.at < CATALOG_TTL) return saved.items;
+    const items = normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list })));
+    saveCatalog(creds, type, items);
+    return items;
+});
 
 /** Movie details: plot, cast, backdrop, duration… */
 export const fetchMovieInfo = (creds, id) => cached(creds, `movie:info:${id}`, async () => {
