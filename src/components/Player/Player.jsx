@@ -940,7 +940,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 aria-label="Closed captions (C)"
                                 aria-pressed={captions.on}
                                 title={captions.on ? 'Turn off closed captions (C)' : 'Turn on closed captions (C)'}
-                                className={`px-2 py-1 rounded-md border-2 text-xs font-bold leading-none tracking-wide transition ${captions.on
+                                className={`px-1.5 py-1 rounded-md border-2 text-xs font-bold leading-none transition ${captions.on
                                     ? 'bg-white text-black border-white'
                                     : 'text-white/80 border-white/60 hover:text-white hover:border-white hover:bg-white/10'}`}
                             >
