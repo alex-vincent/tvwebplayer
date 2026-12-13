@@ -32,11 +32,42 @@ export const LEAGUES = [
     { id: 'laliga', label: 'LaLiga', path: 'soccer/esp.1', rights: ['bein'] },
     { id: 'seriea', label: 'Serie A', path: 'soccer/ita.1', rights: ['bein'] },
     { id: 'bundesliga', label: 'Bundesliga', path: 'soccer/ger.1', rights: ['bein'] },
+    { id: 'dfbpokal', label: 'DFB-Pokal', path: 'soccer/ger.dfb_pokal' },
     { id: 'ligue1', label: 'Ligue 1', path: 'soccer/fra.1', rights: ['bein', 'ligue 1+'] },
     { id: 'mls', label: 'MLS', path: 'soccer/usa.1' },
+    { id: 'worldcup', label: 'World Cup', path: 'soccer/fifa.world', rights: ['bein'] },
+    { id: 'nations', label: 'Nations League', path: 'soccer/uefa.nations' },
+    { id: 'euroq', label: 'Euro Qualifying', path: 'soccer/uefa.euroq' },
+    { id: 'wcq', label: 'World Cup Qualifying', path: 'soccer/fifa.worldq.uefa' },
+    { id: 'friendly', label: 'Friendlies', path: 'soccer/fifa.friendly' },
+    // tennis: the draw of each tournament to show (ESPN's ATP feed also has the women's draws at Slams)
+    { id: 'atp', label: 'ATP', path: 'tennis/atp', tennis: 'mens-singles' },
+    { id: 'wta', label: 'WTA', path: 'tennis/wta', tennis: 'womens-singles' },
     { id: 'ufc', label: 'UFC', path: 'mma/ufc' },
     { id: 'f1', label: 'Formula 1', path: 'racing/f1', rights: ['canal+'] },
 ];
+
+/**
+ * What a team or player you follow belongs to. Soccer clubs and national teams play in several
+ * competitions, and tennis players on both tours' feeds, under the same ESPN id: following one
+ * follows them everywhere. Elsewhere it's the league (NFL and college teams share ids).
+ */
+const scopeOf = (league) => {
+    const sport = league.path.split('/')[0];
+    return sport === 'soccer' || sport === 'tennis' ? sport : league.id;
+};
+
+/** The key a team or player is followed by: 'soccer:359', 'tennis:3343', 'nba:18'. */
+export const teamKey = (leagueId, id) => {
+    const league = LEAGUES.find((l) => l.id === leagueId);
+    return `${league ? scopeOf(league) : leagueId}:${id}`;
+};
+
+/** The leagues to look in for the next games of the teams you follow. */
+export const followedLeagues = (followed) => {
+    const scopes = new Set(followed.map((f) => teamKey(f.league, f.id).split(':')[0]));
+    return LEAGUES.filter((l) => scopes.has(scopeOf(l))).map((l) => l.id);
+};
 
 /* ------------------------------------------------------------------ text */
 
@@ -175,6 +206,30 @@ const CLUB_NAMES = {
     'PSV Eindhoven': ['PSV', 'آيندهوفن'],
     'Shakhtar Donetsk': ['شاختار'],
     'Sporting CP': ['Sporting Portugal', 'Sporting Lisbon', 'Sporting Lisbonne', 'سبورتينغ لشبونة'],
+    // National teams: French, German and Arabic names
+    'Argentina': ['Argentine', 'Argentinien', 'الأرجنتين'],
+    'Austria': ['Autriche', 'Österreich', 'النمسا'],
+    'Belgium': ['Belgique', 'Belgien', 'بلجيكا'],
+    'Brazil': ['Brésil', 'Brasilien', 'البرازيل'],
+    'Croatia': ['Croatie', 'Kroatien', 'كرواتيا'],
+    'Czechia': ['Czech Republic', 'Tchéquie', 'Tschechien', 'التشيك'],
+    'Denmark': ['Danemark', 'Dänemark', 'الدنمارك'],
+    'England': ['Angleterre', 'إنجلترا'],
+    'France': ['Frankreich', 'فرنسا'],
+    'Germany': ['Allemagne', 'Deutschland', 'ألمانيا'],
+    'Italy': ['Italie', 'Italien', 'إيطاليا'],
+    'Morocco': ['Maroc', 'Marokko', 'المغرب'],
+    'Netherlands': ['Holland', 'Pays-Bas', 'Niederlande', 'هولندا'],
+    'Norway': ['Norvège', 'Norwegen', 'النرويج'],
+    'Poland': ['Pologne', 'Polen', 'بولندا'],
+    'Portugal': ['البرتغال'],
+    'Scotland': ['Écosse', 'Schottland', 'اسكتلندا'],
+    'Spain': ['Espagne', 'Spanien', 'إسبانيا'],
+    'Sweden': ['Suède', 'Schweden', 'السويد'],
+    'Switzerland': ['Suisse', 'Schweiz', 'سويسرا'],
+    'Türkiye': ['Turkey', 'Turquie', 'Türkei', 'تركيا'],
+    'United States': ['USA', 'USMNT', 'États-Unis', 'الولايات المتحدة'],
+    'Wales': ['Pays de Galles', 'ويلز'],
 };
 const clubNames = new Map(Object.entries(CLUB_NAMES).map(([name, others]) => [norm(name), others]));
 
@@ -192,6 +247,19 @@ const grandPrixAliases = (name) => {
     const one = words.slice(at - 1, at).join(' ');
     const two = words.slice(Math.max(0, at - 2), at).join(' ');
     return uniq([`${one} grand prix`, `${two} grand prix`, `${two} gp`]);
+};
+
+/** "Félix Auger-Aliassime" -> ["felix auger aliassime", "auger aliassime", "aliassime"] */
+const playerAliases = (athlete) => {
+    const words = norm(athlete.displayName).split(' ');
+    return uniq([words.join(' '), words.slice(1).join(' '), words[words.length - 1]])
+        .filter((a) => a.length >= 4);
+};
+
+/** "Bybit Stockholm Open" -> ["bybit stockholm open", "stockholm open"] (sponsors come first) */
+const tournamentAliases = (name) => {
+    const words = norm(name).split(' ');
+    return uniq([words.join(' '), words.length >= 3 ? words.slice(1).join(' ') : '']).filter((a) => a.length >= 6);
 };
 
 /** Rules a text must satisfy to be about this game: any rule, with every group in it present. */
@@ -232,7 +300,7 @@ const fetchLeagueDate = (league, date, maxAge) => {
     if (hit && Date.now() - hit.at < maxAge) return hit.promise;
     const promise = fetch(`${ESPN}/${league.path}/scoreboard?dates=${date}`)
         .then((r) => (r.ok ? r.json() : { events: [] }))
-        .then((j) => (j.events || []).map((e) => toGame(league, e)).filter(Boolean))
+        .then((j) => (j.events || []).flatMap((e) => (league.tennis ? toMatches(league, e) : [toGame(league, e)])).filter(Boolean))
         .catch(() => {
             cache.delete(key);
             return [];
@@ -252,7 +320,7 @@ const toGame = (league, event) => {
     const teams = competitors.length === 2 && competitors.every((c) => c.team)
         ? competitors
             .map((c) => ({
-                key: `${league.id}:${c.team.id}`,
+                key: teamKey(league.id, c.team.id),
                 league: league.id,
                 id: c.team.id,
                 name: c.team.displayName,
@@ -290,6 +358,64 @@ const toGame = (league, event) => {
     };
 };
 
+/**
+ * A tennis tournament's singles matches, as games with the two players as their teams. Each player's
+ * score is the sets they've won, and `sets` the games of each set ({ value, tiebreak, won }).
+ */
+const toMatches = (league, event) => (event.groupings || [])
+    .filter((g) => g.grouping?.slug === league.tennis)
+    .flatMap((g) => g.competitions || [])
+    .map((comp) => {
+        const players = comp.competitors || [];
+        if (players.length !== 2 || !players.every((c) => c.athlete)) return null;
+        const status = comp.status?.type || {};
+        const teams = players
+            .map((c) => ({
+                key: teamKey(league.id, c.id),
+                league: league.id,
+                id: c.id,
+                name: c.athlete.displayName,
+                short: c.athlete.shortName || c.athlete.displayName,
+                abbr: c.athlete.displayName.split(' ').map((w) => w[0]).join('').slice(0, 3),
+                logo: c.athlete.flag?.href,
+                seed: c.curatedRank?.current,
+                score: String((c.linescores || []).filter((s) => s.winner).length),
+                sets: (c.linescores || []).map((s) => ({ value: s.value, tiebreak: s.tiebreak, won: !!s.winner })),
+                home: c.homeAway === 'home',
+                winner: !!c.winner,
+                aliases: playerAliases(c.athlete),
+            }))
+            .sort((a, b) => Number(a.home) - Number(b.home));
+        const round = comp.round?.displayName || '';
+        // Both players' names; from the quarterfinals on, when few matches are played at once,
+        // a programme naming the tournament too (guides often don't name the players)
+        const rules = [[teams[0].aliases, teams[1].aliases]];
+        const late = /quarter|semi|final|group|robin/i.test(round) && !/qualif/i.test(round);
+        if (late) rules.push([tournamentAliases(event.name)]);
+        return {
+            id: `${league.id}:${comp.id}`,
+            league,
+            name: `${teams[1].name} v ${teams[0].name}`,
+            shortName: `${teams[1].short} v ${teams[0].short}`,
+            tournament: event.name,
+            round,
+            startMs: Date.parse(comp.date || comp.startDate),
+            timeKnown: comp.timeValid !== false,
+            state: status.state || 'pre',
+            detail: status.shortDetail || status.detail || '',
+            halftime: false,
+            period: comp.status?.period || 0,
+            clock: 0,
+            teams,
+            broadcasts: uniq([
+                ...(comp.broadcasts || []).flatMap((b) => b.names || []),
+                ...(comp.geoBroadcasts || []).map((g) => g.media?.shortName),
+            ]),
+            venue: [comp.venue?.court, comp.venue?.fullName].filter(Boolean).join(', '),
+            rules,
+        };
+    });
+
 /** All leagues' games that start on the local day beginning at dayStart, sorted by time. */
 export const fetchDay = async (dayStart, { live = false } = {}) => {
     const maxAge = live ? MINUTE : 30 * MINUTE;
@@ -311,7 +437,10 @@ export const fetchAhead = async (leagueIds, fromDay, days) => {
     const until = fromDay + days * DAY;
     const today = etDate(Date.now());
     const dates = uniq(Array.from({ length: days }, (_, i) => espnDatesFor(fromDay + i * DAY)).flat());
-    const lists = await Promise.all(leagues.flatMap((league) => dates.map((d) => fetchLeagueDate(league, d, d <= today ? MINUTE : 30 * MINUTE))));
+    // A tennis feed has every tournament on that date, whole, and they last a week or more:
+    // every third date finds them all (and a Slam's feed is big)
+    const datesOf = (league) => (league.tennis ? dates.filter((_, i) => i % 3 === 0 || i === dates.length - 1) : dates);
+    const lists = await Promise.all(leagues.flatMap((league) => datesOf(league).map((d) => fetchLeagueDate(league, d, d <= today ? MINUTE : 30 * MINUTE))));
     const seen = new Set();
     return lists.flat()
         .filter((g) => Number.isFinite(g.startMs) && g.startMs >= fromDay && g.startMs < until)
@@ -320,6 +449,7 @@ export const fetchAhead = async (leagueIds, fromDay, days) => {
 };
 
 export const isSoccer = (game) => game.league.path.startsWith('soccer/');
+export const isTennis = (game) => !!game.league.tennis;
 
 // Periods and their length in minutes, for leagues whose clock counts down
 const PERIODS = { nfl: [4, 15], ncaaf: [4, 15], cfl: [4, 15], nba: [4, 12], wnba: [4, 10], ncaam: [2, 20], nhl: [3, 20] };
