@@ -27,6 +27,7 @@ export const useVodStore = create(
             vodMinimized: false, // playing in the bar at the bottom while you browse
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
             myList: [], // [{ type, id, source, name, poster, year, rating }]
+            hiddenResume: {}, // { 'series:12' | 'movie:3': time } taken off Continue watching (until watched again)
             mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
 
             addMediaServer: (server) => set((s) => ({
@@ -67,7 +68,17 @@ export const useVodStore = create(
             setSearch: (search) => set({ search, detail: null }),
             setSort: (sort) => set({ sort }),
 
-            openDetail: (item) => set({ detail: { type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext } }),
+            // versions: other copies of the same title (see mergeVersions); categoryId: for "More like this"
+            openDetail: (item) => set({
+                detail: {
+                    type: item.type, id: item.id, source: item.source || 'xtream', name: item.name, poster: item.poster, ext: item.ext,
+                    versions: item.versions || null, categoryId: item.categoryId ?? null,
+                },
+            }),
+            // Another copy of the open title, keeping the list of copies
+            switchVersion: (version) => set((s) => (s.detail
+                ? { detail: { ...s.detail, ...version, source: version.source || 'xtream', versions: s.detail.versions } }
+                : {})),
             closeDetail: () => set({ detail: null }),
 
             /**
@@ -100,7 +111,27 @@ export const useVodStore = create(
                 delete progress[key];
                 return { progress };
             }),
-            clearProgress: () => set({ progress: {} }),
+            clearProgress: () => set({ progress: {}, hiddenResume: {} }),
+
+            /** Marks titles watched: entries are play items (see playVod), saved as played to the end. */
+            markWatched: (items) => set((s) => {
+                const progress = { ...s.progress };
+                const now = Date.now();
+                // In order, so the last one counts as the latest (where a series picks up)
+                items.forEach((item, i) => {
+                    const { startAt, subtitleChoice, ...info } = item;
+                    const dur = progress[item.key]?.dur || Math.floor(item.durationSecs || 0) || 1;
+                    progress[item.key] = { ...progress[item.key], ...info, pos: dur, dur, updated: now + i };
+                });
+                return { progress };
+            }),
+            markUnwatched: (keys) => set((s) => {
+                const progress = { ...s.progress };
+                keys.forEach((k) => delete progress[k]);
+                return { progress };
+            }),
+            /** Takes a movie or series off Continue watching until it's watched again. */
+            hideResume: (group) => set((s) => ({ hiddenResume: { ...s.hiddenResume, [group]: Date.now() } })),
 
             toggleMyList: (item) => set((s) => {
                 const key = vodKey(item.type, item.id);
@@ -124,6 +155,7 @@ export const useVodStore = create(
                 sort: s.sort,
                 progress: s.progress,
                 myList: s.myList,
+                hiddenResume: s.hiddenResume,
                 mediaServers: s.mediaServers,
             }),
         }
@@ -139,19 +171,29 @@ export const loadVodState = () => new Promise((resolve) => {
 /** Fraction watched (0–1) for a progress entry. */
 export const progressFraction = (entry) => (entry?.dur ? Math.min(1, entry.pos / entry.dur) : 0);
 
-/** Unfinished titles, most recent first; one entry per series (its latest episode). */
-export const continueWatching = (progress) => {
+/** The Continue watching group of a progress entry: its series, or the movie. */
+export const resumeGroup = (entry) => (entry.series ? `series:${entry.series.source || entry.source || 'xtream'}:${entry.series.id}` : entry.key);
+
+/**
+ * Continue watching, most recent first, one entry per series: its latest episode. Unfinished
+ * movies and episodes, plus series whose latest episode was finished (`finished: true`: the
+ * home page looks up the next one). Titles taken off the row stay off until watched again.
+ */
+export const continueWatching = (progress, hidden = {}) => {
     const seen = new Set();
     return Object.entries(progress)
-        .filter(([, e]) => e.dur && e.pos > 30 && e.pos / e.dur < WATCHED_AT)
-        .sort((a, b) => b[1].updated - a[1].updated)
-        .filter(([, e]) => {
-            const group = e.series ? `series:${e.series.id}` : e.key;
+        .map(([key, e]) => ({ ...e, key }))
+        .filter((e) => e.dur)
+        .sort((a, b) => b.updated - a.updated)
+        .filter((e) => {
+            const group = resumeGroup(e);
             if (seen.has(group)) return false;
             seen.add(group);
             return true;
         })
-        .map(([key, e]) => ({ ...e, key }));
+        .filter((e) => !(hidden[resumeGroup(e)] >= e.updated))
+        .map((e) => ({ ...e, finished: e.pos / e.dur >= WATCHED_AT }))
+        .filter((e) => (e.finished ? !!e.series : e.pos > 30));
 };
 
 /** Whether Movies & Series can be shown: enabled in settings, with an Xtream login or a media server. */

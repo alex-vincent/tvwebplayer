@@ -150,11 +150,12 @@ const normalizeItem = (server, sourceId, item) => ({
     rating: rating(item),
     year: year(item),
     ext: container(item),
+    tmdb: item.ProviderIds?.Tmdb ? String(item.ProviderIds.Tmdb) : null,
     added: item.DateCreated ? Date.parse(item.DateCreated) / 1000 : 0,
     num: 0,
 });
 
-const ITEM_FIELDS = 'ProductionYear,PremiereDate,CommunityRating,DateCreated,MediaSources,ImageTags';
+const ITEM_FIELDS = 'ProductionYear,PremiereDate,CommunityRating,DateCreated,MediaSources,ImageTags,ProviderIds';
 const KIND = { movie: 'Movie', series: 'Series' };
 const LIBRARY = { movie: ['movies', 'homevideos', 'mixed', ''], series: ['tvshows', 'mixed', ''] };
 

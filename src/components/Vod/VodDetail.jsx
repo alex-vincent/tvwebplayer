@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
-import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
-import { getSource } from '../../utils/vodSources';
-import { Poster, RatingBadge, posterThumb } from './PosterGrid';
-import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Download, Subtitles, ChevronDown } from 'lucide-react';
+import { formatDuration, formatClock, vodKey, sortItems } from '../../utils/xtreamVod';
+import { getSource, categoryKey } from '../../utils/vodSources';
+import { displayName, qualityTags, tidyList, mergeVersions, versionLabel } from '../../utils/vodTitles';
+import { Poster, RatingBadge, posterThumb, PosterCard, titleProgress } from './PosterGrid';
+import { PosterRow, useVodCategories } from './vodShared';
+import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Circle, Download, Subtitles, ChevronDown, Layers } from 'lucide-react';
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
 import { checkPlayability } from '../../utils/playability';
+import { defaultFile, episodeFile, fileLabel, qualityOptions } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
 /** Loads movie or series details for the open page. */
@@ -70,11 +73,11 @@ const Hero = ({ detail, info, meta, actions, notice, extra }) => {
                 <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-start">
                     <Poster src={posterThumb(poster, 'w342')} alt="" className="w-36 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
                     <div className="min-w-0 flex-1 text-white">
-                        <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{info?.name || detail.name}</h1>
+                        <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{displayName(info?.name || detail.name)}</h1>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-3 text-sm text-white/75">
                             {meta.filter(Boolean).map((m, i) => <span key={i} className="flex items-center gap-3">{i > 0 && <span className="text-white/30" aria-hidden="true">•</span>}{m}</span>)}
                         </div>
-                        {info?.genre && <p className="mt-2 text-sm text-white/60">{info.genre}</p>}
+                        {info?.genre && <p className="mt-2 text-sm text-white/60">{tidyList(info.genre)}</p>}
                         <div className="flex flex-wrap gap-3 mt-6">{actions}</div>
                         {notice}
                         {info?.plot && <p className="mt-6 max-w-3xl text-[0.9375rem] leading-relaxed text-white/85">{info.plot}</p>}
@@ -122,27 +125,48 @@ const LoadState = ({ loading, error, retry }) => (
 
 /* ---------- File details & download ---------- */
 
-/** Loads the file's details (size, tracks…) once the page is open. */
-const useFileInfo = (detail, type, id, ext) => {
+/** Loads the file's details (size, tracks…) once the page is open. `fileId`: one of the title's files. */
+const useFileInfo = (detail, type, id, ext, fileId) => {
     const [state, setState] = useState({ info: null, loading: true });
     useEffect(() => {
         let cancelled = false;
         const source = getSource(detail.source);
         if (!source?.fileInfo || !id) { setState({ info: null, loading: false }); return undefined; }
         setState({ info: null, loading: true });
-        source.fileInfo(type, id, ext).then(
+        source.fileInfo(type, id, ext, fileId).then(
             (info) => { if (!cancelled) setState({ info, loading: false }); },
             () => { if (!cancelled) setState({ info: null, loading: false }); },
         );
         return () => { cancelled = true; };
-    }, [detail.source, type, id, ext]);
+    }, [detail.source, type, id, ext, fileId]);
     return state;
 };
 
+/**
+ * Every file of a title, for sources that keep several (Silo: often a 4K and a 1080p copy):
+ * { files: [{ fileId, ext, resolution, info }], loading, supported }.
+ */
+const useFiles = (detail, type, id) => {
+    const supported = !!getSource(detail.source)?.fileVersions;
+    const [state, setState] = useState({ files: [], loading: supported });
+    useEffect(() => {
+        const source = getSource(detail.source);
+        if (!source?.fileVersions || !id) { setState({ files: [], loading: false }); return undefined; }
+        let cancelled = false;
+        setState({ files: [], loading: true });
+        source.fileVersions(type, id).then(
+            (files) => { if (!cancelled) setState({ files, loading: false }); },
+            () => { if (!cancelled) setState({ files: [], loading: false }); },
+        );
+        return () => { cancelled = true; };
+    }, [detail.source, type, id]);
+    return { ...state, supported };
+};
+
 /** Opens the original file so the browser downloads it (links may be short-lived: fetched on click). */
-const startDownload = async (detail, type, id, ext) => {
+const startDownload = async (detail, type, id, ext, fileId) => {
     const source = getSource(detail.source);
-    const url = await source?.downloadUrl?.(type, id, ext);
+    const url = await source?.downloadUrl?.(type, id, ext, fileId);
     if (!url) return;
     const a = document.createElement('a');
     a.href = url;
@@ -160,7 +184,7 @@ const startDownload = async (detail, type, id, ext) => {
  * Once the details say this browser can't play it (or only without sound), it becomes a
  * warning. Play stays available: the check can be wrong.
  */
-const PlayNotice = ({ check, detail, type, id, ext, title }) => {
+const PlayNotice = ({ check, detail, type, id, ext, fileId, title }) => {
     const source = getSource(detail.source);
     if (!check) {
         // Xtream links need the file type, which may only arrive with the title's info
@@ -168,7 +192,7 @@ const PlayNotice = ({ check, detail, type, id, ext, title }) => {
         return (
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="text-xs text-white/60">Or watch outside the browser:</span>
-                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext)} title={title} className="!items-start" />
+                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext, fileId)} title={title} className="!items-start" />
             </div>
         );
     }
@@ -180,18 +204,20 @@ const PlayNotice = ({ check, detail, type, id, ext, title }) => {
                     <span className="font-semibold">{check.level === 'none' ? 'This probably won\'t play in this browser.' : 'This will probably play without sound here.'}</span>{' '}
                     {check.reason}. Watch it in VLC instead (Microsoft Edge or Safari may also manage).
                 </p>
-                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext)} title={title} className="!items-start" />
+                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext, fileId)} title={title} className="!items-start" />
             </div>
         </div>
     );
 };
 
 /** Small quality badges for the title area: 4K, Dolby Vision, DTS-HD MA 5.1… */
-const qualityBadges = (info) => {
-    if (!info) return [];
+const qualityBadges = (info, name) => {
     const badge = (text) => <span className="px-1.5 py-px rounded border border-white/30 text-[0.6875rem] font-semibold tracking-wide text-white/85">{text}</span>;
-    const res = info.video && resolutionLabel(info.video.width, info.video.height);
-    return [res && badge(res), info.video?.hdr && badge(info.video.hdr), info.audio[0]?.label && badge(info.audio[0].label)].filter(Boolean);
+    const res = info?.video && resolutionLabel(info.video.width, info.video.height);
+    const hdr = info?.video?.hdr;
+    // Until the file says otherwise, what the provider's name says ("4K: …")
+    const named = qualityTags(name).filter((t) => t !== res && t !== hdr && !(res && /^(4K|8K|HD|SD)$/.test(t)));
+    return [res && badge(res), hdr && badge(hdr), ...named.map((t) => badge(t)), info?.audio[0]?.label && badge(info.audio[0].label)].filter(Boolean);
 };
 
 const MoreList = ({ items, shown = 3 }) => {
@@ -210,7 +236,7 @@ const MoreList = ({ items, shown = 3 }) => {
 };
 
 /** What the file is, in the title column (no card): video, audio, and the file with a Download button. */
-const FileFacts = ({ detail, type, id, ext, fileInfo }) => {
+const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
     const { info, loading } = fileInfo;
     const [busy, setBusy] = useState(false);
     const v = info?.video;
@@ -232,7 +258,7 @@ const FileFacts = ({ detail, type, id, ext, fileInfo }) => {
                         {fileLine && <dd className="text-white/80">{fileLine}</dd>}
                         <dd>
                             <button
-                                onClick={async () => { setBusy(true); try { await startDownload(detail, type, id, ext); } finally { setBusy(false); } }}
+                                onClick={async () => { setBusy(true); try { await startDownload(detail, type, id, ext, fileId); } finally { setBusy(false); } }}
                                 disabled={busy}
                                 className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-1 rounded-md text-white/90 bg-white/10 hover:bg-white/20 text-xs font-semibold transition disabled:opacity-60"
                             >
@@ -243,6 +269,146 @@ const FileFacts = ({ detail, type, id, ext, fileInfo }) => {
                     </div>
                 </dl>
             )}
+        </div>
+    );
+};
+
+/** A pill button with a menu of choices, closed by any click outside. */
+const MenuButton = ({ icon: Icon, label, options, isSelected, onPick }) => {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (!open) return undefined;
+        const close = () => setOpen(false);
+        window.addEventListener('click', close);
+        return () => window.removeEventListener('click', close);
+    }, [open]);
+    return (
+        <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+                onClick={() => setOpen(!open)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98]"
+            >
+                <Icon size={18} aria-hidden="true" />
+                <span className="max-w-[18rem] truncate">{label}</span>
+                <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+            {open && (
+                <ul role="menu" className="absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                    {options.map((o, i) => {
+                        const selected = isSelected(o.value);
+                        return (
+                            <li key={i} role="none">
+                                <button
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                    onClick={() => { onPick(o.value); setOpen(false); }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
+                                >
+                                    <Check size={15} className={`flex-shrink-0 ${selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'}`} aria-hidden="true" />
+                                    <span className="truncate">{o.label}</span>
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </div>
+    );
+};
+
+/**
+ * "4K · HDR10 · HEVC · 81.8 GB ▾": the title's copies (see mergeVersions) and, for the open copy,
+ * each of its files when its source keeps several (Silo). Hidden when there's only one.
+ */
+const VersionPicker = ({ detail, files = [], file, onPickFile }) => {
+    const switchVersion = useVodStore((s) => s.switchVersion);
+    const copies = detail.versions?.length ? detail.versions : [detail];
+    const manySources = new Set(copies.map((v) => v.source || 'xtream')).size > 1;
+    const isCurrent = (v) => (v.source || 'xtream') === (detail.source || 'xtream') && String(v.id) === String(detail.id);
+    const options = copies.flatMap((v) => {
+        const sourceLabel = getSource(v.source)?.label;
+        if (isCurrent(v) && files.length > 1) {
+            return files.map((f) => ({ value: { copy: v, file: f }, label: [fileLabel(f), manySources && sourceLabel].filter(Boolean).join(' · ') }));
+        }
+        return [{ value: { copy: v }, label: versionLabel(v, sourceLabel) }];
+    });
+    if (options.length < 2) return null;
+    const isSelected = ({ copy, file: f }) => isCurrent(copy) && (!f || f.fileId === file?.fileId);
+    const selected = options.find((o) => isSelected(o.value)) || options[0];
+    return (
+        <MenuButton
+            icon={Layers}
+            label={selected.label}
+            options={options}
+            isSelected={isSelected}
+            onPick={({ copy, file: f }) => {
+                if (!isCurrent(copy)) switchVersion(copy);
+                else if (f) onPickFile?.(f.fileId);
+            }}
+        />
+    );
+};
+
+/** "4K · HEVC ▾" on a series page: which of each episode's files to play (Silo). */
+const QualityPicker = ({ options, value, onChange }) => {
+    if (options.length < 2) return null;
+    const current = options.find((o) => o.value === value) || options[0];
+    return (
+        <MenuButton
+            icon={Layers}
+            label={current.label}
+            options={options}
+            isSelected={(v) => v === current.value}
+            onPick={onChange}
+        />
+    );
+};
+
+const WatchedButton = ({ watched, onToggle }) => (
+    <ActionButton icon={watched ? CheckCircle2 : Circle} onClick={onToggle} aria-pressed={watched} title={watched ? 'Mark as not watched' : 'Mark as watched'}>
+        {watched ? 'Watched' : 'Mark watched'}
+    </ActionButton>
+);
+
+/** "More in Action": other titles from the category this one was opened from. */
+const MoreLikeThis = ({ detail }) => {
+    const { openDetail, progress } = useVodStore(useShallow((s) => ({ openDetail: s.openDetail, progress: s.progress })));
+    const { categories } = useVodCategories(detail.type);
+    const [items, setItems] = useState(null);
+    const categoryId = detail.categoryId;
+
+    useEffect(() => {
+        const source = getSource(detail.source);
+        if (categoryId == null || !source) return undefined;
+        let cancelled = false;
+        const load = source.page
+            ? source.page(detail.type, categoryId, 'added', 0).then((p) => p.items)
+            : source.items(detail.type, categoryId).then((list) => sortItems(list, 'added'));
+        const mine = new Set([detail, ...(detail.versions || [])].map((v) => `${v.source || 'xtream'}|${v.id}`));
+        load.then(
+            (list) => {
+                if (cancelled) return;
+                const others = mergeVersions(list).filter((x) => ![x, ...(x.versions || [])].some((v) => mine.has(`${v.source || 'xtream'}|${v.id}`)));
+                setItems(others.slice(0, 20));
+            },
+            () => !cancelled && setItems([]),
+        );
+        return () => { cancelled = true; };
+    }, [detail, categoryId]);
+
+    if (!items?.length) return null;
+    const name = categories.find((c) => c.id === categoryKey(detail.source || 'xtream', categoryId))?.name;
+    return (
+        <div className="px-4 sm:px-8 pb-10">
+            <PosterRow title={name ? `More in ${name}` : 'More like this'}>
+                {items.map((item) => (
+                    <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
+                        <PosterCard item={item} onOpen={(x) => openDetail({ ...x, categoryId: x.categoryId ?? categoryId })} progress={titleProgress(item, progress)} />
+                    </div>
+                ))}
+            </PosterRow>
         </div>
     );
 };
@@ -298,17 +464,27 @@ const SubtitlePicker = ({ subtitles, value, onChange }) => {
 
 const MovieDetail = ({ detail }) => {
     const { info, loading, error, retry } = useInfo(detail);
-    const { entry, playVod } = useVodStore(useShallow((s) => ({ entry: s.progress[vodKey('movie', detail.id)], playVod: s.playVod })));
+    const { entry, playVod, markWatched, markUnwatched } = useVodStore(useShallow((s) => ({
+        entry: s.progress[vodKey('movie', detail.id)], playVod: s.playVod, markWatched: s.markWatched, markUnwatched: s.markUnwatched,
+    })));
     const fraction = progressFraction(entry);
     const canResume = entry && entry.pos > 30 && fraction < WATCHED_AT;
+    const watched = fraction >= WATCHED_AT;
 
-    const play = (startAt) => playVod({
+    // Sources with several files per title (Silo): the one picked, else the default this browser plays
+    const files = useFiles(detail, 'movie', detail.id);
+    const [fileId, setFileId] = useState(null);
+    const file = files.files.find((f) => f.fileId === fileId) || defaultFile(files.files);
+    const ext = file?.ext || info?.ext || detail.ext;
+
+    const playItem = (startAt) => ({
         key: vodKey('movie', detail.id),
         type: 'movie',
         id: detail.id,
         source: detail.source,
-        ext: info?.ext || detail.ext,
-        title: info?.name || detail.name,
+        ext,
+        fileId: file?.fileId || null,
+        title: displayName(info?.name || detail.name),
         subtitle: info?.year ? String(info.year) : '',
         poster: info?.poster || detail.poster,
         backdrop: info?.backdrop || '',
@@ -316,11 +492,15 @@ const MovieDetail = ({ detail }) => {
         startAt,
         subtitleChoice: subtitle, // subtitles picked on this page (null = off)
     });
+    const play = (startAt) => playVod(playItem(startAt));
+    const toggleWatched = () => (watched ? markUnwatched([playItem(0).key]) : markWatched([playItem(0)]));
 
-    const fileInfo = useFileInfo(detail, 'movie', detail.id, info?.ext || detail.ext);
-    const playCheck = useMemo(() => checkPlayability(fileInfo.info, info?.ext || detail.ext), [fileInfo.info, info?.ext, detail.ext]);
+    // A source that lists its files describes them already; others are asked (or the file read)
+    const remoteInfo = useFileInfo(detail, 'movie', files.supported ? null : detail.id, ext);
+    const fileInfo = files.supported ? { info: file?.info || null, loading: files.loading } : remoteInfo;
+    const playCheck = useMemo(() => checkPlayability(fileInfo.info, ext), [fileInfo.info, ext]);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
-    const item = { type: 'movie', id: detail.id, source: detail.source, ext: info?.ext || detail.ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
+    const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating };
 
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
@@ -328,21 +508,22 @@ const MovieDetail = ({ detail }) => {
                 detail={detail}
                 info={info}
                 meta={[info?.year, formatDuration(info?.durationSecs || fileInfo.info?.durationSecs), info?.rating && <RatingBadge rating={info.rating} />,
-                    ...qualityBadges(fileInfo.info),
-                    fraction >= WATCHED_AT && <span className="inline-flex items-center gap-1 text-emerald-400"><CheckCircle2 size={14} aria-hidden="true" />Watched</span>]}
+                    ...qualityBadges(fileInfo.info, detail.name)]}
                 actions={(
                     <>
-                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={loading && !detail.ext}>
+                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading}>
                             {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
                         </ActionButton>
                         {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
+                        <VersionPicker detail={detail} files={files.files} file={file} onPickFile={setFileId} />
                         <SubtitlePicker subtitles={fileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
+                        <WatchedButton watched={watched} onToggle={toggleWatched} />
                         <TrailerButton id={info?.trailer} />
                     </>
                 )}
-                notice={!error && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={info?.ext || detail.ext} title={info?.name || detail.name} />}
-                extra={!error && <FileFacts detail={detail} type="movie" id={detail.id} ext={info?.ext || detail.ext} fileInfo={fileInfo} />}
+                notice={!error && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={displayName(info?.name || detail.name)} />}
+                extra={!error && <FileFacts detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo} />}
             />
             {canResume && (
                 <div className="px-4 sm:px-8 -mt-4 mb-6 max-w-md">
@@ -351,37 +532,49 @@ const MovieDetail = ({ detail }) => {
                 </div>
             )}
             <LoadState loading={loading} error={error} retry={retry} />
+            <MoreLikeThis detail={detail} />
         </div>
     );
 };
 
 /* ---------- Series ---------- */
 
-export const episodeItem = (series, ep, startAt = 0, subtitle = null) => ({
-    key: vodKey('episode', ep.id),
-    type: 'episode',
-    id: ep.id,
-    ext: ep.ext,
-    title: ep.title,
-    subtitle: `S${ep.season}:E${ep.episode}`,
-    poster: series.poster,
-    backdrop: ep.image || series.backdrop || '',
-    durationSecs: ep.durationSecs,
-    source: series.source,
-    series: { id: series.id, name: series.name, poster: series.poster, source: series.source },
-    season: ep.season,
-    episode: ep.episode,
-    startAt,
-    subtitleChoice: subtitle,
-});
+/**
+ * A play item for an episode. `quality` ('2160p', '1080p'…) picks which of its files to play
+ * when the source keeps several (Silo); the next episode keeps the same quality.
+ */
+export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = null) => {
+    const file = episodeFile(ep, quality);
+    return {
+        key: vodKey('episode', ep.id),
+        type: 'episode',
+        id: ep.id,
+        ext: file?.ext || ep.ext,
+        fileId: file?.fileId || null,
+        quality: quality || file?.resolution || null,
+        title: ep.title,
+        subtitle: `S${ep.season}:E${ep.episode}`,
+        poster: series.poster,
+        backdrop: ep.image || series.backdrop || '',
+        durationSecs: ep.durationSecs,
+        source: series.source,
+        series: { id: series.id, name: series.name, poster: series.poster, source: series.source },
+        season: ep.season,
+        episode: ep.episode,
+        startAt,
+        subtitleChoice: subtitle,
+    };
+};
 
 const SeriesDetail = ({ detail }) => {
     const { info, loading, error, retry } = useInfo(detail);
-    const { progress, playVod } = useVodStore(useShallow((s) => ({ progress: s.progress, playVod: s.playVod })));
+    const { progress, playVod, markWatched, markUnwatched } = useVodStore(useShallow((s) => ({
+        progress: s.progress, playVod: s.playVod, markWatched: s.markWatched, markUnwatched: s.markUnwatched,
+    })));
     const [season, setSeason] = useState(null);
 
     const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
-    const series = { id: detail.id, source: detail.source, name: info?.name || detail.name, poster: info?.poster || detail.poster, backdrop: info?.backdrop };
+    const series = { id: detail.id, source: detail.source, name: displayName(info?.name || detail.name), poster: info?.poster || detail.poster, backdrop: info?.backdrop };
 
     // Where to pick up: the last episode touched, or the one after it if it was finished
     const upNext = useMemo(() => {
@@ -405,9 +598,21 @@ const SeriesDetail = ({ detail }) => {
     }, [info, upNext, season]);
 
     const current = info?.seasons.find((s) => s.number === season) || info?.seasons[0];
+    // Which file of each episode to play, when there are several (Silo): picked here, else the
+    // resolution this browser plays best for the episode "Play/Continue" would start
+    // (judged from that episode's full file details: its audio decides as much as its video)
+    const [pickedQuality, setQuality] = useState(null);
+    const upFiles = useFiles(detail, 'episode', upNext?.ep.id);
+    const quality = pickedQuality || defaultFile(upFiles.files)?.resolution || episodeFile(upNext?.ep, null)?.resolution || null;
+    const upFile = episodeFile(upNext?.ep, quality);
+    const qualities = useMemo(() => qualityOptions(upNext?.ep || episodes[0]), [upNext, episodes]);
     // Subtitle languages from the episode "Play/Continue" would start; the choice applies to any episode played from here
-    const epFileInfo = useFileInfo(detail, 'episode', upNext?.ep.id, upNext?.ep.ext);
-    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, upNext?.ep.ext), [epFileInfo.info, upNext?.ep.ext]);
+    const upExt = upFile?.ext || upNext?.ep.ext;
+    const remoteEpInfo = useFileInfo(detail, 'episode', upFiles.supported ? null : upNext?.ep.id, upExt);
+    const epFileInfo = upFiles.supported
+        ? { info: upFiles.files.find((f) => f.fileId === upFile?.fileId)?.info || null, loading: upFiles.loading }
+        : remoteEpInfo;
+    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, upExt), [epFileInfo.info, upExt]);
     const [subtitle, setSubtitle] = useState(null);
     const item = { type: 'series', id: detail.id, source: detail.source, name: series.name, poster: series.poster, year: info?.year, rating: info?.rating };
 
@@ -416,14 +621,17 @@ const SeriesDetail = ({ detail }) => {
             <Hero
                 detail={detail}
                 info={info}
-                meta={[info?.year, info && `${info.seasons.length} ${info.seasons.length === 1 ? 'season' : 'seasons'}`, info?.rating && <RatingBadge rating={info.rating} />]}
+                meta={[info?.year, info && `${info.seasons.length} ${info.seasons.length === 1 ? 'season' : 'seasons'}`, info?.rating && <RatingBadge rating={info.rating} />,
+                    ...qualityBadges(null, detail.name)]}
                 actions={(
                     <>
                         {upNext && (
-                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt, subtitle))}>
+                            <ActionButton primary icon={Play} onClick={() => playVod(episodeItem(series, upNext.ep, upNext.startAt, subtitle, quality))}>
                                 {upNext.resume ? 'Continue' : 'Play'} S{upNext.ep.season}:E{upNext.ep.episode}
                             </ActionButton>
                         )}
+                        <VersionPicker detail={detail} />
+                        <QualityPicker options={qualities} value={quality} onChange={setQuality} />
                         <SubtitlePicker subtitles={epFileInfo.info?.subtitles} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
                         <TrailerButton id={info?.trailer} />
@@ -435,7 +643,8 @@ const SeriesDetail = ({ detail }) => {
                         detail={detail}
                         type="episode"
                         id={upNext.ep.id}
-                        ext={upNext.ep.ext}
+                        ext={upExt}
+                        fileId={upFile?.fileId}
                         title={`${series.name} S${upNext.ep.season}:E${upNext.ep.episode}`}
                     />
                 )}
@@ -445,8 +654,9 @@ const SeriesDetail = ({ detail }) => {
 
             {current && (
                 <section className="px-4 sm:px-8 pb-12" aria-label="Episodes">
+                    <div className="flex items-center gap-3 mb-4">
                     {/* Season picker */}
-                    <div role="tablist" aria-label="Season" className="flex gap-2 overflow-x-auto pb-2 mb-4 custom-scrollbar">
+                    <div role="tablist" aria-label="Season" className="flex gap-2 overflow-x-auto pb-2 custom-scrollbar min-w-0 flex-1">
                         {info.seasons.map((s) => (
                             <button
                                 key={s.number}
@@ -461,6 +671,22 @@ const SeriesDetail = ({ detail }) => {
                             </button>
                         ))}
                     </div>
+                    {(() => {
+                        const seasonWatched = current.episodes.length > 0
+                            && current.episodes.every((ep) => progressFraction(progress[vodKey('episode', ep.id)]) >= WATCHED_AT);
+                        return (
+                            <button
+                                onClick={() => (seasonWatched
+                                    ? markUnwatched(current.episodes.map((ep) => vodKey('episode', ep.id)))
+                                    : markWatched(current.episodes.map((ep) => episodeItem(series, ep, 0, null, quality))))}
+                                className="flex-shrink-0 mb-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                            >
+                                {seasonWatched ? <CheckCircle2 size={15} className="text-emerald-500" aria-hidden="true" /> : <Circle size={15} aria-hidden="true" />}
+                                <span className="hidden sm:inline">{seasonWatched ? 'Season watched' : 'Mark season watched'}</span>
+                            </button>
+                        );
+                    })()}
+                    </div>
 
                     <ol className="space-y-2">
                         {current.episodes.map((ep) => {
@@ -471,7 +697,7 @@ const SeriesDetail = ({ detail }) => {
                             return (
                                 <li key={ep.id} className="relative">
                                     <button
-                                        onClick={() => playVod(episodeItem(series, ep, resumeAt, subtitle))}
+                                        onClick={() => playVod(episodeItem(series, ep, resumeAt, subtitle, quality))}
                                         className={`group w-full flex gap-4 p-3 pr-12 rounded-xl text-left transition ${isNext ? 'bg-tv-accent/10 ring-1 ring-tv-accent/40' : 'hover:bg-tv-surface'}`}
                                     >
                                         <div className="relative w-32 sm:w-44 aspect-video flex-shrink-0 rounded-lg overflow-hidden ring-1 ring-tv-border">
@@ -498,7 +724,18 @@ const SeriesDetail = ({ detail }) => {
                                         </div>
                                     </button>
                                     <button
-                                        onClick={() => startDownload(detail, 'episode', ep.id, ep.ext)}
+                                        onClick={() => (fraction >= WATCHED_AT
+                                            ? markUnwatched([vodKey('episode', ep.id)])
+                                            : markWatched([episodeItem(series, ep, 0, null, quality)]))}
+                                        aria-label={fraction >= WATCHED_AT ? `Mark episode ${ep.episode} as not watched` : `Mark episode ${ep.episode} as watched`}
+                                        aria-pressed={fraction >= WATCHED_AT}
+                                        title={fraction >= WATCHED_AT ? 'Mark as not watched' : 'Mark as watched'}
+                                        className={`absolute right-2 bottom-12 w-9 h-9 flex items-center justify-center rounded-full hover:bg-tv-hover transition ${fraction >= WATCHED_AT ? 'text-emerald-500' : 'text-tv-muted hover:text-tv-text'}`}
+                                    >
+                                        {fraction >= WATCHED_AT ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+                                    </button>
+                                    <button
+                                        onClick={() => { const f = episodeFile(ep, quality); startDownload(detail, 'episode', ep.id, f?.ext || ep.ext, f?.fileId); }}
                                         aria-label={`Download episode ${ep.episode}`}
                                         title="Download this episode"
                                         className="absolute right-2 bottom-3 w-9 h-9 flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
@@ -512,6 +749,7 @@ const SeriesDetail = ({ detail }) => {
                 </section>
             )}
             <LoadState loading={loading} error={error} retry={retry} />
+            <MoreLikeThis detail={detail} />
         </div>
     );
 };

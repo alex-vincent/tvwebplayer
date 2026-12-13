@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { useVodSources, searchAll } from '../../utils/vodSources';
+import { displayName, mergeVersions } from '../../utils/vodTitles';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
 import { Poster, RatingBadge, posterThumb } from '../Vod/PosterGrid';
 import { ArrowLeft, Search, X, Monitor, Clock, Loader2, Tv, Film, Clapperboard, List, ArrowRight } from 'lucide-react';
@@ -83,11 +84,11 @@ const TitleRow = ({ item, sourceLabel, onPick }) => (
         <button onClick={() => onPick(item)} className="w-full flex items-center gap-3 px-4 py-2 text-left active:bg-tv-hover">
             <Poster src={posterThumb(item.poster, 'w154')} className="w-11 h-16 rounded-md flex-shrink-0" iconSize={16} />
             <span className="min-w-0 flex-1">
-                <span className="block text-[0.9375rem] font-medium text-tv-text line-clamp-2 leading-snug">{item.name}</span>
+                <span className="block text-[0.9375rem] font-medium text-tv-text line-clamp-2 leading-snug">{displayName(item.name)}</span>
                 <span className="flex items-center gap-2 mt-0.5 text-xs text-tv-subtle">
                     {item.year && <span>{item.year}</span>}
                     <RatingBadge rating={item.rating} />
-                    {sourceLabel && <span className="truncate">{sourceLabel}</span>}
+                    {sourceLabel && <span className="truncate">{item.versions?.length > 1 ? `${item.versions.length} versions` : sourceLabel}</span>}
                 </span>
             </span>
         </button>
@@ -179,7 +180,8 @@ const SearchScreen = () => {
         const t = setTimeout(() => {
             searchAll(sources, scope, q).then(({ items, errors }) => {
                 if (cancelled) return;
-                setVod({ items: items.slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: q });
+                // Copies of one title (HD, 4K, a media server's) are one result
+                setVod({ items: mergeVersions(items).slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: q });
             });
         }, 300);
         return () => { cancelled = true; clearTimeout(t); };
@@ -333,7 +335,7 @@ const SearchScreen = () => {
                                 <h3 className="px-5 mb-1 text-xs font-medium text-tv-subtle">{q ? 'Suggestions' : 'Recent searches'}</h3>
                                 <ul>
                                     {(q
-                                        ? [...new Set((scope === 'live' ? liveResults.map((c) => c.name) : vod.items.map((i) => i.name)).slice(0, 6))]
+                                        ? [...new Set((scope === 'live' ? liveResults.map((c) => c.name) : vod.items.map((i) => displayName(i.name))).slice(0, 6))]
                                         : recent
                                     ).map((text) => (
                                         <li key={text}>
@@ -393,7 +395,7 @@ const SearchScreen = () => {
                                                 <li key={`${item.source}:${item.id}`}>
                                                     <button onClick={() => pickTitle(item)} className="group w-full text-left">
                                                         <Poster src={posterThumb(item.poster)} className="aspect-[2/3] rounded-xl ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition" />
-                                                        <span className="block mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg">{item.name}</span>
+                                                        <span className="block mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg">{displayName(item.name)}</span>
                                                         <span className="flex items-center gap-2 mt-0.5 text-xs text-tv-subtle">
                                                             {item.year && <span>{item.year}</span>}
                                                             <RatingBadge rating={item.rating} />

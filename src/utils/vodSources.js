@@ -107,11 +107,15 @@ const siloSource = (server) => {
         search: (type, query) => api.search(type, query),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
         seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId), SILO_TTL),
-        // Short-lived links: the player asks again when one expires (streamUrlRenewable)
-        streamUrl: (type, itemId) => api.streamUrl(itemId),
+        // Short-lived links: the player asks again when one expires (streamUrlRenewable).
+        // `fileId` picks one of a title's files (see fileVersions); without it, Silo's default.
+        streamUrl: (type, itemId, ext, fileId) => api.streamUrl(itemId, fileId),
         streamUrlRenewable: true,
-        downloadUrl: (type, itemId) => api.streamUrl(itemId),
-        fileInfo: (type, itemId) => cached(key('file', itemId), () => api.fileVersion(itemId).then(fromSilo), SILO_TTL),
+        downloadUrl: (type, itemId, ext, fileId) => api.streamUrl(itemId, fileId),
+        fileInfo: (type, itemId, ext, fileId) => cached(key('file', itemId, fileId || 'default'), () => api.fileVersion(itemId, fileId).then(fromSilo), SILO_TTL),
+        /** Every file of a title, Silo's default first: [{ fileId, ext, resolution, info }]. */
+        fileVersions: (type, itemId) => cached(key('files', itemId), () => api.fileVersions(itemId)
+            .then((list) => list.map(({ version, ...f }) => ({ ...f, info: fromSilo(version) }))), SILO_TTL),
     };
 };
 
