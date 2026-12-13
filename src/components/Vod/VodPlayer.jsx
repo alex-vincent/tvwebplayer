@@ -3,6 +3,7 @@ import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource } from '../../utils/vodSources';
+import { defaultFile } from '../../utils/vodFiles';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
 import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMsePlayer';
@@ -64,9 +65,13 @@ const VodPlayer = ({ item, mini = false }) => {
     const sourceId = item.source || item.series?.source;
     const source = useMemo(() => getSource(sourceId), [sourceId]);
     const [url, setUrl] = useState('');
+    // The file picked for a title started without one (Continue watching), from sources with
+    // several per title: { fileId, ext }
+    const chosenFile = useRef(null);
     // Some sources (Silo) hand out short-lived links: resolve one now, and again if it expires
     const resolveUrl = useCallback(
-        () => Promise.resolve(source ? source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id, item.ext, item.fileId) : ''),
+        () => Promise.resolve(source ? source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id,
+            chosenFile.current?.ext ?? item.ext, chosenFile.current?.fileId ?? item.fileId) : ''),
         [source, item.type, item.id, item.ext, item.fileId],
     );
     const renewable = !!source?.streamUrlRenewable;
@@ -85,6 +90,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const [showControls, setShowControls] = useState(true);
     const [error, setError] = useState(null);
     const [notice, setNotice] = useState(null); // 'audio' | 'video'
+    const [convertBlocked, setConvertBlocked] = useState(false); // the server wouldn't let us read the MKV to convert its audio
     const [next, setNext] = useState(null);
     const [countdown, setCountdown] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
@@ -194,6 +200,7 @@ const VodPlayer = ({ item, mini = false }) => {
         setCountdown(null);
         setIsBuffering(true);
         setConverter(null);
+        setConvertBlocked(false);
         setEngine(null);
         setSubTracks([]);
         setSubtitle(null);
@@ -230,6 +237,20 @@ const VodPlayer = ({ item, mini = false }) => {
             }
         };
         const begin = async () => {
+            // No file named (Continue watching): the one the title's page would pick, which may
+            // not be the server's first (e.g. a version with AAC audio over a Dolby-only MKV)
+            let ext = item.ext;
+            chosenFile.current = null;
+            if (!item.fileId && source?.fileVersions) {
+                try {
+                    const file = defaultFile(await source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id));
+                    if (cancelled) return;
+                    if (file) {
+                        chosenFile.current = { fileId: file.fileId, ext: file.ext || item.ext };
+                        ext = chosenFile.current.ext;
+                    }
+                } catch { /* the server's default file */ }
+            }
             let url;
             try {
                 url = await resolveUrl();
@@ -242,7 +263,7 @@ const VodPlayer = ({ item, mini = false }) => {
             setUrl(url);
             // On the TV (the next episode follows it there): don't download it here too
             if (castingRef.current) { setIsBuffering(false); return; }
-            if (String(item.ext).toLowerCase() === 'mkv' && window.MediaSource) {
+            if (String(ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
                     if (cancelled) return;
@@ -269,6 +290,7 @@ const VodPlayer = ({ item, mini = false }) => {
                     }
                 } catch (err) {
                     console.warn('Could not prepare in-browser audio conversion, playing directly:', err);
+                    if (err instanceof TypeError && !cancelled) setConvertBlocked(true); // fetch refused (CORS)
                     engine?.destroy();
                     engine = null;
                     setEngine(null);
@@ -276,7 +298,7 @@ const VodPlayer = ({ item, mini = false }) => {
                     setConverter(null);
                 }
             }
-            if (needsHls(item.ext) && canUseHls() && await playWithHls(url)) return;
+            if (needsHls(ext) && canUseHls() && await playWithHls(url)) return;
             if (!cancelled) video.src = url;
         };
         begin();
@@ -330,7 +352,7 @@ const VodPlayer = ({ item, mini = false }) => {
                 return;
             }
             const code = video.error?.code;
-            const formatError = `This ${kindName} is in a format the browser can't play (${String(item.ext || '').toUpperCase() || 'unknown'}).`;
+            const formatError = `This ${kindName} is in a format the browser can't play (${String(chosenFile.current?.ext ?? item.ext ?? '').toUpperCase() || 'unknown'}).`;
             // The browser can't open it: it may be an HLS playlist or MPEG-TS, whatever its name says
             const directUrl = video.getAttribute('src');
             if (code === 4 && !engine && !triedHls && canUseHls() && directUrl && !directUrl.startsWith('blob:')) {
@@ -580,10 +602,11 @@ const VodPlayer = ({ item, mini = false }) => {
                     <div className="flex-1 space-y-2">
                         <p>
                             <span className="font-semibold">{notice === 'audio' ? 'No sound in this browser.' : 'No picture in this browser.'}</span>{' '}
-                            {notice === 'audio'
-                                ? 'The audio is likely Dolby (AC-3/E-AC-3) or DTS, which Chrome can\'t play.'
-                                : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode.'}
-                            {' '}Microsoft Edge on Windows or VLC usually can.
+                            {notice === 'audio' && convertBlocked
+                                ? 'Its Dolby or DTS audio needs converting, and this copy\'s server doesn\'t let the browser do that. Pick another version on the title\'s page, or use VLC.'
+                                : notice === 'audio'
+                                    ? 'The audio is likely Dolby (AC-3/E-AC-3) or DTS, which Chrome can\'t play. Microsoft Edge on Windows or VLC usually can.'
+                                    : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode. Microsoft Edge on Windows or VLC usually can.'}
                         </p>
                         <ExternalPlayerButtons url={url} kind="file" title={externalTitle} onBeforeOpen={stopForExternal} className="!items-start" />
                     </div>
