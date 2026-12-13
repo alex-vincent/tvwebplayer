@@ -62,8 +62,8 @@ const VodPlayer = ({ item, mini = false }) => {
     const [url, setUrl] = useState('');
     // Some sources (Silo) hand out short-lived links: resolve one now, and again if it expires
     const resolveUrl = useCallback(
-        () => Promise.resolve(source ? source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id, item.ext) : ''),
-        [source, item.type, item.id, item.ext],
+        () => Promise.resolve(source ? source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id, item.ext, item.fileId) : ''),
+        [source, item.type, item.id, item.ext, item.fileId],
     );
     const renewable = !!source?.streamUrlRenewable;
     const resumeAt = useRef(null); // position to restore after renewing an expired link
@@ -127,7 +127,7 @@ const VodPlayer = ({ item, mini = false }) => {
             const index = episodes.findIndex((ep) => String(ep.id) === String(item.id));
             const following = index >= 0 ? episodes[index + 1] : null;
             if (following) {
-                setNext(episodeItem({ ...item.series, source: source.id, backdrop: info.backdrop, poster: item.series.poster || info.poster }, following, 0));
+                setNext(episodeItem({ ...item.series, source: source.id, backdrop: info.backdrop, poster: item.series.poster || info.poster }, following, 0, null, item.quality));
             }
         }).catch(() => {});
         return () => { cancelled = true; };

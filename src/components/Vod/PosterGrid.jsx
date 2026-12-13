@@ -1,7 +1,8 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { Film, Star } from 'lucide-react';
+import { Film, Star, Layers } from 'lucide-react';
 import { useVodStore, progressFraction } from '../../store/useVodStore';
 import { vodKey } from '../../utils/xtreamVod';
+import { cleanTitle, qualityTags } from '../../utils/vodTitles';
 
 /** Smaller TMDB poster sizes for grids (the API hands out 600px+ images). */
 export const posterThumb = (url, size = 'w342') =>
@@ -30,32 +31,65 @@ export const RatingBadge = ({ rating, className = '' }) => rating ? (
     </span>
 ) : null;
 
+/** Picture-quality tags across every copy of a title, best first ("4K", "HDR"). */
+const posterBadges = (item) => {
+    const names = item.versions ? item.versions.map((v) => v.name) : [item.name];
+    const tags = new Set(names.flatMap(qualityTags));
+    tags.delete('HD'); tags.delete('SD'); // the usual: not worth a badge
+    return [...tags];
+};
+
+/** Watched share of a title: the furthest of its copies. */
+export const titleProgress = (item, progress) => {
+    if (item.type !== 'movie') return 0;
+    const ids = item.versions ? item.versions.map((v) => v.id) : [item.id];
+    return Math.max(0, ...ids.map((id) => progressFraction(progress[vodKey('movie', id)])));
+};
+
 /** A poster with title, year and rating. `progress` (0–1) draws a watched bar. */
-export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => (
-    <button
-        onClick={() => onOpen(item)}
-        className="group w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
-        title={item.name}
-    >
-        <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
-            <Poster src={posterThumb(item.poster)} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
-            {progress > 0 && (
-                <div className="absolute left-0 right-0 bottom-0 h-1 bg-black/50" aria-hidden="true">
-                    <div className="h-full bg-tv-accent-media" style={{ width: `${Math.round(progress * 100)}%` }} />
-                </div>
-            )}
-        </div>
-        <p className="mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg transition-colors">{item.name}</p>
-        <p className="mt-0.5 text-xs text-tv-subtle flex items-center gap-2">
-            {subtitle || (
-                <>
-                    {item.year && <span>{item.year}</span>}
-                    <RatingBadge rating={item.rating} />
-                </>
-            )}
-        </p>
-    </button>
-));
+export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => {
+    const { title, year } = cleanTitle(item.name);
+    const badges = posterBadges(item);
+    const copies = item.versions?.length || 0;
+    return (
+        <button
+            onClick={() => onOpen(item)}
+            className="group w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
+            title={copies > 1 ? `${title} (${copies} versions)` : title}
+        >
+            <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
+                <Poster src={posterThumb(item.poster)} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
+                {badges.length > 0 && (
+                    <div className="absolute top-1.5 left-1.5 flex gap-1" aria-hidden="true">
+                        {badges.slice(0, 2).map((b) => (
+                            <span key={b} className="px-1.5 py-px rounded bg-black/70 text-[0.625rem] font-bold tracking-wide text-white backdrop-blur-sm">{b}</span>
+                        ))}
+                    </div>
+                )}
+                {progress > 0 && (
+                    <div className="absolute left-0 right-0 bottom-0 h-1 bg-black/50" aria-hidden="true">
+                        <div className="h-full bg-tv-accent-media" style={{ width: `${Math.round(progress * 100)}%` }} />
+                    </div>
+                )}
+            </div>
+            <p className="mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg transition-colors">{title}</p>
+            <p className="mt-0.5 text-xs text-tv-subtle flex items-center gap-2">
+                {subtitle || (
+                    <>
+                        {(item.year || year) && <span>{item.year || year}</span>}
+                        <RatingBadge rating={item.rating} />
+                        {copies > 1 && (
+                            <span className="inline-flex items-center gap-1" title={`${copies} versions`}>
+                                <Layers size={11} aria-hidden="true" />{copies}
+                                <span className="sr-only">versions</span>
+                            </span>
+                        )}
+                    </>
+                )}
+            </p>
+        </button>
+    );
+});
 
 /** Stands in for a title whose page hasn't loaded yet. */
 const PosterPlaceholder = () => (
@@ -146,10 +180,9 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
                     {visible.map((item, i) => {
                         // Paged lists key by position: a title can move between pages while loading
                         if (!item) return <div key={`slot-${firstIndex + i}`} className="min-w-0"><PosterPlaceholder /></div>;
-                        const entry = item.type === 'movie' ? progress[vodKey('movie', item.id)] : null;
                         return (
-                            <div key={onRange ? `slot-${firstIndex + i}` : vodKey(item.type, item.id)} className="min-w-0">
-                                <PosterCard item={item} onOpen={onOpen} progress={progressFraction(entry)} />
+                            <div key={onRange ? `slot-${firstIndex + i}` : `${item.source}|${vodKey(item.type, item.id)}`} className="min-w-0">
+                                <PosterCard item={item} onOpen={onOpen} progress={titleProgress(item, progress)} />
                             </div>
                         );
                     })}

@@ -221,6 +221,7 @@ export const siloApi = (server, sourceId, onSession) => {
         rating: rating(i),
         year: i.year || (i.release_date ? Number(String(i.release_date).slice(0, 4)) : null),
         ext: ext(i.overlay_summary?.container),
+        tmdb: i.tmdb_id ? String(i.tmdb_id) : null,
         added: i.added_at ? Date.parse(i.added_at) / 1000 : 0,
         num: 0,
     });
@@ -325,7 +326,6 @@ export const siloApi = (server, sourceId, onSession) => {
                 poster: abs(s.poster_url),
                 episodes: episodesBySeason[i].map((e) => {
                     const file = (e.files || []).find((f) => !f.unreadable) || e.files?.[0];
-                    if (file?.file_id) fileIds.set(e.content_id, String(file.file_id));
                     return {
                         id: e.content_id,
                         season: e.season_number,
@@ -335,6 +335,15 @@ export const siloApi = (server, sourceId, onSession) => {
                         image: abs(e.still_url),
                         durationSecs: e.runtime ? e.runtime * 60 : null,
                         ext: ext(file?.container) || 'mkv',
+                        // Every copy of the episode (often a 1080p and a 4K file): the page picks one
+                        files: (e.files || []).filter((f) => f.file_id && !f.unreadable).map((f) => ({
+                            fileId: String(f.file_id),
+                            ext: ext(f.container) || 'mkv',
+                            resolution: f.resolution || null,
+                            codec: f.codec_video || null,
+                            hdr: !!f.hdr,
+                            size: f.file_size || null,
+                        })),
                     };
                 }).sort((a, b) => a.episode - b.episode),
             })).filter((s) => s.episodes.length);
@@ -353,17 +362,32 @@ export const siloApi = (server, sourceId, onSession) => {
             };
         },
 
-        /** The file's details: size, bitrate, video, audio and subtitle tracks (raw FileVersion). */
-        fileVersion: async (contentId) => {
+        /**
+         * Every file of a title (Silo keeps e.g. a 4K and a 1080p copy under one title), the
+         * server's default first: [{ fileId, ext, resolution, version (raw FileVersion) }].
+         */
+        fileVersions: async (contentId) => {
             const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
-            const version = versions?.items?.[0] || null;
-            if (version?.file_id) fileIds.set(contentId, String(version.file_id));
+            const list = (versions?.items || []).filter((v) => v.file_id);
+            if (list[0]) fileIds.set(contentId, String(list[0].file_id));
+            return list.map((v) => ({ fileId: String(v.file_id), ext: ext(v.container) || 'mkv', resolution: v.resolution || null, version: v }));
+        },
+
+        /** One file's details (the default file's without `fileId`): raw FileVersion. */
+        fileVersion: async (contentId, fileId) => {
+            const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
+            const list = versions?.items || [];
+            const version = (fileId && list.find((v) => String(v.file_id) === String(fileId))) || list[0] || null;
+            if (!fileId && version?.file_id) fileIds.set(contentId, String(version.file_id));
             return version;
         },
 
-        /** A fresh link to the original file (they're short-lived; call again when one expires). */
-        streamUrl: async (contentId) => {
-            let fileId = fileIds.get(contentId);
+        /**
+         * A fresh link to the original file (they're short-lived; call again when one expires).
+         * `fileId` picks one of the title's files; without it, the server's default.
+         */
+        streamUrl: async (contentId, chosenFileId) => {
+            let fileId = chosenFileId ? String(chosenFileId) : fileIds.get(contentId);
             if (!fileId) {
                 const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
                 fileId = versions?.items?.[0]?.file_id && String(versions.items[0].file_id);

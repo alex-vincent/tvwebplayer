@@ -40,6 +40,9 @@ const ratingFrom = (v) => {
 
 const firstImage = (v) => (Array.isArray(v) ? v[0] : v) || '';
 
+/** TMDB id as text, or null (providers send 0 or "" when they don't know it). */
+const tmdbFrom = (v) => (v && String(v) !== '0' ? String(v) : null);
+
 const normalizeMovie = (m) => ({
     type: 'movie',
     source: 'xtream',
@@ -50,6 +53,7 @@ const normalizeMovie = (m) => ({
     year: yearFrom(m.year, m.releaseDate, m.name),
     categoryId: String(m.category_id ?? ''),
     ext: m.container_extension || 'mp4',
+    tmdb: tmdbFrom(m.tmdb_id ?? m.tmdb),
     added: Number(m.added) || 0,
     num: Number(m.num) || 0,
 });
@@ -63,6 +67,7 @@ const normalizeSeries = (s) => ({
     rating: ratingFrom(s.rating),
     year: yearFrom(s.year, s.releaseDate, s.name),
     categoryId: String(s.category_id ?? ''),
+    tmdb: tmdbFrom(s.tmdb_id ?? s.tmdb),
     added: Number(s.last_modified) || 0,
     num: Number(s.num) || 0,
 });

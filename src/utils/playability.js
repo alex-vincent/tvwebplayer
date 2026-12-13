@@ -71,9 +71,12 @@ export const checkPlayability = (info, ext) => {
     const audio = info.audio || [];
     if (!audio.length || audio.every((a) => !a.codec)) return null;
     const viaEngine = container === 'MKV' && !!window.MediaSource && (v?.codec === 'H.264' || v?.codec === 'HEVC');
-    const playable = audio.some((a) => audioPlaysNatively(a.codec) || (viaEngine && ENGINE_AUDIO.has(a.codec)));
+    // The MKV engine can use any track; played directly, the browser uses the default one only
+    // (Chrome can't switch audio tracks), so an MP4 with Dolby first and AAC second is silent
+    const tracks = viaEngine ? audio : [audio.find((a) => a.isDefault) || audio[0]];
+    const playable = tracks.some((a) => audioPlaysNatively(a.codec) || (viaEngine && ENGINE_AUDIO.has(a.codec)));
     if (playable) return null;
-    if (audio.some((a) => audioPlaysNatively(a.codec) === null)) return null; // a format we don't know: let it try
-    const names = [...new Set(audio.map((a) => a.codec))].join(' / ');
+    if (tracks.some((a) => audioPlaysNatively(a.codec) === null)) return null; // a format we don't know: let it try
+    const names = [...new Set(tracks.map((a) => a.codec))].join(' / ');
     return { level: 'silent', reason: `Its ${names} audio won't play in this browser` };
 };
