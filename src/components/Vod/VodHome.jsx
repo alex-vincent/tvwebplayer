@@ -1,15 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { useStore } from '../../store/useStore';
 import { useVodStore, continueWatching, progressFraction, resumeGroup } from '../../store/useVodStore';
-import { sortItems, formatClock, vodKey } from '../../utils/xtreamVod';
-import { getSource } from '../../utils/vodSources';
+import { formatClock, vodKey } from '../../utils/xtreamVod';
+import { getSource, useVodSources } from '../../utils/vodSources';
 import { displayName, mergeVersions } from '../../utils/vodTitles';
-import { PosterCard, Poster, posterThumb, titleProgress } from './PosterGrid';
+import { rowsFor, rowEntries, tmdbPoster, useTmdbReady } from '../../utils/discovery';
+import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
+import { PosterCard, Poster, posterThumb, titleProgress, RatingBadge } from './PosterGrid';
 import { episodeItem } from './VodDetail';
 import { MY_LIST, LABELS, useVodCategories, Header, Message, PosterRow } from './vodShared';
-import { Loader2, Play, X } from 'lucide-react';
+import { Loader2, Play, X, LayoutGrid, Sparkles, ChevronDown } from 'lucide-react';
 
-const ROW_SIZE = 24; // titles shown in a category's row on the home page
+const ROW_SIZE = 24; // titles shown in a row on the home page
 
 /* ---------- Continue watching ---------- */
 
@@ -120,65 +123,201 @@ const useNearScreen = (ref, rootRef) => {
     return near;
 };
 
-/** A category's newest titles, loaded when the row nears the screen. */
-const CategoryRow = ({ source, category, type, rootRef, onOpen, onSeeAll }) => {
+/** A discovery row's card: the library's copy, with the list's artwork when it has some. */
+export const discoverCard = ({ entry, item }) => ({
+    ...item,
+    poster: entry.poster || item.poster,
+    rating: item.rating || entry.rating,
+    year: item.year || entry.year,
+});
+
+/** A title on the list that isn't in the library (only with "Show titles you don't have"). */
+const MissingCard = ({ entry, tmdbKey, tmdbReady }) => {
+    const [poster, setPoster] = useState(entry.poster);
+    useEffect(() => {
+        if (entry.poster || !tmdbReady || !entry.tmdb) return undefined;
+        let cancelled = false;
+        tmdbPoster(tmdbKey, entry.type, entry.tmdb).then((p) => !cancelled && setPoster(p), () => {});
+        return () => { cancelled = true; };
+    }, [entry, tmdbKey, tmdbReady]);
+    return (
+        <div className="w-full" title={`${entry.title} isn't in your library`}>
+            <div className="relative aspect-[2/3] rounded-xl overflow-hidden ring-1 ring-tv-border">
+                <Poster src={poster} className="absolute inset-0 opacity-35 grayscale" />
+                <span className="absolute bottom-2 left-2 right-2 text-center px-2 py-1 rounded-md bg-black/70 text-[0.6875rem] font-medium text-white/90 backdrop-blur-sm">Not in your library</span>
+            </div>
+            <p className="mt-2 text-sm font-medium text-tv-subtle line-clamp-2 leading-snug">{entry.title}</p>
+            <p className="mt-0.5 text-xs text-tv-subtle flex items-center gap-2">
+                {entry.year && <span>{entry.year}</span>}
+                <RatingBadge rating={entry.rating} />
+            </p>
+        </div>
+    );
+};
+
+const Skeleton = () => Array.from({ length: 8 }, (_, i) => (
+    <div key={i} aria-hidden="true" className="w-36 sm:w-40 flex-shrink-0 animate-pulse">
+        <div className="aspect-[2/3] rounded-xl bg-tv-field ring-1 ring-tv-border" />
+        <div className="mt-2 h-3.5 w-3/4 rounded bg-tv-field" />
+    </div>
+));
+
+/**
+ * One list (TMDB or MDBList), loaded when the row nears the screen and narrowed to what the
+ * library has. Rows with nothing to show hide themselves; they report how many titles they
+ * show (or their error) through `onResult`.
+ */
+const DiscoverRow = ({ row, type, settings, tmdbReady, index, indexLoading, rootRef, onOpen, onSeeAll, onResult }) => {
     const ref = useRef(null);
     const near = useNearScreen(ref, rootRef);
     const progress = useVodStore((s) => s.progress);
-    const [state, setState] = useState({ items: null, error: null });
-    const rawId = category.id.slice(category.id.lastIndexOf('|') + 1);
+    const [state, setState] = useState({ entries: null, error: null });
 
     useEffect(() => {
         if (!near) return undefined;
         let cancelled = false;
-        // Sources that page (Silo) sort for us; the rest load the category and sort here
-        const load = source.page
-            ? source.page(type, rawId, 'added', 0).then((p) => p.items)
-            : source.items(type, rawId).then((list) => sortItems(list, 'added'));
-        load.then(
-            (list) => !cancelled && setState({ items: mergeVersions(list).slice(0, ROW_SIZE), error: null }),
-            (err) => !cancelled && setState({ items: [], error: err.message || 'Network error' }),
+        rowEntries(row, type, settings).then(
+            (entries) => !cancelled && setState({ entries, error: null }),
+            (err) => !cancelled && setState({ entries: [], error: err.message || 'Network error' }),
         );
         return () => { cancelled = true; };
-    }, [near, source, type, rawId]);
+    }, [near, row, type, settings]);
 
-    if (state.items && !state.items.length && !state.error) return null; // empty category
+    const matched = useMemo(() => (state.entries ? matchEntries(index, state.entries) : null), [index, state.entries]);
+    const available = matched ? matched.filter((m) => m.item) : [];
+    const cards = settings.showMissing ? (matched || []).slice(0, ROW_SIZE) : available.slice(0, ROW_SIZE);
+    const settled = !!state.entries && !indexLoading;
+    const empty = settled && (state.error || !cards.length);
+
+    useEffect(() => {
+        if (settled) onResult(row.id, state.error ? { error: state.error } : { count: available.length });
+    }, [settled, row.id, state.error, available.length, onResult]);
+
+    if (empty) return null;
     return (
         <div ref={ref}>
-            <PosterRow title={category.name} onSeeAll={onSeeAll}>
-                {state.error ? (
-                    <p className="text-sm text-tv-danger py-2">Couldn&apos;t load: {state.error}</p>
-                ) : state.items ? state.items.map((item) => (
-                    <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
-                        <PosterCard item={{ ...item, categoryId: item.categoryId ?? rawId }} onOpen={onOpen} progress={titleProgress(item, progress)} />
+            <PosterRow title={row.title} onSeeAll={available.length ? onSeeAll : undefined}>
+                {cards.length ? cards.map((m) => (
+                    <div key={m.item ? `${m.item.source}|${vodKey(m.item.type, m.item.id)}` : `missing|${m.entry.tmdb || m.entry.title}`} className="w-36 sm:w-40 flex-shrink-0">
+                        {m.item
+                            ? <PosterCard item={discoverCard(m)} onOpen={onOpen} progress={titleProgress(m.item, progress)} />
+                            : <MissingCard entry={m.entry} tmdbKey={settings.tmdbKey} tmdbReady={tmdbReady} />}
                     </div>
-                )) : Array.from({ length: 8 }, (_, i) => (
-                    <div key={i} aria-hidden="true" className="w-36 sm:w-40 flex-shrink-0 animate-pulse">
-                        <div className="aspect-[2/3] rounded-xl bg-tv-field ring-1 ring-tv-border" />
-                        <div className="mt-2 h-3.5 w-3/4 rounded bg-tv-field" />
-                    </div>
-                ))}
+                )) : <Skeleton />}
             </PosterRow>
         </div>
     );
 };
 
+/** Opens Settings at the discovery section. */
+const openDiscoverSettings = () => {
+    useStore.getState().setForceShowPlaylistManager(true);
+    const started = Date.now();
+    const scrollToSection = () => {
+        const el = document.getElementById('discover-settings');
+        if (el) el.scrollIntoView({ block: 'start' });
+        else if (Date.now() - started < 2000) requestAnimationFrame(scrollToSection);
+    };
+    setTimeout(scrollToSection, 50);
+};
+
+/** Every category of every source, as chips, behind a toggle (they used to fill the page). */
+const CategoryChips = ({ type }) => {
+    const setCategory = useVodStore((s) => s.setCategory);
+    const { groups, categories, loading } = useVodCategories(type);
+    const shown = groups.filter((g) => g.categories.length || g.error);
+    if (!categories.length && loading) return <p className="flex items-center gap-2 text-sm text-tv-muted py-2"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading categories…</p>;
+    return shown.map((g) => (
+        <div key={g.source.id} className="mb-3 last:mb-0">
+            {shown.length > 1 && <h2 className="text-xs font-medium text-tv-subtle mb-2">{g.source.label}</h2>}
+            {g.error ? (
+                <p className="text-sm text-tv-danger">Couldn&apos;t load: {g.error}</p>
+            ) : (
+                <div className="flex flex-wrap gap-2">
+                    {g.categories.map((c) => (
+                        <button
+                            key={c.id}
+                            onClick={() => setCategory(type, c.id)}
+                            className="px-3 py-1.5 rounded-full bg-tv-surface border border-tv-border text-sm text-tv-muted hover:text-tv-text hover:border-tv-subtle hover:bg-tv-hover transition"
+                        >
+                            {c.name}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    ));
+};
+
 /* ---------- Home ---------- */
 
-/** Movies or Series home: Continue watching, My list, then a row of posters per category. */
+/**
+ * Movies or Series home, like a discovery app: Continue watching, My list, Recently added, then
+ * rows from TMDB and MDBList (see discovery.js), each showing only titles in the library, once.
+ * The provider's categories are a click away.
+ */
 const VodHome = ({ type, onOpen }) => {
-    const { myList, progress, setCategory, playVod, hideResume } = useVodStore(useShallow((s) => ({
-        myList: s.myList, progress: s.progress, setCategory: s.setCategory, playVod: s.playVod, hideResume: s.hideResume,
+    const { myList, progress, setCategory, playVod, hideResume, settings } = useVodStore(useShallow((s) => ({
+        myList: s.myList, progress: s.progress, setCategory: s.setCategory, playVod: s.playVod, hideResume: s.hideResume, settings: s.discover,
     })));
-    const { groups, categories, loading, error } = useVodCategories(type);
+    const sources = useVodSources();
+    const { index, loading: indexLoading, errors: indexErrors } = useLibraryIndex(sources, type);
     const resume = useResumeCards(type);
     const saved = myList.filter((x) => x.type === type);
     const scrollRef = useRef(null);
-    const shown = groups.filter((g) => g.categories.length || g.error);
+    const [showCategories, setShowCategories] = useState(false);
+    const tmdbReady = useTmdbReady(settings); // null while checking whether the site has a key
+    const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
+    const [results, setResults] = useState({}); // row id -> { count } | { error }
+    const onResult = useCallback((id, result) => setResults((r) => (r[id]?.count === result.count && r[id]?.error === result.error ? r : { ...r, [id]: result })), []);
+    useEffect(() => setResults({}), [type, settings, tmdbReady]);
+
+    // Newest titles across every source, one card per title
+    const recent = useMemo(() => {
+        if (!index) return [];
+        return mergeVersions([...index.items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, ROW_SIZE * 3)).slice(0, ROW_SIZE);
+    }, [index]);
+
+    const reported = rows.filter((r) => results[r.id]);
+    const allEmpty = !indexLoading && rows.length > 0 && reported.length === rows.length && reported.every((r) => !results[r.id].count);
+    const rowErrors = [...new Set(reported.map((r) => results[r.id].error).filter(Boolean))];
 
     return (
         <div ref={scrollRef} className="h-full overflow-y-auto custom-scrollbar px-4 sm:px-8">
-            <Header type={type} title={LABELS[type].plural} subtitle={categories.length ? `${categories.length} categories` : null} />
+            <Header type={type} title={LABELS[type].plural} subtitle={index ? `${index.size.toLocaleString()} in your library` : null} />
+
+            <div className="flex flex-wrap items-center gap-2 -mt-1 mb-6">
+                <button
+                    onClick={() => setShowCategories((v) => !v)}
+                    aria-expanded={showCategories}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm transition ${showCategories ? 'bg-tv-accent/15 border-tv-accent text-tv-accent-fg' : 'bg-tv-surface border-tv-border text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                >
+                    <LayoutGrid size={14} aria-hidden="true" /> Categories
+                    <ChevronDown size={14} className={`transition-transform ${showCategories ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+                <button
+                    onClick={openDiscoverSettings}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tv-surface border border-tv-border text-sm text-tv-muted hover:text-tv-text hover:bg-tv-hover transition"
+                >
+                    <Sparkles size={14} aria-hidden="true" /> Choose rows
+                </button>
+            </div>
+
+            {showCategories && (
+                <section className="mb-8" aria-label="Categories">
+                    <CategoryChips type={type} />
+                </section>
+            )}
+
+            {tmdbReady === false && (
+                <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 p-4 rounded-xl bg-tv-surface border border-tv-border text-sm">
+                    <Sparkles size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
+                    <p className="flex-1 min-w-[14rem] text-tv-muted">
+                        Add a free TMDB API key to get Trending, genre and streaming-service rows.
+                    </p>
+                    <button onClick={openDiscoverSettings} className="px-3 py-1.5 rounded-lg bg-tv-accent text-tv-on-accent text-sm font-semibold">Add key</button>
+                </div>
+            )}
 
             {resume.length > 0 && (
                 <PosterRow title="Continue watching">
@@ -196,49 +335,51 @@ const VodHome = ({ type, onOpen }) => {
                 </PosterRow>
             )}
 
-            {error ? (
-                <Message>Couldn&apos;t load categories: {error}</Message>
-            ) : !categories.length && loading ? (
-                <div className="flex items-center gap-2 text-sm text-tv-muted py-6"><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading categories…</div>
-            ) : (
-                <>
-                    {/* Every category, by name, to jump straight to one */}
-                    <section className="mb-8" aria-label="Categories">
-                        {shown.map((g) => (
-                            <div key={g.source.id} className="mb-3 last:mb-0">
-                                {shown.length > 1 && <h2 className="text-xs font-medium text-tv-subtle mb-2">{g.source.label}</h2>}
-                                {g.error ? (
-                                    <p className="text-sm text-tv-danger">Couldn&apos;t load: {g.error}</p>
-                                ) : (
-                                    <div className="flex flex-wrap gap-2">
-                                        {g.categories.map((c) => (
-                                            <button
-                                                key={c.id}
-                                                onClick={() => setCategory(type, c.id)}
-                                                className="px-3 py-1.5 rounded-full bg-tv-surface border border-tv-border text-sm text-tv-muted hover:text-tv-text hover:border-tv-subtle hover:bg-tv-hover transition"
-                                            >
-                                                {c.name}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </section>
+            {recent.length > 0 && (
+                <PosterRow title="Recently added">
+                    {recent.map((item) => (
+                        <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
+                            <PosterCard item={item} onOpen={onOpen} progress={titleProgress(item, progress)} />
+                        </div>
+                    ))}
+                </PosterRow>
+            )}
 
-                    {/* Media servers first: their rows show what was added lately */}
-                    {[...shown].sort((a, b) => Number(a.source.kind === 'xtream') - Number(b.source.kind === 'xtream')).flatMap((g) => g.categories.map((c) => (
-                        <CategoryRow
-                            key={c.id}
-                            source={g.source}
-                            category={shown.length > 1 && g.source.kind !== 'xtream' ? { ...c, name: `${c.name} on ${g.source.label}` } : c}
-                            type={type}
-                            rootRef={scrollRef}
-                            onOpen={onOpen}
-                            onSeeAll={() => setCategory(type, c.id)}
-                        />
-                    )))}
-                </>
+            {!index && indexLoading && (
+                <div className="flex items-center gap-2 text-sm text-tv-muted py-6">
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading your library… The first time can take a few seconds for large providers.
+                </div>
+            )}
+            {!index && !indexLoading && indexErrors.length > 0 && (
+                <Message>Couldn&apos;t load your library: {indexErrors.join('; ')}</Message>
+            )}
+
+            {index && rows.map((row) => (
+                <DiscoverRow
+                    key={row.id}
+                    row={row}
+                    type={type}
+                    settings={settings}
+                    tmdbReady={tmdbReady}
+                    index={index}
+                    indexLoading={indexLoading}
+                    rootRef={scrollRef}
+                    onOpen={onOpen}
+                    onSeeAll={() => setCategory(type, `discover:${row.id}`)}
+                    onResult={onResult}
+                />
+            ))}
+
+            {rowErrors.length > 0 && (
+                <p className="mb-8 text-sm text-tv-danger">Some rows couldn&apos;t load: {rowErrors.join('; ')}</p>
+            )}
+            {allEmpty && !rowErrors.length && (
+                <Message action={(
+                    <button onClick={() => setShowCategories(true)} className="px-4 py-2 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text font-medium">Browse categories</button>
+                )}
+                >
+                    None of the titles on your rows are in your library yet. Try other rows in Settings, or browse by category.
+                </Message>
             )}
         </div>
     );

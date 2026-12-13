@@ -28,11 +28,15 @@ export const useVodStore = create(
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
             myList: [], // [{ type, id, source, name, poster, year, rating }]
             hiddenResume: {}, // { 'series:12' | 'movie:3': time } taken off Continue watching (until watched again)
+            // Movies & series home (see discovery.js). rows: chosen row ids per type, in order (null = the defaults);
+            // customLists: [{ slug: 'user/name', title }] public MDBList lists
+            discover: { tmdbKey: '', region: '', showMissing: false, rows: { movie: null, series: null }, customLists: [] },
             mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
 
             addMediaServer: (server) => set((s) => ({
                 mediaServers: [...s.mediaServers.filter((x) => !(x.url === server.url && x.userId === server.userId)), server],
             })),
+            setDiscover: (patch) => set((s) => ({ discover: { ...s.discover, ...patch } })),
             removeMediaServer: (id) => set((s) => ({ mediaServers: s.mediaServers.filter((x) => x.id !== id) })),
             // Silo refreshes its tokens; keep the new ones without changing anything else
             updateMediaServer: (id, patch) => set((s) => ({ mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
@@ -157,6 +161,7 @@ export const useVodStore = create(
                 myList: s.myList,
                 hiddenResume: s.hiddenResume,
                 mediaServers: s.mediaServers,
+                discover: s.discover,
             }),
         }
     )

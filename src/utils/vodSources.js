@@ -62,6 +62,8 @@ const xtreamSource = (creds) => ({
     categories: (type) => xtream.fetchCategories(creds, type),
     items: (type, categoryId) => xtream.fetchCategoryItems(creds, type, categoryId),
     search: (type, query) => xtream.fetchAllItems(creds, type).then((all) => all.filter(matches(query))),
+    // Every title, for matching discovery lists (see libraryIndex.js)
+    all: (type) => xtream.fetchAllItems(creds, type),
     movieInfo: (id) => xtream.fetchMovieInfo(creds, id),
     seriesInfo: (id) => xtream.fetchSeriesInfo(creds, id),
     streamUrl: (type, id, ext) => (type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext)),
@@ -105,6 +107,7 @@ const siloSource = (server) => {
         pageSize: SILO_PAGE_SIZE,
         page: (type, categoryId, sort, offset) => cached(key('page', type, categoryId, sort, offset), () => api.page(type, categoryId, sort, offset), SILO_TTL),
         search: (type, query) => api.search(type, query),
+        all: (type) => cached(key('all', type), () => api.all(type), SILO_TTL),
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
         seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId), SILO_TTL),
         // Short-lived links: the player asks again when one expires (streamUrlRenewable).
@@ -130,6 +133,7 @@ const serverSource = (server) => {
         categories: (type) => cached(key('libraries', type), () => jellyfin.libraries(server, type)),
         items: (type, categoryId) => cached(key('items', type, categoryId), () => jellyfin.items(server, id, type, { parentId: categoryId })),
         search: (type, query) => jellyfin.items(server, id, type, { search: query }),
+        all: (type) => cached(key('all', type), () => jellyfin.items(server, id, type)),
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
         seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId)),
         // `fileId` is one of the item's media sources (see fileVersions); without it, the first

@@ -4,19 +4,25 @@ import { useVodStore } from '../../store/useVodStore';
 import { sortItems } from '../../utils/xtreamVod';
 import { useVodSources, parseCategoryKey, searchAll } from '../../utils/vodSources';
 import { mergeVersions } from '../../utils/vodTitles';
+import { findRow, rowEntries } from '../../utils/discovery';
+import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
 import PosterGrid from './PosterGrid';
-import VodHome from './VodHome';
+import VodHome, { discoverCard } from './VodHome';
 import { MY_LIST, LABELS, useVodCategories, Header, Message, RetryButton } from './vodShared';
 import { Loader2, Bookmark, SearchX } from 'lucide-react';
 
 // The sidebar reaches these through here
 export { MY_LIST, useVodCategories };
 
+/** Category ids of the home page's discovery rows ("See all"): "discover:" + the row id. */
+const DISCOVER = 'discover:';
+const isDiscover = (id) => typeof id === 'string' && id.startsWith(DISCOVER);
+
 /** Loads a category, search results across every source, or nothing (home). */
 const useCatalog = (sources, type, categoryId, query) => {
     const [state, setState] = useState({ items: [], loading: false, error: null });
     const [attempt, setAttempt] = useState(0);
-    const what = query ? `search:${query}` : categoryId && categoryId !== MY_LIST ? categoryId : null;
+    const what = query ? `search:${query}` : categoryId && categoryId !== MY_LIST && !isDiscover(categoryId) ? categoryId : null;
 
     useEffect(() => {
         if (!what || !sources.length) {
@@ -129,6 +135,44 @@ const usePagedCatalog = (source, type, categoryId, sort) => {
     return { items, total: state.total, loading: state.loading, error: state.error, showRange, retry: () => setAttempt((n) => n + 1) };
 };
 
+/** A discovery row in full (its "See all"): the list's titles that the library has, in list order. */
+const DiscoverGrid = ({ type, rowId, onOpen }) => {
+    const settings = useVodStore((s) => s.discover);
+    const sources = useVodSources();
+    const row = useMemo(() => findRow(type, settings, rowId), [type, settings, rowId]);
+    const { index, loading: indexLoading } = useLibraryIndex(sources, type);
+    const [state, setState] = useState({ entries: null, error: null });
+    const [attempt, setAttempt] = useState(0);
+
+    useEffect(() => {
+        if (!row) return undefined;
+        let cancelled = false;
+        setState({ entries: null, error: null });
+        rowEntries(row, type, settings, 15).then(
+            (entries) => !cancelled && setState({ entries, error: null }),
+            (err) => !cancelled && setState({ entries: [], error: err.message || 'Network error' }),
+        );
+        return () => { cancelled = true; };
+    }, [row, type, settings, attempt]);
+
+    const items = useMemo(
+        () => (state.entries && index ? matchEntries(index, state.entries).filter((m) => m.item).map(discoverCard) : []),
+        [state.entries, index],
+    );
+    const loading = !state.entries || (indexLoading && !items.length);
+
+    const header = (
+        <>
+            <Header type={type} title={row?.title || LABELS[type].plural} subtitle={loading ? 'Loading…' : `${items.length.toLocaleString()} ${items.length === 1 ? 'title' : 'titles'} in your library`} />
+            {!row && <Message>This row is no longer available.</Message>}
+            {state.error && <Message action={<RetryButton onClick={() => setAttempt((n) => n + 1)} />}>Couldn&apos;t load this list: {state.error}</Message>}
+            {row && loading && !state.error && <Message icon={Loader2}>Loading titles…</Message>}
+            {row && !loading && !state.error && !items.length && <Message icon={SearchX}>None of this list is in your library.</Message>}
+        </>
+    );
+    return <PosterGrid items={items} onOpen={onOpen} header={header} resetKey={`${type}|${DISCOVER}${rowId}`} />;
+};
+
 /** Movies or series section: home, a category, My list, or search results. */
 const VodBrowser = ({ type }) => {
     const sources = useVodSources();
@@ -139,7 +183,7 @@ const VodBrowser = ({ type }) => {
     const searching = search.length > 0;
 
     // Sources that page (Silo) load a category where the grid looks; the rest load it whole
-    const where = !searching && categoryId && categoryId !== MY_LIST ? parseCategoryKey(categoryId) : null;
+    const where = !searching && categoryId && categoryId !== MY_LIST && !isDiscover(categoryId) ? parseCategoryKey(categoryId) : null;
     const pagedSource = where ? sources.find((s) => s.id === where.sourceId && s.page) || null : null;
     const paged = usePagedCatalog(pagedSource, type, where?.categoryId, sort);
     const whole = useCatalog(pagedSource ? NO_SOURCES : sources, type, categoryId, searching ? search : '');
@@ -156,6 +200,7 @@ const VodBrowser = ({ type }) => {
     const openInCategory = (item) => openDetail({ ...item, categoryId: item.categoryId ?? where?.categoryId ?? null });
 
     if (!searching && !categoryId) return <VodHome type={type} onOpen={openDetail} />;
+    if (!searching && isDiscover(categoryId)) return <DiscoverGrid type={type} rowId={categoryId.slice(DISCOVER.length)} onOpen={openDetail} />;
 
     const categoryName = categoryId === MY_LIST ? 'My list' : categories.find((c) => c.id === categoryId)?.name || LABELS[type].plural;
     const title = searching ? `Results for “${search}”` : categoryName;

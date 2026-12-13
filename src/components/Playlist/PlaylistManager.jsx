@@ -7,7 +7,8 @@ import { clearVodCache } from '../../utils/xtreamVod';
 import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
 import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
 import { SERVER_KINDS } from '../../utils/vodSources';
-import { useVodStore } from '../../store/useVodStore';
+import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
+import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG } from '../../utils/xmltvParser';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
@@ -16,7 +17,7 @@ import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
     Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound
+    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -775,6 +776,252 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
     );
 };
 
+/** Movies & series home: TMDB key, country, which rows show (and their order), and the user's own MDBList lists. */
+const DiscoverSettings = () => {
+    const { settings, setDiscover } = useVodStore(useShallow((s) => ({ settings: s.discover, setDiscover: s.setDiscover })));
+    const siteKey = useSiteTmdb(settings); // the app's own TMDB key (true), none (false), or still checking (null)
+    const [keyText, setKeyText] = useState(settings.tmdbKey);
+    const [keyState, setKeyState] = useState({ checking: false, error: null, ok: false });
+    const [view, setView] = useState('movie');
+    const [listText, setListText] = useState('');
+    const [listState, setListState] = useState({ adding: false, error: null });
+    const iconButton = 'p-1.5 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover disabled:opacity-30 disabled:hover:bg-transparent';
+    const field = 'flex-1 min-w-0 bg-tv-field border border-tv-border rounded-lg py-2 px-3 text-sm text-tv-text focus:ring-2 focus:ring-tv-accent focus:border-transparent outline-none placeholder:text-tv-subtle';
+    const button = 'flex items-center gap-1.5 px-3 py-2 rounded-lg bg-tv-accent text-tv-on-accent text-sm font-semibold disabled:opacity-50';
+
+    const saveKey = async () => {
+        const key = keyText.trim();
+        if (!key) { setDiscover({ tmdbKey: '' }); setKeyState({ checking: false, error: null, ok: false }); return; }
+        setKeyState({ checking: true, error: null, ok: false });
+        try {
+            await testTmdbKey(key);
+            setDiscover({ tmdbKey: key });
+            setKeyState({ checking: false, error: null, ok: true });
+        } catch (err) {
+            setKeyState({ checking: false, error: err.message || 'Couldn’t reach TMDB', ok: false });
+        }
+    };
+
+    const offered = allRows(view, settings);
+    const byId = new Map(offered.map((r) => [r.id, r]));
+    const chosen = (settings.rows?.[view] || [...defaultRowIds(view), ...offered.filter((r) => r.custom).map((r) => r.id)]).filter((id) => byId.has(id));
+    const chosenSet = new Set(chosen);
+    const others = offered.filter((r) => !chosenSet.has(r.id));
+    const setChosen = (ids) => setDiscover({ rows: { ...settings.rows, [view]: ids } });
+    const move = (from, to) => {
+        if (to < 0 || to >= chosen.length) return;
+        const ids = [...chosen];
+        const [id] = ids.splice(from, 1);
+        ids.splice(to, 0, id);
+        setChosen(ids);
+    };
+
+    const addList = async () => {
+        const slug = mdblistSlug(listText);
+        if (!slug) { setListState({ adding: false, error: 'Paste a list link like https://mdblist.com/lists/user/list-name' }); return; }
+        if ((settings.customLists || []).some((l) => l.slug === slug)) { setListState({ adding: false, error: 'That list is already added.' }); return; }
+        setListState({ adding: true, error: null });
+        try {
+            const entries = await mdblistEntries(slug);
+            if (!entries.length) throw new Error('That list is empty.');
+            const id = `mdb:${slug}`;
+            // Shown on the tab(s) it has titles for, at the top
+            const rows = { ...settings.rows };
+            for (const type of ['movie', 'series']) {
+                if (rows[type] && entries.some((e) => e.type === type)) rows[type] = [id, ...rows[type]];
+            }
+            setDiscover({ customLists: [...(settings.customLists || []), { slug, title: mdblistTitle(slug) }], rows });
+            setListText('');
+            setListState({ adding: false, error: null });
+        } catch (err) {
+            setListState({ adding: false, error: err.message || 'Couldn’t load that list' });
+        }
+    };
+    const removeList = (slug) => {
+        const id = `mdb:${slug}`;
+        const rows = Object.fromEntries(Object.entries(settings.rows || {}).map(([t, ids]) => [t, ids ? ids.filter((x) => x !== id) : ids]));
+        setDiscover({ customLists: settings.customLists.filter((l) => l.slug !== slug), rows });
+    };
+
+    const rowLabel = (row) => (
+        <span className="flex-1 min-w-0">
+            <span className="block truncate text-sm text-tv-text">{row.title}</span>
+            <span className="block truncate text-xs text-tv-subtle">
+                {row.group} · {row.source === 'tmdb' ? (settings.tmdbKey || siteKey !== false ? 'TMDB' : 'TMDB · needs an API key') : 'MDBList'}
+            </span>
+        </span>
+    );
+
+    return (
+        <div className="space-y-6">
+            {/* TMDB key */}
+            <div>
+                <label htmlFor="tmdb-key" className="text-sm font-medium text-tv-text">{siteKey ? 'Your own TMDB API key (optional)' : 'TMDB API key'}</label>
+                <p className="text-xs text-tv-subtle mt-0.5 mb-2">
+                    {siteKey
+                        ? 'Trending, Popular, genre and streaming-service rows already work: the app has its own key. Add yours only if you’d rather use it.'
+                        : 'For Trending, Popular, genre and streaming-service rows. It’s free: make an account at TMDB, then copy the API key (or read access token) from its API settings.'}{' '}
+                    <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-tv-accent-fg hover:underline">
+                        Get a key <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                </p>
+                <div className="flex gap-2">
+                    <input
+                        id="tmdb-key"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={keyText}
+                        onChange={(e) => { setKeyText(e.target.value); setKeyState({ checking: false, error: null, ok: false }); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') saveKey(); }}
+                        placeholder="Paste your key"
+                        className={field}
+                    />
+                    <button onClick={saveKey} disabled={keyState.checking || keyText.trim() === settings.tmdbKey} className={button}>
+                        {keyState.checking ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+                        {keyText.trim() || !settings.tmdbKey ? 'Save' : 'Remove'}
+                    </button>
+                </div>
+                {keyState.error && <p className="mt-2 text-xs text-tv-danger">{keyState.error}</p>}
+                {keyState.ok && <p className="mt-2 text-xs text-emerald-500">Key works. TMDB rows are on.</p>}
+                {!keyState.error && !keyState.ok && settings.tmdbKey && keyText.trim() === settings.tmdbKey && <p className="mt-2 text-xs text-tv-subtle">Saved on this device.</p>}
+            </div>
+
+            {/* Country and missing titles */}
+            <div className="divide-y divide-tv-border border-y border-tv-border">
+                <div className="flex items-center justify-between gap-4 py-2">
+                    <label htmlFor="discover-region" className="min-w-0 text-sm">
+                        <span className="font-medium text-tv-text">Country</span>
+                        <span className="text-xs text-tv-subtle"> · for what&apos;s on each streaming service</span>
+                    </label>
+                    <input
+                        id="discover-region"
+                        value={settings.region}
+                        onChange={(e) => setDiscover({ region: e.target.value.replace(/[^a-z]/gi, '').slice(0, 2).toUpperCase() })}
+                        placeholder={regionOf({})}
+                        maxLength={2}
+                        aria-describedby="discover-region-note"
+                        className="w-16 bg-tv-field border border-tv-border rounded-lg py-1.5 px-2 text-sm text-center uppercase text-tv-text focus:ring-2 focus:ring-tv-accent outline-none placeholder:text-tv-subtle"
+                    />
+                    <span id="discover-region-note" className="sr-only">Two-letter country code, like US or GB</span>
+                </div>
+                <ToggleRow
+                    label="Show titles you don't have"
+                    note="Greyed out, so rows show the whole list"
+                    checked={settings.showMissing}
+                    onChange={(showMissing) => setDiscover({ showMissing })}
+                />
+            </div>
+
+            {/* Rows */}
+            <div>
+                <div className="flex flex-wrap items-center gap-3 mb-3">
+                    <div role="radiogroup" aria-label="Rows for" className="inline-flex p-0.5 rounded-lg bg-tv-field border border-tv-border">
+                        {[['movie', 'Movies'], ['series', 'Series']].map(([id, label]) => (
+                            <button
+                                key={id}
+                                role="radio"
+                                aria-checked={view === id}
+                                onClick={() => setView(id)}
+                                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${view === id ? 'bg-tv-accent text-tv-on-accent shadow-sm' : 'text-tv-muted hover:text-tv-text hover:bg-tv-hover'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    <p className="text-xs text-tv-subtle flex-1 min-w-[10rem]">Rows show only titles in your library. Rows with none are skipped.</p>
+                    {settings.rows?.[view] && (
+                        <button
+                            onClick={() => setChosen(null)}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-tv-muted hover:text-tv-text hover:bg-tv-hover"
+                        >
+                            <RotateCcw size={13} aria-hidden="true" /> Reset
+                        </button>
+                    )}
+                </div>
+                <h3 className="text-xs font-medium text-tv-subtle mb-1.5">On the home page, in order</h3>
+                <ul className="max-h-80 overflow-y-auto thin-scrollbar rounded-lg border border-tv-border divide-y divide-tv-border/60 mb-4">
+                    {chosen.map((id, i) => {
+                        const row = byId.get(id);
+                        return (
+                            <li key={id} className="group/row flex items-center gap-2 pl-3 pr-1.5 py-1.5">
+                                <Eye size={15} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
+                                {rowLabel(row)}
+                                <span className="flex items-center flex-shrink-0">
+                                    <button onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${row.title} up`} title="Move up" className={iconButton}><ChevronUp size={14} /></button>
+                                    <button onClick={() => move(i, i + 1)} disabled={i === chosen.length - 1} aria-label={`Move ${row.title} down`} title="Move down" className={iconButton}><ChevronDown size={14} /></button>
+                                    <button onClick={() => setChosen(chosen.filter((x) => x !== id))} aria-label={`Hide ${row.title}`} title="Hide" className={iconButton}><EyeOff size={14} /></button>
+                                </span>
+                            </li>
+                        );
+                    })}
+                    {!chosen.length && <li className="px-3 py-6 text-center text-sm text-tv-subtle">No rows chosen. Add some from below.</li>}
+                </ul>
+                {others.length > 0 && (
+                    <>
+                        <h3 className="text-xs font-medium text-tv-subtle mb-1.5">More rows</h3>
+                        <ul className="max-h-64 overflow-y-auto thin-scrollbar rounded-lg border border-tv-border divide-y divide-tv-border/60">
+                            {others.map((row) => (
+                                <li key={row.id}>
+                                    <button onClick={() => setChosen([...chosen, row.id])} className="w-full flex items-center gap-2 pl-3 pr-3 py-1.5 text-left hover:bg-tv-hover transition" title="Add to the home page">
+                                        <Plus size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
+                                        {rowLabel(row)}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                )}
+            </div>
+
+            {/* Own lists */}
+            <div>
+                <label htmlFor="mdblist-url" className="text-sm font-medium text-tv-text">Your own lists</label>
+                <p className="text-xs text-tv-subtle mt-0.5 mb-2">
+                    Paste the link of any public list on MDBList. MDBList also brings in lists from IMDb, Letterboxd and Trakt.{' '}
+                    <a href="https://mdblist.com/toplists/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-tv-accent-fg hover:underline">
+                        Browse lists <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                </p>
+                <div className="flex gap-2">
+                    <input
+                        id="mdblist-url"
+                        value={listText}
+                        onChange={(e) => { setListText(e.target.value); setListState({ adding: false, error: null }); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') addList(); }}
+                        placeholder="https://mdblist.com/lists/user/list-name"
+                        className={field}
+                    />
+                    <button onClick={addList} disabled={listState.adding || !listText.trim()} className={button}>
+                        {listState.adding ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} Add
+                    </button>
+                </div>
+                {listState.error && <p className="mt-2 text-xs text-tv-danger">{listState.error}</p>}
+                {settings.customLists?.length > 0 && (
+                    <ul className="mt-3 space-y-2">
+                        {settings.customLists.map((l) => (
+                            <li key={l.slug} className="flex items-center gap-3 px-3 py-2 rounded-xl bg-tv-field border border-tv-border">
+                                <Sparkles size={16} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-medium text-tv-text truncate">{l.title}</p>
+                                    <p className="text-xs text-tv-subtle truncate">mdblist.com/lists/{l.slug}</p>
+                                </div>
+                                <button onClick={() => removeList(l.slug)} aria-label={`Remove ${l.title}`} title="Remove" className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition">
+                                    <XIcon size={16} />
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+
+            <p className="text-xs text-tv-subtle">
+                Lists from MDBList. Movie and series data from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.
+            </p>
+        </div>
+    );
+};
+
 /* ---------- Settings page ---------- */
 
 const PlaylistManager = () => {
@@ -821,6 +1068,7 @@ const PlaylistManager = () => {
     const [epgError, setEpgError] = useState(null);
     const [changingSource, setChangingSource] = useState(false); // signed in, but showing the forms to switch playlist
     const hasChannels = channels.length > 0;
+    const vodShown = useVodAvailable(); // Movies & series are on and have a source
 
     // What's signed in, for the Playlist section's header row
     const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
@@ -1169,6 +1417,15 @@ const PlaylistManager = () => {
                 <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too.">
                     <MediaServers />
                 </Section>
+
+                {/* Movies & series home */}
+                {vodShown && (
+                    <div id="discover-settings" className="scroll-mt-4">
+                        <Section icon={Sparkles} title="Movies & series home" description="Rows of titles from TMDB and MDBList lists, showing what's in your library. Saved on this device.">
+                            <DiscoverSettings />
+                        </Section>
+                    </div>
+                )}
 
                 {/* Tabs next to Live TV */}
                 <Section compact icon={Clapperboard} title="Sports, radio, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">

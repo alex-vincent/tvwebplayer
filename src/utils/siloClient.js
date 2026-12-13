@@ -267,6 +267,9 @@ export const siloApi = (server, sourceId, onSession) => {
 
         items: async (type, libraryId) => (await catalog({ library_id: libraryId, type, sort: 'title' })).map(card),
 
+        /** Every title of a type across the libraries (up to MAX_ITEMS), for matching discovery lists. */
+        all: async (type) => (await catalog({ type, sort: 'title' })).map(card),
+
         /**
          * One page of a library, sorted by Silo, starting at `offset`. The first page also
          * carries the library's size (`total`); later pages skip counting it.
