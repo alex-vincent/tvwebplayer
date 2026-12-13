@@ -12,7 +12,7 @@ import SubtitleOverlay from './SubtitleOverlay';
 import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
-    AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles,
+    AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers,
 } from 'lucide-react';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
@@ -22,6 +22,22 @@ const CONTROLS_HIDE_DELAY = 1500;
 const SAVE_EVERY_SECS = 10;
 const SKIP_SECS = 10;
 const NEXT_COUNTDOWN = 10;
+// Not ready to play after this long: move on to the title's next copy. With no other copy
+// left, wait longer before saying so (and keep trying: a slow server may get there).
+const START_TIMEOUT_SECS = 10;
+const START_TIMEOUT_LAST_SECS = 25;
+const LOOKUP_TIMEOUT_MS = 10000;
+const SWITCH_NOTE_MS = 6000;
+
+const copyKey = (source, id) => `${source || 'xtream'}|${id}`;
+// Sources that didn't start a title this visit. Usually it's the whole source (an Xtream
+// provider streaming from an http:// server, which an https page can't play), so titles with
+// a copy elsewhere start there straight away. Cleared for a source once it plays something.
+const failingSources = new Set();
+const withTimeout = (promise, ms) => Promise.race([
+    promise,
+    new Promise((_, reject) => { setTimeout(() => reject(new Error('timed out')), ms); }),
+]);
 let sessionVolume = 1; // remembered between titles for this visit
 const SUBTITLE_KEY = 'iptv-subtitle-lang'; // language of the last subtitles chosen, or 'off'
 
@@ -77,6 +93,58 @@ const VodPlayer = ({ item, mini = false }) => {
     const renewable = !!source?.streamUrlRenewable;
     const resumeAt = useRef(null); // position to restore after renewing an expired link
 
+    /* ---------- Other copies of the title ---------- */
+
+    // The title's copies on other sources (or other files on the same one), from its page: when
+    // this one won't play, the next is started straight away, without asking. `item.tried`
+    // lists the ones that already failed this time.
+    const currentCopy = copyKey(sourceId, item.series ? item.series.id : item.id);
+    const otherCopies = useCallback(() => {
+        const tried = new Set([...(item.tried || []), currentCopy]);
+        const left = (item.copies || item.series?.copies || []).filter((c) => !tried.has(copyKey(c.source, c.id)));
+        return [...left.filter((c) => !failingSources.has(c.source || 'xtream')), ...left.filter((c) => failingSources.has(c.source || 'xtream'))];
+    }, [item, currentCopy]);
+
+    /** Plays the next copy that can be found, from `startAt`; false when there's none. */
+    const switchToOtherCopy = useCallback(async (startAt) => {
+        const tried = [...(item.tried || []), currentCopy];
+        for (const copy of otherCopies()) {
+            tried.push(copyKey(copy.source, copy.id));
+            const other = getSource(copy.source);
+            if (!other) continue;
+            let replacement;
+            try {
+                if (item.type === 'movie') {
+                    // Xtream links need the file type; the list usually has it, else its info does
+                    const ext = copy.ext || (await withTimeout(other.movieInfo(copy.id), LOOKUP_TIMEOUT_MS))?.ext;
+                    if (!ext && other.kind === 'xtream') continue;
+                    // Same key: its progress stays with the title you opened
+                    replacement = { ...item, source: copy.source, id: copy.id, ext: ext || null, fileId: null };
+                } else {
+                    // The same episode in that copy of the series
+                    const info = await withTimeout(other.seriesInfo(copy.id), LOOKUP_TIMEOUT_MS);
+                    const ep = info.seasons.flatMap((x) => x.episodes)
+                        .find((e) => Number(e.season) === Number(item.season) && Number(e.episode) === Number(item.episode));
+                    if (!ep) continue;
+                    replacement = episodeItem(
+                        { ...item.series, id: copy.id, source: copy.source, backdrop: info.backdrop, poster: item.series.poster || info.poster },
+                        ep, 0, item.subtitleChoice, item.quality,
+                    );
+                }
+            } catch (err) {
+                console.warn(`Could not open the ${other.label} copy:`, err);
+                continue;
+            }
+            // Something else was started meanwhile
+            if (useVodStore.getState().playing?.key !== item.key) return true;
+            resumeAt.current = null;
+            const vodState = useVodStore.getState();
+            vodState.playVod({ ...replacement, startAt, tried: [...tried], switchedFrom: source?.label || 'IPTV provider' }, vodState.vodMinimized);
+            return true;
+        }
+        return false;
+    }, [item, currentCopy, otherCopies, source]);
+
     const videoRef = useRef(null);
     const containerRef = useRef(null);
     const controlsTimeout = useRef(null);
@@ -99,6 +167,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const [subTracks, setSubTracks] = useState([]); // [{ number, label, language, forced, image }]
     const [subtitle, setSubtitle] = useState(null); // selected subtitle track number
     const [subMenuOpen, setSubMenuOpen] = useState(false);
+    const [switchNote, setSwitchNote] = useState(null); // "playing from Silo" after a copy didn't play
 
     const title = item.series ? item.series.name : item.title;
     const heading2 = item.series ? `${item.subtitle} · ${item.title}` : item.subtitle;
@@ -129,7 +198,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const save = useCallback(() => {
         const video = videoRef.current;
         if (castingRef.current || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-        const { startAt, ...info } = item;
+        const { startAt, tried, switchedFrom, ...info } = item;
         saveProgress(item.key, { ...info, pos: Math.floor(video.currentTime), dur: Math.floor(video.duration) });
         lastSaved.current = video.currentTime;
     }, [item, saveProgress]);
@@ -139,7 +208,7 @@ const VodPlayer = ({ item, mini = false }) => {
     useEffect(() => {
         const { current, duration } = useCast.getState().remote;
         if (!cast.casting || current <= 0 || !duration) return;
-        const { startAt, ...info } = item;
+        const { startAt, tried, switchedFrom, ...info } = item;
         saveProgress(item.key, { ...info, pos: Math.floor(current), dur: Math.floor(duration) });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cast.casting, castTick]);
@@ -190,6 +259,17 @@ const VodPlayer = ({ item, mini = false }) => {
         return () => clearTimeout(t);
     }, [countdown, playNext]);
 
+    // Say so for a few seconds when the copy you picked didn't play and another one is on
+    useEffect(() => {
+        if (!item.switchedFrom) { setSwitchNote(null); return undefined; }
+        const to = source?.label || 'another source';
+        setSwitchNote(item.switchedFrom === to
+            ? `The first copy didn't play, so this is another one from ${to}.`
+            : `It didn't play from ${item.switchedFrom}, so it's playing from ${to}.`);
+        const t = setTimeout(() => setSwitchNote(null), SWITCH_NOTE_MS);
+        return () => clearTimeout(t);
+    }, [item.switchedFrom, item.id, source]);
+
     /* ---------- Video element ---------- */
 
     useEffect(() => {
@@ -214,6 +294,50 @@ const VodPlayer = ({ item, mini = false }) => {
         let triedHls = false;
         let cancelled = false;
         const kindName = item.type === 'movie' ? 'movie' : 'episode';
+
+        // Something that won't play: the next copy of the title if there is one, else the error
+        let started = false; // ready to play (canplay)
+        let switching = false; // on the way to another copy
+        let stallShown = false; // "didn't start" is showing, and goes if it starts after all
+        let converting = false; // the audio converter is downloading (first time only): not a stall
+        let watchdog = null;
+        const hasOtherCopy = otherCopies().length > 0;
+        const position = () => (started ? video.currentTime : (resumeAt.current ?? (item.startAt || 0)));
+        const tryOtherCopy = async () => {
+            if (switching) return true;
+            switching = true;
+            clearTimeout(watchdog);
+            const switched = await switchToOtherCopy(position());
+            if (!switched) switching = false;
+            return switched;
+        };
+        const fail = async (message, { stalled = false } = {}) => {
+            if (cancelled || switching) return;
+            if (!started) failingSources.add(sourceId || 'xtream');
+            setIsBuffering(true);
+            if (await tryOtherCopy() || cancelled) return;
+            setIsBuffering(false);
+            setError(message);
+            stallShown = stalled;
+        };
+        const armWatchdog = () => {
+            clearTimeout(watchdog);
+            watchdog = setTimeout(() => {
+                if (cancelled || started || castingRef.current) return;
+                if (converting) { armWatchdog(); return; }
+                fail(`This ${kindName} didn't start. The server may be busy or the title unavailable.`, { stalled: true });
+            }, (hasOtherCopy ? START_TIMEOUT_SECS : START_TIMEOUT_LAST_SECS) * 1000);
+        };
+        armWatchdog();
+        // This source failed to start a title earlier in this visit: go to a copy elsewhere now
+        const skipFailing = failingSources.has(sourceId || 'xtream') && !castingRef.current
+            && otherCopies().some((c) => !failingSources.has(c.source || 'xtream'));
+        const markStarted = () => {
+            started = true;
+            failingSources.delete(sourceId || 'xtream');
+            clearTimeout(watchdog);
+            if (stallShown) { stallShown = false; setError(null); }
+        };
         // true: playing through hls.js; false: the link isn't HLS or MPEG-TS
         const playWithHls = async (url) => {
             triedHls = true;
@@ -221,7 +345,7 @@ const VodPlayer = ({ item, mini = false }) => {
                 const player = await startHlsPlayback(video, url, {
                     startAt: resumeAt.current ?? (item.startAt || 0),
                     durationHint: item.durationSecs,
-                    onError: (message) => { if (!cancelled) { setIsBuffering(false); setError(message); } },
+                    onError: (message) => { if (!cancelled) fail(message); },
                 });
                 if (cancelled) { player.destroy(); return true; }
                 resumeAt.current = null;
@@ -231,12 +355,15 @@ const VodPlayer = ({ item, mini = false }) => {
                 if (cancelled) return true;
                 if (err instanceof NotAStreamError) return false;
                 console.warn('Could not play through hls.js:', err);
-                setIsBuffering(false);
-                setError(`This ${kindName} could not be played in the browser: ${err.message}.`);
+                fail(`This ${kindName} could not be played in the browser: ${err.message}.`);
                 return true;
             }
         };
         const begin = async () => {
+            if (skipFailing) {
+                if (await tryOtherCopy() || cancelled) return;
+                armWatchdog(); // none of them could be opened: play this one after all
+            }
             // No file named (Continue watching): the one the title's page would pick, which may
             // not be the server's first (e.g. a version with AAC audio over a Dolby-only MKV)
             let ext = item.ext;
@@ -256,13 +383,13 @@ const VodPlayer = ({ item, mini = false }) => {
                 url = await resolveUrl();
                 if (!url) throw new Error('This title\'s source has been removed.');
             } catch (err) {
-                if (!cancelled) { setIsBuffering(false); setError(`The video could not be loaded: ${err.message}`); }
+                if (!cancelled) fail(`The video could not be loaded: ${err.message}`);
                 return;
             }
             if (cancelled) return;
             setUrl(url);
             // On the TV (the next episode follows it there): don't download it here too
-            if (castingRef.current) { setIsBuffering(false); return; }
+            if (castingRef.current) { clearTimeout(watchdog); setIsBuffering(false); return; }
             if (String(ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
@@ -277,11 +404,11 @@ const VodPlayer = ({ item, mini = false }) => {
                         setSubtitle(matchSubtitle(tracks, item.subtitleChoice));
                         engine = new MkvMsePlayer(video, header, plan, { renewUrl: renewable ? resolveUrl : null }, (status, detail) => {
                             if (cancelled) return;
-                            if (status === 'loading') setConverter((c) => c && { ...c, state: 'loading' });
-                            else if (status === 'ready') setConverter((c) => c && { ...c, state: 'active' });
+                            if (status === 'loading') { converting = true; setConverter((c) => c && { ...c, state: 'loading' }); }
+                            else if (status === 'ready') { converting = false; setConverter((c) => c && { ...c, state: 'active' }); }
                             else if (status === 'error') {
-                                setIsBuffering(false);
-                                setError(`Playback stopped: ${detail || 'the audio could not be converted'}.`);
+                                converting = false;
+                                fail(`Playback stopped: ${detail || 'the audio could not be converted'}.`);
                             }
                         });
                         setEngine(engine);
@@ -316,8 +443,11 @@ const VodPlayer = ({ item, mini = false }) => {
             // Chrome exposes decoded byte counts: if one stays at 0 the browser can't decode that track
             if (!checkedCodecs && video.currentTime - (item.startAt || 0) > 4 && 'webkitAudioDecodedByteCount' in video) {
                 checkedCodecs = true;
-                if (video.webkitVideoDecodedByteCount === 0 || video.videoWidth === 0) setNotice('video');
-                else if (video.webkitAudioDecodedByteCount === 0) setNotice('audio');
+                let problem = null;
+                if (video.webkitVideoDecodedByteCount === 0 || video.videoWidth === 0) problem = 'video';
+                else if (video.webkitAudioDecodedByteCount === 0) problem = 'audio';
+                // No picture or no sound: another copy may have both
+                if (problem) tryOtherCopy().then((switched) => { if (!switched && !cancelled) setNotice(problem); });
             }
         };
         const onProgress = () => {
@@ -329,8 +459,8 @@ const VodPlayer = ({ item, mini = false }) => {
         const onPlay = () => setIsPlaying(true);
         const onPause = () => { setIsPlaying(false); save(); };
         const onWaiting = () => setIsBuffering(true);
-        const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); };
-        const onCanPlay = () => setIsBuffering(false);
+        const onPlaying = () => { markStarted(); setIsBuffering(false); setIsPlaying(true); };
+        const onCanPlay = () => { markStarted(); setIsBuffering(false); };
         const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); sessionVolume = video.volume; };
         const onEnded = () => {
             setIsPlaying(false);
@@ -357,13 +487,12 @@ const VodPlayer = ({ item, mini = false }) => {
             const directUrl = video.getAttribute('src');
             if (code === 4 && !engine && !triedHls && canUseHls() && directUrl && !directUrl.startsWith('blob:')) {
                 video.removeAttribute('src');
-                playWithHls(directUrl).then((started) => {
-                    if (!started && !cancelled) { setIsBuffering(false); setError(formatError); }
+                playWithHls(directUrl).then((handled) => {
+                    if (!handled && !cancelled) fail(formatError);
                 });
                 return;
             }
-            setIsBuffering(false);
-            setError(code === 4 ? formatError : 'The video could not be loaded. The server may be busy or the title unavailable.');
+            fail(code === 4 ? formatError : 'The video could not be loaded. The server may be busy or the title unavailable.');
         };
 
         const events = {
@@ -373,6 +502,7 @@ const VodPlayer = ({ item, mini = false }) => {
         Object.entries(events).forEach(([e, fn]) => video.addEventListener(e, fn));
         return () => {
             cancelled = true;
+            clearTimeout(watchdog);
             engine?.destroy();
             hlsPlayer?.destroy();
             Object.entries(events).forEach(([e, fn]) => video.removeEventListener(e, fn));
@@ -590,6 +720,14 @@ const VodPlayer = ({ item, mini = false }) => {
                 <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading the {converter.name} audio converter (first time only)…
+                </div>
+            )}
+
+            {/* Switched to another copy */}
+            {switchNote && !error && !mini && !casting && (
+                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-2rem)] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                    <Layers size={16} className="flex-shrink-0" aria-hidden="true" />
+                    {switchNote}
                 </div>
             )}
 
