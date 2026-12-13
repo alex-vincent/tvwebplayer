@@ -246,11 +246,12 @@ const VodHome = ({ type, onOpen }) => {
     const onResult = useCallback((id, result) => setResults((r) => (r[id]?.count === result.count && r[id]?.error === result.error ? r : { ...r, [id]: result })), []);
     useEffect(() => setResults({}), [type, settings, tmdbReady]);
 
-    // Newest titles across every source, one card per title
+    // Newest titles across every source, one card per title; off unless turned on in Settings
+    const showRecent = !!settings.showRecent;
     const recent = useMemo(() => {
-        if (!index) return [];
+        if (!index || !showRecent) return [];
         return mergeVersions([...index.items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, ROW_SIZE * 3)).slice(0, ROW_SIZE);
-    }, [index]);
+    }, [index, showRecent]);
 
     const reported = rows.filter((r) => results[r.id]);
     const allEmpty = !indexLoading && rows.length > 0 && reported.length === rows.length && reported.every((r) => !results[r.id].count);

@@ -51,7 +51,7 @@ export const useVodStore = create(
             hiddenResume: {}, // { 'series:12' | 'movie:3': time } taken off Continue watching (until watched again)
             // Movies & series home (see discovery.js). rows: chosen row ids per type, in order (null = the defaults);
             // customLists: [{ slug: 'user/name', title }] public MDBList lists
-            discover: { tmdbKey: '', region: '', showMissing: false, rows: { movie: null, series: null }, customLists: [] },
+            discover: { tmdbKey: '', region: '', showMissing: false, showRecent: false, rows: { movie: null, series: null }, customLists: [] },
             stremioAddons: [], // Stremio addons, in the order they're asked: see utils/stremio.js (toAddon)
             stremioPresetsAdded: [], // manifest links from VITE_STREMIO_ADDONS already added once (see stremioPresets.js)
             mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
