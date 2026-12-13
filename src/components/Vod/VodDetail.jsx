@@ -470,6 +470,14 @@ const SubtitlePicker = ({ subtitles, value, onChange }) => {
 
 /* ---------- Movie ---------- */
 
+/**
+ * The title's copies (see mergeVersions) for the player to fall back on when the one played
+ * doesn't start: [{ source, id, ext }]. Null when there's only one.
+ */
+const copiesOf = (detail) => (detail.versions?.length > 1
+    ? detail.versions.map((v) => ({ source: v.source || 'xtream', id: v.id, ext: v.ext || null }))
+    : null);
+
 const MovieDetail = ({ detail }) => {
     const { info, loading, error, retry } = useInfo(detail);
     const { entry, playVod, markWatched, markUnwatched } = useVodStore(useShallow((s) => ({
@@ -492,6 +500,7 @@ const MovieDetail = ({ detail }) => {
         source: detail.source,
         ext,
         fileId: file?.fileId || null,
+        copies: copiesOf(detail),
         title: displayName(info?.name || detail.name),
         subtitle: info?.year ? String(info.year) : '',
         poster: info?.poster || detail.poster,
@@ -566,7 +575,7 @@ export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = 
         backdrop: ep.image || series.backdrop || '',
         durationSecs: ep.durationSecs,
         source: series.source,
-        series: { id: series.id, name: series.name, poster: series.poster, source: series.source },
+        series: { id: series.id, name: series.name, poster: series.poster, source: series.source, copies: series.copies || null },
         season: ep.season,
         episode: ep.episode,
         startAt,
@@ -582,7 +591,10 @@ const SeriesDetail = ({ detail }) => {
     const [season, setSeason] = useState(null);
 
     const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
-    const series = { id: detail.id, source: detail.source, name: displayName(info?.name || detail.name), poster: info?.poster || detail.poster, backdrop: info?.backdrop };
+    const series = {
+        id: detail.id, source: detail.source, name: displayName(info?.name || detail.name), poster: info?.poster || detail.poster, backdrop: info?.backdrop,
+        copies: copiesOf(detail),
+    };
 
     // Where to pick up: the last episode touched, or the one after it if it was finished
     const upNext = useMemo(() => {
