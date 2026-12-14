@@ -277,14 +277,30 @@ export const relabelAacMain = (bytes, pids) => {
 /* ---------- FFmpeg (loaded on first use) ---------- */
 
 let ffmpegPromise = null;
+let loadedFFmpeg = null;
+// Work done by the loaded instance: every FFmpeg run reads the whole segment, failed runs too
+let runsSinceLoad = 0;
+let bytesSinceLoad = 0;
 let queue = Promise.resolve();
 let segmentCounter = 0;
+
+// FFmpeg's WebAssembly memory isn't all given back between runs, so after enough segments it
+// crashes ("memory access out of bounds": after ~120 runs / ~630 MB of 1080p segments in testing,
+// sooner on some channels). Swap in a fresh instance well before that, whichever limit comes first.
+// A swap costs ~0.25 s on the next segment, and the next instance is loaded ahead of time.
+const RECYCLE_AFTER_RUNS = 20;
+const RECYCLE_AFTER_BYTES = 100 * 1024 * 1024;
 
 const loadFFmpeg = (onStatus) => {
     if (!ffmpegPromise) {
         onStatus?.('loading');
         const ffmpeg = new FFmpeg();
-        ffmpegPromise = ffmpeg.load({ coreURL, wasmURL }).then(() => ffmpeg).catch((err) => {
+        ffmpegPromise = ffmpeg.load({ coreURL, wasmURL }).then(() => {
+            loadedFFmpeg = ffmpeg;
+            runsSinceLoad = 0;
+            bytesSinceLoad = 0;
+            return ffmpeg;
+        }).catch((err) => {
             ffmpegPromise = null; // allow a retry later
             throw err;
         });
@@ -292,7 +308,31 @@ const loadFFmpeg = (onStatus) => {
     return ffmpegPromise;
 };
 
-const runConversion = async (ffmpeg, input, output, audioIndex) => {
+/** Stop an instance; the next job loads a fresh one. */
+const discardFFmpeg = (ffmpeg) => {
+    try { ffmpeg.terminate(); } catch { /* already gone */ }
+    if (loadedFFmpeg === ffmpeg) {
+        loadedFFmpeg = null;
+        ffmpegPromise = null;
+    }
+};
+
+// A crashed FFmpeg rejects with a bare string (e.g. "RuntimeError: memory access out of bounds")
+// and stays unusable. Ordinary failures (a track it can't decode) are Errors with FFmpeg's log.
+const isCrash = (err) => !(err instanceof Error) || /Aborted|RuntimeError|terminated|memory/i.test(err.message);
+const toError = (err) => (err instanceof Error ? err : new Error(String(err ?? 'FFmpeg stopped unexpectedly')));
+
+/** After enough work, replace the instance with a fresh one (loading it right away). */
+const recycleIfWorn = (ffmpeg) => {
+    if (ffmpeg !== loadedFFmpeg) return;
+    if (runsSinceLoad < RECYCLE_AFTER_RUNS && bytesSinceLoad < RECYCLE_AFTER_BYTES) return;
+    discardFFmpeg(ffmpeg);
+    loadFFmpeg().catch(() => {}); // have the next one ready before the next segment
+};
+
+const runConversion = async (ffmpeg, input, output, audioIndex, inputBytes) => {
+    runsSinceLoad += 1;
+    bytesSinceLoad += inputBytes;
     const errors = [];
     const onLog = ({ message }) => errors.push(message);
     ffmpeg.on('log', onLog);
@@ -323,9 +363,7 @@ const runConversion = async (ffmpeg, input, output, audioIndex) => {
  * @returns {Promise<{ data: Uint8Array, ms: number }>}
  */
 export const convertDolbySegment = (bytes, onStatus, audioCount = 1) => {
-    const run = async () => {
-        const ffmpeg = await loadFFmpeg(onStatus);
-        const started = performance.now();
+    const convertWith = async (ffmpeg) => {
         const id = ++segmentCounter;
         const input = `in${id}.ts`;
         const output = `out${id}.ts`;
@@ -336,13 +374,10 @@ export const convertDolbySegment = (bytes, onStatus, audioCount = 1) => {
             let lastError;
             for (let index = 0; index < Math.max(1, audioCount); index++) {
                 try {
-                    await runConversion(ffmpeg, input, output, index);
-                    const data = await ffmpeg.readFile(output);
-                    const ms = Math.round(performance.now() - started);
-                    console.debug(`Audio converted: ${(bytes.length / 1048576).toFixed(1)} MB segment in ${ms} ms (track ${index + 1})`);
-                    onStatus?.('ready');
-                    return { data, ms };
+                    await runConversion(ffmpeg, input, output, index, bytes.length);
+                    return { data: await ffmpeg.readFile(output), track: index + 1 };
                 } catch (err) {
+                    if (isCrash(err)) throw err; // no use trying other tracks on a dead instance
                     lastError = err;
                 }
             }
@@ -350,6 +385,30 @@ export const convertDolbySegment = (bytes, onStatus, audioCount = 1) => {
         } finally {
             ffmpeg.deleteFile(input).catch(() => {});
             ffmpeg.deleteFile(output).catch(() => {});
+        }
+    };
+
+    const run = async () => {
+        const started = performance.now();
+        // If FFmpeg crashes, start a fresh one and try the segment once more, so the sound carries on
+        for (let attempt = 1; ; attempt++) {
+            const ffmpeg = await loadFFmpeg(onStatus);
+            try {
+                const { data, track } = await convertWith(ffmpeg);
+                const ms = Math.round(performance.now() - started);
+                console.debug(`Audio converted: ${(bytes.length / 1048576).toFixed(1)} MB segment in ${ms} ms (track ${track})`);
+                recycleIfWorn(ffmpeg);
+                onStatus?.('ready');
+                return { data, ms };
+            } catch (err) {
+                if (!isCrash(err)) {
+                    recycleIfWorn(ffmpeg); // failed runs use up memory too
+                    throw toError(err);
+                }
+                discardFFmpeg(ffmpeg);
+                if (attempt >= 2) throw toError(err);
+                console.warn('Audio converter crashed, restarting it:', String(err));
+            }
         }
     };
     const job = queue.then(run, run);
@@ -371,11 +430,8 @@ export const withFFmpeg = (task, onStatus) => {
             return await task(ffmpeg);
         } catch (err) {
             // A crashed (aborted) FFmpeg stays unusable: start a fresh one for the next job
-            if (!(err instanceof Error) || /Aborted|RuntimeError|terminated|memory/i.test(err.message)) {
-                try { ffmpeg.terminate(); } catch { /* already gone */ }
-                if (ffmpegPromise && (await ffmpegPromise.catch(() => null)) === ffmpeg) ffmpegPromise = null;
-            }
-            throw err instanceof Error ? err : new Error(String(err ?? 'FFmpeg stopped unexpectedly'));
+            if (isCrash(err)) discardFFmpeg(ffmpeg);
+            throw toError(err);
         }
     };
     const job = queue.then(run, run);
