@@ -11,6 +11,7 @@ import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
 import { useCast } from '../../utils/cast';
+import { SEEK_GRAB_PX, SEEK_MOVE_PX } from '../../utils/useSeekDrag';
 import { Play, Pause, X, Volume2, VolumeX, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History, Cast } from 'lucide-react';
 
 /**
@@ -49,10 +50,13 @@ const SEEK_STEP_SECS = 10;
  * The line along the top of the bar: how far through the movie or episode, and a seek bar.
  * Click anywhere on it to jump there, or drag (the time shows while you do); arrow keys skip 10s.
  * Seeks once, when you let go, so a network stream isn't asked for every spot you drag past.
+ * A press on or near the handle picks it up instead (as in the full player, see useSeekDrag):
+ * letting go without moving leaves playback alone, and a drag moves it by how far you move.
  */
 const SeekBar = ({ current, duration, onSeek }) => {
     const trackRef = useRef(null);
-    const [drag, setDrag] = useState(null); // seconds under the pointer while dragging
+    const grab = useRef(null); // { offset, startX, moved } while the pointer is down
+    const [drag, setDrag] = useState(null); // seconds the handle is at while dragging
     const [hover, setHover] = useState(null); // { secs, x } under the mouse
 
     const secsAt = (clientX) => {
@@ -65,16 +69,27 @@ const SeekBar = ({ current, duration, onSeek }) => {
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag(secsAt(e.clientX).secs);
+        const rect = trackRef.current.getBoundingClientRect();
+        const headX = rect.left + (Math.min(current, duration) / duration) * rect.width;
+        const onHead = Math.abs(e.clientX - headX) <= SEEK_GRAB_PX;
+        grab.current = { offset: onHead ? e.clientX - headX : 0, startX: e.clientX, moved: !onHead };
+        setDrag(onHead ? Math.min(current, duration) : secsAt(e.clientX).secs);
     };
     const onPointerMove = (e) => {
-        const at = secsAt(e.clientX);
-        if (drag != null) setDrag(at.secs);
-        if (e.pointerType === 'mouse') setHover(at);
+        if (e.pointerType === 'mouse') setHover(secsAt(e.clientX));
+        const g = grab.current;
+        if (!g) return;
+        if (!g.moved) {
+            if (Math.abs(e.clientX - g.startX) < SEEK_MOVE_PX) return;
+            g.moved = true;
+        }
+        setDrag(secsAt(e.clientX - g.offset).secs);
     };
     const finish = (e, commit) => {
-        if (drag == null) return;
-        if (commit) onSeek(secsAt(e.clientX).secs);
+        const g = grab.current;
+        if (!g) return;
+        if (commit && g.moved) onSeek(secsAt(e.clientX - g.offset).secs);
+        grab.current = null;
         setDrag(null);
     };
     const onKeyDown = (e) => {

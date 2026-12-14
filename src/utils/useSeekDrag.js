@@ -3,7 +3,7 @@ import { useRef } from 'react';
 /** A press this close to the playhead (px) takes hold of it instead of seeking: about the dot's radius plus a little. */
 export const SEEK_GRAB_PX = 10;
 /** Once holding the playhead, the pointer must move this far (px) before it seeks, so a wobble on click doesn't. */
-const SEEK_MOVE_PX = 3;
+export const SEEK_MOVE_PX = 3;
 
 /**
  * Pointer handling for a seek bar, spread onto the bar's container (with the range input inside
