@@ -35,11 +35,27 @@ export const fileLabel = (f) => {
     return [res, v?.hdr, v?.codec, formatBytes(info.size)].filter(Boolean).join(' · ') || 'File';
 };
 
+/**
+ * Whether the file should play here, judged from its details: null when it should (or there's too
+ * little to tell), else { level: 'none' | 'silent', reason } (see checkPlayability). A file whose
+ * server refused to let the page convert its Dolby/DTS audio (soundBlocked, see soundCheck.js)
+ * plays without sound.
+ */
+export const fileCheck = (f) => {
+    const check = checkPlayability(infoOf(f), f.ext);
+    if (check || !f.soundBlocked) return check;
+    const names = [...new Set((infoOf(f).audio || []).map((a) => a.codec).filter(Boolean))].join(' / ') || 'Dolby or DTS';
+    return { level: 'silent', reason: `Its ${names} audio needs converting, and its server doesn't let the browser do that` };
+};
+
 /** How well this browser should manage the file: 0 plays, 1 without sound, 2 not at all (it may be wrong). */
-const playRank = (f) => ({ silent: 1, none: 2 }[checkPlayability(infoOf(f), f.ext)?.level] ?? 0);
+const playRank = (f) => ({ silent: 1, none: 2 }[fileCheck(f)?.level] ?? 0);
 
 /** Whether this browser should play the file, sound or not. */
 export const filePlays = (f) => playRank(f) < 2;
+
+/** Whether the file should play here, but without sound. */
+export const fileSoundless = (f) => playRank(f) === 1;
 
 /** "4K", "1080p"… from the file's details, else its resolution field. */
 const resolutionOf = (f) => {
@@ -48,27 +64,28 @@ const resolutionOf = (f) => {
 };
 
 /**
- * The server's default (listed first), unless another file plays better in this browser. Among
- * files that play equally well, one in the same resolution whose audio needs no in-browser
- * conversion beats a Dolby/DTS one (its server may not allow the conversion: no sound).
+ * The file to play: of those that play best in this browser (with sound before without), one in
+ * the resolution of the server's default (listed first), else the first. Among those, one whose
+ * audio needs no in-browser conversion beats a Dolby/DTS one (its server may not allow the
+ * conversion: no sound).
  */
 export const defaultFile = (files) => {
     if (!files?.length) return null;
     const best = Math.min(...files.map(playRank));
     const pool = files.filter((f) => playRank(f) === best);
-    const first = pool[0];
-    if (!audioNeedsConversion(infoOf(first))) return first;
-    return pool.find((f) => !audioNeedsConversion(infoOf(f)) && resolutionOf(f) === resolutionOf(first)) || first;
+    const sameResolution = pool.filter((f) => resolutionOf(f) === resolutionOf(files[0]));
+    const candidates = sameResolution.length ? sameResolution : pool;
+    return candidates.find((f) => !audioNeedsConversion(infoOf(f))) || candidates[0];
 };
 
 /**
  * An episode's file for a page-wide quality choice ('2160p', '1080p'…): the file in that
- * resolution, else the one this browser plays best. null when the source has no file list.
+ * resolution (the best of them here), else the one this browser plays best. null when the source has no file list.
  */
 export const episodeFile = (ep, quality) => {
     const files = ep?.files;
     if (!files?.length) return null;
-    return (quality && files.find((f) => f.resolution === quality)) || defaultFile(files);
+    return (quality && defaultFile(files.filter((f) => f.resolution === quality))) || defaultFile(files);
 };
 
 /** Quality choices for a series, from an episode's files: [{ value: '2160p', label: '4K · HEVC' }]. */

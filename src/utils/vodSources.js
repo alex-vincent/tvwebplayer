@@ -13,11 +13,13 @@ import * as xtream from './xtreamVod';
 import * as jellyfin from './jellyfinClient';
 import { siloApi } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
-import { fromMkvHeader, fromJellyfin, fromSilo } from './mediaInfo';
+import { fromMkvHeader, fromJellyfin, fromSilo, fromXtream } from './mediaInfo';
+import { linkBlocked } from './urlPolicy';
 import { idbGet, idbSet, idbDel } from './idbStorage';
 import * as addons from './stremio';
 import { imdbIdFor } from './betterPosters';
 import { defaultFile } from './vodFiles';
+import { checkSound } from './soundCheck';
 import { useTmdbReady, tmdbMovieInfo, tmdbSeriesInfo } from './discovery';
 import { languageLabel } from './mkvSubtitles';
 import jellyfinLogo from '../assets/sources/jellyfin.png';
@@ -145,15 +147,26 @@ const xtreamSource = (creds) => ({
         } catch { /* fall back to the direct link */ }
         return url;
     },
-    // The provider doesn't describe files, so look at the file itself: its size, and the
-    // track list from the header of MKV files (one small range request each)
-    fileInfo: (type, id, ext) => cached(`xtream|file|${type}|${id}`, async () => {
+    // What the provider says about the file (its codecs, when its panel probed it), and what
+    // the file itself says: its size, and the track list from the header of MKV files (one
+    // small range request each). Also whether this page can load the link at all (blocked: an
+    // http:// server, on the web version), and read the file (engine: false when it may not,
+    // so Dolby/DTS audio in an MKV can't be converted here).
+    fileInfo: (type, id, ext) => cached(`xtream|file|${type}|${id}|${ext}`, async () => {
         const url = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
+        const media = type === 'movie' ? (await xtream.fetchMovieInfo(creds, id).catch(() => null))?.media : xtream.episodeMediaOf(id);
+        const provided = fromXtream(media, ext);
+        const described = (size) => (provided ? { ...provided, size } : emptyInfo(ext, size));
+        if (await linkBlocked(url)) return { ...described(null), blocked: true };
         const size = await probeSize(url);
         if (String(ext).toLowerCase() === 'mkv') {
-            try { return fromMkvHeader(await readMkvHeader(url), size); } catch { /* fall back to the size alone */ }
+            try {
+                return fromMkvHeader(await readMkvHeader(url), size);
+            } catch (err) {
+                if (err instanceof TypeError) return { ...described(size), engine: false }; // refused (no CORS headers)
+            }
         }
-        return emptyInfo(ext, size);
+        return described(size);
     }),
 });
 
@@ -306,11 +319,20 @@ const addonSource = (list) => {
     };
 };
 
+/**
+ * A source whose file lists say which files won't have sound because their server doesn't let
+ * the page convert their audio (soundBlocked, see soundCheck.js), so the file Play picks and the
+ * version menus know it before playing.
+ */
+const withSoundCheck = (source) => (source.fileVersions
+    ? { ...source, fileVersions: async (type, id) => checkSound(source, type, id, await source.fileVersions(type, id)) }
+    : source);
+
 export const buildSources = (creds, servers, addonList) => [
     ...(creds?.url ? [xtreamSource(creds)] : []),
     ...(servers || []).map(serverSource),
     ...(streamingAddons(addonList).length ? [addonSource(addonList)] : []),
-];
+].map(withSoundCheck);
 
 /** All sources, kept in step with the saved login, media servers and addons. */
 export const useVodSources = () => {

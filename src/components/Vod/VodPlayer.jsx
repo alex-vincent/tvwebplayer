@@ -4,7 +4,9 @@ import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
 import { linkBlocked } from '../../utils/urlPolicy';
-import { defaultFile, fileLabel, filePlays } from '../../utils/vodFiles';
+import { defaultFile, fileLabel, filePlays, fileSoundless, fileCheck } from '../../utils/vodFiles';
+import { audioNeedsConversion, checkPlayability, checkInTab } from '../../utils/playability';
+import { markSoundBlocked } from '../../utils/soundCheck';
 import { ExternalSubtitles } from '../../utils/externalSubtitles';
 import { episodeItem } from './VodDetail';
 import { posterThumb } from './PosterGrid';
@@ -171,9 +173,35 @@ const VodPlayer = ({ item, mini = false }) => {
         return true;
     }, [item, source]);
 
-    /** Plays the next copy that can be found, from `startAt`; false when there's none. */
-    const switchToOtherCopy = useCallback(async (startAt) => {
-        if (await switchToOtherStream(startAt)) return true;
+    /**
+     * The file playing has no sound here (Dolby/DTS audio its server won't let the page convert,
+     * or audio the browser doesn't decode): another file of this copy that should have sound, in
+     * the same resolution if there's one, played from `startAt`. False when there's none.
+     */
+    const switchToFileWithSound = useCallback(async (startAt) => {
+        if (!source?.fileVersions) return false;
+        const playingFile = item.fileId || chosenFile.current?.fileId;
+        const tried = new Set([...(item.triedFiles || []), playingFile].filter(Boolean));
+        const files = await source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id).catch(() => []);
+        const playing = files.find((f) => f.fileId === playingFile);
+        const withSound = files.filter((f) => !tried.has(f.fileId) && filePlays(f) && !fileSoundless(f));
+        const nextFile = withSound.find((f) => playing?.resolution && f.resolution === playing.resolution) || defaultFile(withSound);
+        if (!nextFile || useVodStore.getState().playing?.key !== item.key) return false;
+        resumeAt.current = null;
+        const vodState = useVodStore.getState();
+        vodState.playVod({
+            ...item, fileId: nextFile.fileId, ext: nextFile.ext, quality: nextFile.resolution || item.quality,
+            startAt, triedFiles: [...tried], switchedFrom: source.label, switchReason: 'sound',
+        }, vodState.vodMinimized);
+        return true;
+    }, [item, source]);
+
+    /**
+     * Plays the next copy that can be found, from `startAt`; false when there's none. `reason`
+     * 'sound': this one plays without sound (another stream of the same addons isn't tried then).
+     */
+    const switchToOtherCopy = useCallback(async (startAt, reason = null) => {
+        if (reason !== 'sound' && await switchToOtherStream(startAt)) return true;
         const tried = [...(item.tried || []), currentCopy];
         for (const copy of otherCopies()) {
             tried.push(copyKey(copy.source, copy.id));
@@ -189,7 +217,9 @@ const VodPlayer = ({ item, mini = false }) => {
             if (useVodStore.getState().playing?.key !== item.key) return true;
             resumeAt.current = null;
             const vodState = useVodStore.getState();
-            vodState.playVod({ ...replacement, startAt, tried: [...tried], triedFiles: [], switchedFrom: source?.label || 'IPTV provider' }, vodState.vodMinimized);
+            vodState.playVod({
+                ...replacement, startAt, tried: [...tried], triedFiles: [], switchedFrom: source?.label || 'IPTV provider', switchReason: reason,
+            }, vodState.vodMinimized);
             return true;
         }
         return false;
@@ -209,6 +239,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const [error, setError] = useState(null);
     const [notice, setNotice] = useState(null); // 'audio' | 'video'
     const [convertBlocked, setConvertBlocked] = useState(false); // the server wouldn't let us read the MKV to convert its audio
+    const [linkRefused, setLinkRefused] = useState(false); // the link can't load on this page at all (an http:// server)
     const [next, setNext] = useState(null);
     const [countdown, setCountdown] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
@@ -316,9 +347,15 @@ const VodPlayer = ({ item, mini = false }) => {
     useEffect(() => {
         if (!item.switchedFrom) { setSwitchNote(null); return undefined; }
         const to = source?.label || 'another source';
-        setSwitchNote(item.switchedFrom === to
-            ? `The first copy didn't play, so this is another one from ${to}.`
-            : `It didn't play from ${item.switchedFrom}, so it's playing from ${to}.`);
+        if (item.switchReason === 'sound') {
+            setSwitchNote(item.switchedFrom === to
+                ? `That version would have no sound here, so this is another one from ${to}.`
+                : `It would have no sound from ${item.switchedFrom}, so it's playing from ${to}.`);
+        } else {
+            setSwitchNote(item.switchedFrom === to
+                ? `The first copy didn't play, so this is another one from ${to}.`
+                : `It didn't play from ${item.switchedFrom}, so it's playing from ${to}.`);
+        }
         const t = setTimeout(() => setSwitchNote(null), SWITCH_NOTE_MS);
         return () => clearTimeout(t);
     }, [item.switchedFrom, item.id, source]);
@@ -368,9 +405,12 @@ const VodPlayer = ({ item, mini = false }) => {
             const name = getSource(copy.source)?.label || 'Other source';
             const logo = getSource(copy.source)?.logo || null;
             // The logo stands in for the source's name; an addon's stream names its addon in its label already
-            return { key, copy, file, name, logo, label: version || name, detail: !logo && manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
+            return {
+                key, copy, file, name, logo, label: version || name, detail: !logo && manySources && version && !(file && copy.source === STREMIO) ? name : '', current,
+                silent: !!file && fileSoundless(file),
+            };
         };
-        return copies.flatMap((c) => {
+        const list = copies.flatMap((c) => {
             const isCurrent = copyKey(c.source, c.id) === currentCopy;
             if (isCurrent && files.length > 1) {
                 return files.map((f) => option(`${currentCopy}|${f.fileId}`, c, f, fileLabel(f), f.fileId === playingFile));
@@ -380,6 +420,11 @@ const VodPlayer = ({ item, mini = false }) => {
             }
             return [option(copyKey(c.source, c.id), c, null, c.label, isCurrent)];
         });
+        // Files that would play without sound can't be picked while another choice may have it
+        if (list.some((o) => !o.silent)) {
+            list.forEach((o) => { if (o.silent && !o.current) o.disabled = `${fileCheck(o.file)?.reason || 'Its audio won\'t play in this browser'}.`; });
+        }
+        return list;
     }, [item, sourceId, currentCopy, files, addonCopy, addonFiles]);
     const sourceIndex = Math.max(0, sourceOptions.findIndex((o) => o.current));
     const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -439,6 +484,7 @@ const VodPlayer = ({ item, mini = false }) => {
         setIsBuffering(true);
         setConverter(null);
         setConvertBlocked(false);
+        setLinkRefused(false);
         setEngine(null);
         setSubTracks([]);
         setSubtitle(null);
@@ -467,6 +513,15 @@ const VodPlayer = ({ item, mini = false }) => {
             switching = true;
             clearTimeout(watchdog);
             const switched = await switchToOtherCopy(position());
+            if (!switched) switching = false;
+            return switched;
+        };
+        // No sound from this file: another file of this copy with sound, else another copy
+        const tryForSound = async () => {
+            if (switching) return true;
+            switching = true;
+            clearTimeout(watchdog);
+            const switched = await switchToFileWithSound(position()) || await switchToOtherCopy(position(), 'sound');
             if (!switched) switching = false;
             return switched;
         };
@@ -529,15 +584,22 @@ const VodPlayer = ({ item, mini = false }) => {
             // not be the server's first (e.g. a version with AAC audio over a Dolby-only MKV)
             let ext = item.ext;
             chosenFile.current = null;
-            if (!item.fileId && source?.fileVersions) {
+            let playingFile = null; // its details, when the source lists the title's files
+            if (source?.fileVersions) {
                 try {
-                    const file = defaultFile(await source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id));
+                    const files = await source.fileVersions(item.type === 'movie' ? 'movie' : 'episode', item.id);
                     if (cancelled) return;
-                    if (file) {
-                        chosenFile.current = { fileId: file.fileId, ext: file.ext || item.ext };
+                    playingFile = item.fileId ? files.find((f) => f.fileId === item.fileId) || null : defaultFile(files);
+                    if (playingFile && !item.fileId) {
+                        chosenFile.current = { fileId: playingFile.fileId, ext: playingFile.ext || item.ext };
                         ext = chosenFile.current.ext;
                     }
                 } catch { /* the server's default file */ }
+            }
+            // Known to have no sound here (e.g. its server won't let the page convert its Dolby
+            // audio): a file or copy that has sound instead, when there is one
+            if (playingFile && fileSoundless(playingFile) && !castingRef.current) {
+                if (await tryForSound() || cancelled) return;
             }
             let url;
             try {
@@ -552,12 +614,22 @@ const VodPlayer = ({ item, mini = false }) => {
             // On the TV (the next episode follows it there): don't download it here too
             if (castingRef.current) { clearTimeout(watchdog); setIsBuffering(false); return; }
             // Provider links often redirect to an http:// server, which this page can't load:
-            // the browser refuses it at once, so go to the next copy now instead of waiting
-            if (source?.kind === 'xtream' && hasOtherCopy && await linkBlocked(url)) {
-                if (!cancelled) fail(`This ${kindName} is on a server the web version can't reach (http://). Use the desktop app for it.`);
+            // the browser refuses it at once, so go to the next copy (or say so) now instead
+            // of waiting for the start timeout
+            if (source?.kind === 'xtream' && await linkBlocked(url)) {
+                if (!cancelled) setLinkRefused(true);
+                if (!cancelled) fail(`This ${kindName} is on a server the web version can't reach (http://). Copy its link for VLC, or use the desktop app.`);
                 return;
             }
             if (cancelled) return;
+            // What the provider says about the file (its audio codec…): when it would have no
+            // sound here, another copy now, else say so now rather than after it has played a while
+            if (source?.kind === 'xtream' && source.fileInfo && !castingRef.current) {
+                source.fileInfo(item.type === 'movie' ? 'movie' : 'episode', item.id, ext).then((info) => {
+                    if (cancelled || checkPlayability(info, ext)?.level !== 'silent') return;
+                    tryForSound().then((switched) => { if (!switched && !cancelled) setNotice('audio'); });
+                }, () => {});
+            }
             if (String(ext).toLowerCase() === 'mkv' && window.MediaSource) {
                 try {
                     const header = await readMkvHeader(url);
@@ -585,12 +657,18 @@ const VodPlayer = ({ item, mini = false }) => {
                     }
                 } catch (err) {
                     console.warn('Could not prepare in-browser audio conversion, playing directly:', err);
-                    if (err instanceof TypeError && !cancelled) setConvertBlocked(true); // fetch refused (CORS)
                     engine?.destroy();
                     engine = null;
                     setEngine(null);
                     setSubTracks([]);
                     setConverter(null);
+                    if (err instanceof TypeError && !cancelled) {
+                        setConvertBlocked(true); // fetch refused (CORS)
+                        const fileId = chosenFile.current?.fileId ?? item.fileId;
+                        markSoundBlocked(source?.id, item.type === 'movie' ? 'movie' : 'episode', item.id, fileId);
+                        // Its Dolby/DTS audio can't be converted, so it would play without sound
+                        if (playingFile && audioNeedsConversion(playingFile.info) && (await tryForSound() || cancelled)) return;
+                    }
                 }
             }
             if (needsHls(ext) && canUseHls() && await playWithHls(url)) return;
@@ -615,7 +693,7 @@ const VodPlayer = ({ item, mini = false }) => {
                 if (video.webkitVideoDecodedByteCount === 0 || video.videoWidth === 0) problem = 'video';
                 else if (video.webkitAudioDecodedByteCount === 0) problem = 'audio';
                 // No picture or no sound: another copy may have both
-                if (problem) tryOtherCopy().then((switched) => { if (!switched && !cancelled) setNotice(problem); });
+                if (problem) (problem === 'audio' ? tryForSound() : tryOtherCopy()).then((switched) => { if (!switched && !cancelled) setNotice(problem); });
             }
         };
         const onProgress = () => {
@@ -925,7 +1003,13 @@ const VodPlayer = ({ item, mini = false }) => {
                                 <RotateCcw size={16} aria-hidden="true" /> Try again
                             </button>
                             <p className="text-white/60 text-xs">Or play it in VLC:</p>
-                            <ExternalPlayerButtons url={url} kind="file" title={externalTitle} onBeforeOpen={stopForExternal} />
+                            <ExternalPlayerButtons
+                                url={url}
+                                kind="file"
+                                title={externalTitle}
+                                onBeforeOpen={stopForExternal}
+                                tabProblem={linkRefused ? checkInTab({ blocked: true, audio: [] }, chosenFile.current?.ext ?? item.ext)?.reason : null}
+                            />
                         </div>
                     ) : (
                         <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading video" />
@@ -964,7 +1048,14 @@ const VodPlayer = ({ item, mini = false }) => {
                                     ? 'The audio is likely Dolby (AC-3/E-AC-3) or DTS, which Chrome can\'t play. Microsoft Edge on Windows or VLC usually can.'
                                     : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode. Microsoft Edge on Windows or VLC usually can.'}
                         </p>
-                        <ExternalPlayerButtons url={url} kind="file" title={externalTitle} onBeforeOpen={stopForExternal} className="!items-start" />
+                        <ExternalPlayerButtons
+                            url={url}
+                            kind="file"
+                            title={externalTitle}
+                            onBeforeOpen={stopForExternal}
+                            tabProblem={notice === 'audio' ? 'a browser tab can\'t play its audio either' : null}
+                            className="!items-start"
+                        />
                     </div>
                     <button onClick={(e) => { e.stopPropagation(); setNotice(null); }} aria-label="Dismiss" className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10">
                         <X size={16} />
@@ -1106,7 +1197,9 @@ const VodPlayer = ({ item, mini = false }) => {
                                                             role="menuitemradio"
                                                             aria-checked={o.current}
                                                             onClick={() => pickSource(o)}
-                                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-white/10"
+                                                            disabled={!!o.disabled}
+                                                            title={o.disabled || undefined}
+                                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-white/10 disabled:opacity-50 disabled:hover:bg-transparent disabled:cursor-not-allowed"
                                                         >
                                                             {opening === o.key
                                                                 ? <Loader2 size={16} className="flex-shrink-0 animate-spin" aria-hidden="true" />
@@ -1116,6 +1209,11 @@ const VodPlayer = ({ item, mini = false }) => {
                                                                 <span className="block truncate">{o.label}</span>
                                                                 {o.detail && <span className="block truncate text-xs text-white/60">{o.detail}</span>}
                                                             </span>
+                                                            {o.silent && (
+                                                                <span className="flex-shrink-0 inline-flex items-center gap-1 text-xs text-white/60">
+                                                                    <VolumeX size={13} aria-hidden="true" />No sound
+                                                                </span>
+                                                            )}
                                                         </button>
                                                     </li>
                                                 ))}

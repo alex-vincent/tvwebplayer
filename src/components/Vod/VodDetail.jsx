@@ -9,11 +9,11 @@ import { useLibraryIndex, matchEntries, tmdbIdOf } from '../../utils/libraryInde
 import { Poster, RatingBadge, posterThumb, PosterCard, titleProgress } from './PosterGrid';
 import { PosterRow } from './vodShared';
 import { discoverCard } from './VodHome';
-import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Circle, Download, Subtitles, ChevronDown, Layers } from 'lucide-react';
+import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Circle, Download, Subtitles, ChevronDown, Layers, VolumeX } from 'lucide-react';
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
-import { checkPlayability } from '../../utils/playability';
-import { defaultFile, episodeFile, fileLabel } from '../../utils/vodFiles';
+import { checkPlayability, checkInTab } from '../../utils/playability';
+import { defaultFile, episodeFile, fileLabel, fileCheck, fileSoundless } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
 /** Loads movie or series details for the open page. */
@@ -38,7 +38,7 @@ const useInfo = (detail) => {
 
 const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
     <button
-        className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition active:scale-[0.98] ${primary
+        className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${primary
             ? 'bg-white text-black hover:bg-white/90'
             : 'bg-white/10 text-white hover:bg-white/20 backdrop-blur'}`}
         {...props}
@@ -182,20 +182,33 @@ const startDownload = async (detail, type, id, ext, fileId) => {
 };
 
 /**
+ * Whether Play should be offered for a file judged by `check` (see checkPlayability): not
+ * when it won't play here, or only without sound, unless "Play anyway" was pressed for it
+ * (the check can be wrong). `key` names the file: a new one is judged afresh.
+ */
+const usePlayAllowed = (check, key) => {
+    const [anyway, setAnyway] = useState(null);
+    return { allowed: !check || anyway === key, playAnyway: check && !check.blocked ? () => setAnyway(key) : null };
+};
+
+/**
  * Ways to watch it in VLC or a new tab, under Play. Shown straight away: they only need the
  * file's link, not its details (which can take a while to read from the provider).
  * Once the details say this browser can't play it (or only without sound), it becomes a
- * warning. Play stays available: the check can be wrong.
+ * warning, Play is turned off (see usePlayAllowed) and copying the link for VLC is the main
+ * way to watch. `tabCheck` (checkInTab): "Open in new tab" is off when it wouldn't work there
+ * either (Dolby audio: no sound in a tab).
  */
-const PlayNotice = ({ check, detail, type, id, ext, fileId, title }) => {
+const PlayNotice = ({ check, tabCheck, playAnyway, detail, type, id, ext, fileId, title }) => {
     const source = getSource(detail.source);
+    const getUrl = () => source?.streamUrl(type, id, ext, fileId);
     if (!check) {
         // Xtream links need the file type, which may only arrive with the title's info
         if (!ext && source?.kind === 'xtream') return null;
         return (
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="text-xs text-white/60">Or watch outside the browser:</span>
-                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext, fileId)} title={title} className="!items-start" />
+                <ExternalPlayerButtons kind="file" getUrl={getUrl} title={title} tabProblem={tabCheck?.reason} className="!items-start" />
             </div>
         );
     }
@@ -204,10 +217,15 @@ const PlayNotice = ({ check, detail, type, id, ext, fileId, title }) => {
             <AlertTriangle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
             <div className="min-w-0 space-y-2.5">
                 <p className="text-sm text-white/90">
-                    <span className="font-semibold">{check.level === 'none' ? 'This probably won\'t play in this browser.' : 'This will probably play without sound here.'}</span>{' '}
-                    {check.reason}. Watch it in VLC instead (Microsoft Edge or Safari may also manage).
+                    <span className="font-semibold">{check.level === 'none' ? 'This won\'t play in this browser.' : 'This would play without sound here.'}</span>{' '}
+                    {check.reason}. Copy its link and open it in VLC instead{check.blocked ? '' : ' (Microsoft Edge or Safari may also manage)'}.
                 </p>
-                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext, fileId)} title={title} className="!items-start" />
+                <ExternalPlayerButtons kind="file" getUrl={getUrl} title={title} light tabProblem={tabCheck?.reason} className="!items-start" />
+                {playAnyway && (
+                    <button onClick={playAnyway} className="text-xs text-white/60 underline underline-offset-2 hover:text-white">
+                        Play here anyway
+                    </button>
+                )}
             </div>
         </div>
     );
@@ -320,11 +338,18 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
                                     role="menuitemradio"
                                     aria-checked={selected}
                                     onClick={() => { onPick(o.value); setOpen(false); }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover"
+                                    disabled={o.disabled}
+                                    title={o.title}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-tv-hover disabled:opacity-50 disabled:hover:bg-transparent disabled:cursor-not-allowed"
                                 >
                                     <Check size={15} className={`flex-shrink-0 ${selected ? 'opacity-100 text-tv-accent-fg' : 'opacity-0'}`} aria-hidden="true" />
                                     {o.logo && <ChoiceLogo src={o.logo} srcLight={o.logoLight} name={o.logoName} />}
                                     {o.label && <span className="truncate">{o.label}</span>}
+                                    {o.note && (
+                                        <span className="ml-auto pl-2 flex-shrink-0 inline-flex items-center gap-1 text-xs text-tv-subtle">
+                                            <VolumeX size={13} aria-hidden="true" />{o.note}
+                                        </span>
+                                    )}
                                 </button>
                             </li>
                         );
@@ -431,6 +456,17 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
         return [{ value: { copy: v }, label: versionLabel(v, named, logo ? sourceLabel : undefined), ...pic }];
     });
     if (options.length < 2) return null;
+    // Files that would play without sound here can't be picked while another choice may have it
+    // (a copy whose files aren't known counts); with none, they stay, and the page warns.
+    const silent = (o) => !!o.value.file && fileSoundless(o.value.file);
+    if (options.some((o) => !silent(o))) {
+        options.forEach((o) => {
+            if (!silent(o)) return;
+            o.disabled = true;
+            o.note = 'No sound';
+            o.title = `${fileCheck(o.value.file)?.reason || 'Its audio won\'t play in this browser'}.`;
+        });
+    }
     const isSelected = ({ copy, file: f }) => isCurrent(copy) && (!f || f.fileId === file?.fileId);
     const selected = options.find((o) => isSelected(o.value)) || options[0];
     return (
@@ -672,7 +708,10 @@ const MovieDetail = ({ detail }) => {
     // A source that lists its files describes them already; others are asked (or the file read)
     const remoteInfo = useFileInfo(detail, 'movie', files.supported ? null : detail.id, ext);
     const fileInfo = files.supported ? { info: file?.info || null, loading: files.loading } : remoteInfo;
-    const playCheck = useMemo(() => checkPlayability(fileInfo.info, ext), [fileInfo.info, ext]);
+    const playCheck = useMemo(() => (files.supported && file ? fileCheck({ ...file, ext }) : checkPlayability(fileInfo.info, ext)),
+        [files.supported, file, fileInfo.info, ext]);
+    const tabCheck = useMemo(() => checkInTab(fileInfo.info, ext), [fileInfo.info, ext]);
+    const { allowed: canPlay, playAnyway } = usePlayAllowed(playCheck, `${detail.source}|${detail.id}|${file?.fileId || ''}`);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
     const subtitleChoices = useSubtitleChoices(info || !loading ? playItem(0) : null, fileInfo.info?.subtitles);
     const noStreams = detail.source === STREMIO && !files.loading && !files.files.length;
@@ -687,10 +726,10 @@ const MovieDetail = ({ detail }) => {
                     ...qualityBadges(fileInfo.info, detail.name)]}
                 actions={(
                     <>
-                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading || noStreams}>
+                        <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading || noStreams || !canPlay}>
                             {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
                         </ActionButton>
-                        {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
+                        {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)} disabled={!canPlay}>Start over</ActionButton>}
                         <VersionPicker detail={detail} files={files.files} file={file} onPickFile={setFileId} />
                         <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} />
                         <ListButton item={item} />
@@ -701,7 +740,19 @@ const MovieDetail = ({ detail }) => {
                 notice={!error && (
                     <>
                         <AddonStreamsNotice detail={detail} type="movie" id={detail.id} files={files} />
-                        {!noStreams && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={displayName(info?.name || detail.name)} />}
+                        {!noStreams && (
+                            <PlayNotice
+                                check={canPlay ? null : playCheck}
+                                tabCheck={tabCheck}
+                                playAnyway={playAnyway}
+                                detail={detail}
+                                type="movie"
+                                id={detail.id}
+                                ext={ext}
+                                fileId={file?.fileId}
+                                title={displayName(info?.name || detail.name)}
+                            />
+                        )}
                     </>
                 )}
                 extra={!error && !noStreams && <FileFacts detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo} />}
@@ -811,7 +862,7 @@ const SeriesDetail = ({ detail }) => {
     const epFiles = useFiles(detail, 'episode', focusEp?.id);
     const pickedHere = pickedFile && focusEp && String(pickedFile.season) === String(focusEp.season) && String(pickedFile.episode) === String(focusEp.episode);
     const chosenFile = (pickedHere && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
-        || (pickedQuality && epFiles.files.find((f) => f.resolution === pickedQuality))
+        || (pickedQuality && defaultFile(epFiles.files.filter((f) => f.resolution === pickedQuality)))
         || defaultFile(epFiles.files);
     const quality = pickedQuality || chosenFile?.resolution || episodeFile(focusEp, null)?.resolution || null;
     const focusFile = chosenFile || episodeFile(focusEp, quality);
@@ -826,7 +877,10 @@ const SeriesDetail = ({ detail }) => {
     const epFileInfo = epFiles.supported
         ? { info: focusFile?.info || null, loading: epFiles.loading }
         : remoteEpInfo;
-    const playCheck = useMemo(() => checkPlayability(epFileInfo.info, focusExt), [epFileInfo.info, focusExt]);
+    const playCheck = useMemo(() => (epFiles.supported && focusFile ? fileCheck({ ...focusFile, ext: focusExt }) : checkPlayability(epFileInfo.info, focusExt)),
+        [epFiles.supported, focusFile, epFileInfo.info, focusExt]);
+    const tabCheck = useMemo(() => checkInTab(epFileInfo.info, focusExt), [epFileInfo.info, focusExt]);
+    const { allowed: canPlay, playAnyway } = usePlayAllowed(playCheck, `${detail.source}|${focusEp?.id}|${focusFile?.fileId || ''}`);
     const [subtitle, setSubtitle] = useState(null);
     const subtitleChoices = useSubtitleChoices(focusEp ? episodeItem(series, focusEp, 0, null, quality, chosenFile) : null, epFileInfo.info?.subtitles);
     const noStreams = detail.source === STREMIO && !!focusEp && !epFiles.loading && !epFiles.files.length;
@@ -851,11 +905,11 @@ const SeriesDetail = ({ detail }) => {
                 actions={(
                     <>
                         {focus && (
-                            <ActionButton primary icon={Play} onClick={() => playFocus(focus.startAt)} disabled={epFiles.loading || noStreams}>
+                            <ActionButton primary icon={Play} onClick={() => playFocus(focus.startAt)} disabled={epFiles.loading || noStreams || !canPlay}>
                                 {focus.resume ? (focus.picked ? `Resume ${epLabel} from ${formatClock(focus.startAt)}` : `Continue ${epLabel}`) : `Play ${epLabel}`}
                             </ActionButton>
                         )}
-                        {focus?.picked && focus.resume && <ActionButton icon={RotateCcw} onClick={() => playFocus(0)}>Start over</ActionButton>}
+                        {focus?.picked && focus.resume && <ActionButton icon={RotateCcw} onClick={() => playFocus(0)} disabled={!canPlay}>Start over</ActionButton>}
                         <VersionPicker
                             detail={detail}
                             files={epFiles.files}
@@ -873,7 +927,9 @@ const SeriesDetail = ({ detail }) => {
                         <AddonStreamsNotice detail={detail} type="episode" id={focusEp.id} files={epFiles} />
                         {!noStreams && (
                             <PlayNotice
-                                check={playCheck}
+                                check={canPlay ? null : playCheck}
+                                tabCheck={tabCheck}
+                                playAnyway={playAnyway}
                                 detail={detail}
                                 type="episode"
                                 id={focusEp.id}

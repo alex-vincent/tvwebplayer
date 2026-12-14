@@ -90,6 +90,35 @@ export const fromMkvHeader = (header, size) => {
     };
 };
 
+/**
+ * From what an Xtream provider says about a movie or episode (get_vod_info's `info`, an
+ * episode's `info`): ffprobe's first video and audio streams, when the panel has probed the
+ * file ({ video: { codec_name, width, height, color_transfer }, audio: { codec_name, channels,
+ * tags: { language } }, bitrate }). Only the first audio track is known. null when it hasn't.
+ */
+export const fromXtream = (raw, ext) => {
+    const one = (x) => (Array.isArray(x) ? x[0] : x);
+    const v = one(raw?.video);
+    const a = one(raw?.audio);
+    if (!v?.codec_name && !a?.codec_name) return null;
+    const transfer = String(v?.color_transfer || '');
+    return {
+        size: null,
+        container: ext ? String(ext).toUpperCase() : null,
+        durationSecs: Number(raw.duration_secs) || null,
+        bitrateKbps: Number(raw.bitrate) || null,
+        video: v?.codec_name ? {
+            width: Number(v.width) || null, height: Number(v.height) || null, codec: videoCodecName(v.codec_name),
+            hdr: /smpte2084/i.test(transfer) ? 'HDR10' : /arib-std-b67/i.test(transfer) ? 'HLG' : null,
+        } : null,
+        audio: a?.codec_name ? [{
+            language: a.tags?.language, isDefault: true, codec: audioCodecName(a.codec_name),
+            label: audioLabel({ codec: a.codec_name, channels: Number(a.channels) || null, title: a.tags?.title, profile: a.profile }),
+        }] : [],
+        subtitles: [],
+    };
+};
+
 /** From a Jellyfin MediaSource. */
 export const fromJellyfin = (source) => {
     const streams = source?.MediaStreams || [];
