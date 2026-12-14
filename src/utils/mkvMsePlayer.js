@@ -21,12 +21,14 @@ const ID = {
     VIDEO: 0xe0, PIXEL_W: 0xb0, PIXEL_H: 0xba, AUDIO: 0xe1, CHANNELS: 0x9f, SAMPLE_RATE: 0xb5,
     CONTENT_ENCODINGS: 0x6d80, CONTENT_ENCODING: 0x6240, CONTENT_COMPRESSION: 0x5034, COMP_ALGO: 0x4254, COMP_SETTINGS: 0x4255,
     FLAG_FORCED: 0x55aa, BIT_DEPTH: 0x6264,
-    COLOUR: 0x55b0, TRANSFER: 0x55ba, BLOCK_ADDITION_MAPPING: 0x41e4, BLOCK_ADD_ID_TYPE: 0x41e7,
+    COLOUR: 0x55b0, MATRIX: 0x55b1, RANGE: 0x55b9, TRANSFER: 0x55ba, PRIMARIES: 0x55bb, MAX_CLL: 0x55bc, MAX_FALL: 0x55bd,
+    MASTERING: 0x55d0, RX: 0x55d1, RY: 0x55d2, GX: 0x55d3, GY: 0x55d4, BX: 0x55d5, BY: 0x55d6, WX: 0x55d7, WY: 0x55d8, LUM_MAX: 0x55d9, LUM_MIN: 0x55da,
+    BLOCK_ADDITION_MAPPING: 0x41e4, BLOCK_ADD_ID_TYPE: 0x41e7,
     CLUSTER: 0x1f43b675, CLUSTER_TIME: 0xe7, SIMPLE_BLOCK: 0xa3, BLOCK_GROUP: 0xa0, BLOCK: 0xa1, REFERENCE_BLOCK: 0xfb, BLOCK_DURATION: 0x9b,
     CUES: 0x1c53bb6b, CUE_POINT: 0xbb, CUE_TIME: 0xb3, CUE_TRACK_POSITIONS: 0xb7, CUE_TRACK: 0xf7, CUE_CLUSTER_POS: 0xf1,
 };
 
-const CONTAINERS = new Set([ID.SEEKHEAD, ID.SEEK, ID.INFO, ID.TRACKS, ID.TRACK, ID.VIDEO, ID.AUDIO, ID.CONTENT_ENCODINGS, ID.COLOUR, ID.BLOCK_ADDITION_MAPPING,
+const CONTAINERS = new Set([ID.SEEKHEAD, ID.SEEK, ID.INFO, ID.TRACKS, ID.TRACK, ID.VIDEO, ID.AUDIO, ID.CONTENT_ENCODINGS, ID.COLOUR, ID.MASTERING, ID.BLOCK_ADDITION_MAPPING,
     ID.CONTENT_ENCODING, ID.CONTENT_COMPRESSION, ID.CUES, ID.CUE_POINT, ID.CUE_TRACK_POSITIONS]);
 
 /** Reads an element ID (marker bits kept). Returns null if more bytes are needed. */
@@ -93,6 +95,13 @@ const fetchRange = async (url, start, length, signal) => {
 
 /* ---------- Header: info, tracks, cues ---------- */
 
+// MasteringMetadata children: chromaticity (CIE 1931 x, y) of the mastering display's primaries
+// and white point, and its peak and lowest luminance in cd/m²
+const MASTERING_KEYS = {
+    [ID.RX]: 'rx', [ID.RY]: 'ry', [ID.GX]: 'gx', [ID.GY]: 'gy', [ID.BX]: 'bx', [ID.BY]: 'by',
+    [ID.WX]: 'wx', [ID.WY]: 'wy', [ID.LUM_MAX]: 'max', [ID.LUM_MIN]: 'min',
+};
+
 const parseTracks = (b, start, end) => {
     const tracks = [];
     let t = null;
@@ -110,6 +119,17 @@ const parseTracks = (b, start, end) => {
             case ID.FLAG_FORCED: t.forced = readUint(b, p, size) === 1; break;
             case ID.BIT_DEPTH: t.bitDepth = readUint(b, p, size); break;
             case ID.TRANSFER: t.transfer = readUint(b, p, size); break; // 16 = PQ (HDR10), 18 = HLG
+            // The rest of the colour description (codes as in ITU-T H.273), kept so the repackaged
+            // video tells the browser what the original file does: see colourBoxes()
+            case ID.PRIMARIES: t.primaries = readUint(b, p, size); break;
+            case ID.MATRIX: t.matrix = readUint(b, p, size); break;
+            case ID.RANGE: t.range = readUint(b, p, size); break; // 1 = limited, 2 = full
+            case ID.MAX_CLL: t.maxCll = readUint(b, p, size); break;
+            case ID.MAX_FALL: t.maxFall = readUint(b, p, size); break;
+            case ID.MASTERING: t.mastering = {}; break;
+            case ID.RX: case ID.RY: case ID.GX: case ID.GY: case ID.BX: case ID.BY: case ID.WX: case ID.WY: case ID.LUM_MAX: case ID.LUM_MIN:
+                if (t.mastering) t.mastering[MASTERING_KEYS[id]] = readFloat(b, p, size);
+                break;
             case ID.BLOCK_ADD_ID_TYPE: {
                 const type = readUint(b, p, size);
                 if (type === 0x64766343 || type === 0x64767643) t.dolbyVision = true; // 'dvcC' / 'dvvC'
@@ -464,6 +484,39 @@ const videoCodecString = (track) => {
     return [`hvc1.${['', 'A', 'B', 'C'][space]}${profile}`, compat, `${tier ? 'H' : 'L'}${level}`, ...constraints.map((x) => x.toString(16).toUpperCase())].join('.');
 };
 
+const PQ = 16;
+const HLG = 18;
+const BT2020 = 9; // primaries, and (non-constant luminance) matrix
+
+/**
+ * The video's colour description as MP4 boxes for its sample entry: 'colr' (primaries, transfer,
+ * matrix, range), 'mdcv' (mastering display) and 'clli' (content light level). Without them the
+ * browser has to guess, and for HDR a wrong guess about the peak brightness makes the picture
+ * darker when it's tone mapped for an SDR screen. Only what the file states is written; an HDR
+ * file that names its transfer but not its primaries or matrix is BT.2020, as HDR10 and HLG are.
+ */
+const colourBoxes = (track) => {
+    const boxes = [];
+    const hdr = track.transfer === PQ || track.transfer === HLG;
+    const known = (code) => code != null && code !== 2; // 2 = unspecified
+    const primaries = known(track.primaries) ? track.primaries : hdr ? BT2020 : null;
+    const matrix = known(track.matrix) ? track.matrix : hdr ? BT2020 : null;
+    if (primaries != null && known(track.transfer) && matrix != null) {
+        boxes.push(box('colr', str4('nclx'), u16(primaries), u16(track.transfer), u16(matrix), [track.range === 2 ? 0x80 : 0]));
+    }
+    const m = track.mastering;
+    const coordinates = m && ['gx', 'gy', 'bx', 'by', 'rx', 'ry', 'wx', 'wy'].map((k) => m[k]);
+    if (coordinates?.every((v) => v > 0 && v <= 1) && m.max > 0) {
+        // Chromaticity in steps of 0.00002 (green, blue, red, white point); luminance in 0.0001 cd/m²
+        boxes.push(box('mdcv', ...coordinates.map((v) => u16(Math.round(v * 50000))),
+            u32(Math.round(m.max * 10000)), u32(Math.round((m.min || 0) * 10000))));
+    }
+    if (track.maxCll > 0 || track.maxFall > 0) {
+        boxes.push(box('clli', u16(Math.min(track.maxCll || 0, 0xffff)), u16(Math.min(track.maxFall || 0, 0xffff))));
+    }
+    return boxes;
+};
+
 const videoInitSegment = (track) => {
     const avc = track.codec === 'V_MPEG4/ISO/AVC';
     const w = track.width || 1920;
@@ -472,7 +525,8 @@ const videoInitSegment = (track) => {
     const sampleEntry = box(avc ? 'avc1' : 'hvc1',
         [0, 0, 0, 0, 0, 0, ...u16(1), ...new Array(16).fill(0), ...u16(w), ...u16(h),
             ...u32(0x480000), ...u32(0x480000), ...u32(0), ...u16(1), ...new Array(32).fill(0), ...u16(0x18), ...u16(0xffff)],
-        box(avc ? 'avcC' : 'hvcC', track.codecPrivate));
+        box(avc ? 'avcC' : 'hvcC', track.codecPrivate),
+        ...colourBoxes(track));
     const stbl = box('stbl',
         fullBox('stsd', 0, 0, u32(1), sampleEntry),
         fullBox('stts', 0, 0, u32(0)),

@@ -697,10 +697,13 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 </div>
             )}
 
-            {/* Controls overlay (hidden in the mini player, which has its own) */}
+            {/* Controls overlay (hidden in the mini player, which has its own). Shaded only behind the
+                top bar and the bottom controls, so the picture itself isn't dimmed while they show */}
             <div
-                className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare || mini ? 'hidden' : ''}`}
+                className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare || mini ? 'hidden' : ''}`}
             >
+                {!docked && <div className="absolute top-0 inset-x-0 h-28 sm:h-32 bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />}
+                <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
                 {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
                 {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <div className="flex justify-start items-center gap-1 min-w-0">
