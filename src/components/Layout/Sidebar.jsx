@@ -296,7 +296,8 @@ const Sidebar = () => {
     // Phones/tablets: the panel slides over the content and is fully hidden when closed.
     // (a video playing in the bar at the bottom doesn't count)
     const inPlayer = !forceShowPlaylistManager && (inVod ? vodPlaying : section === 'live' && !!selectedChannel);
-    const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod && section !== 'sports';
+    // A channel playing on Live TV still counts: the guide sits under the video, showing the picked category
+    const onGuide = !forceShowPlaylistManager && !inVod && section !== 'sports';
     // The list only exists while the panel is open on Live TV: count that among the ids, so a hover left
     // over when it went away is dropped and the pill starts fresh when it appears (the hook lives here, not with the list)
     const groupPill = useSidebarPill([isSidebarOpen && !inVod ? 'shown' : 'gone', ...sidebarGroups]);
