@@ -4,6 +4,7 @@ import { useStore, selectVisibleChannels, filterGuideChannels } from '../../stor
 import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, History } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime, formatEpgProgress } from '../../utils/xmltvParser';
+import EpgSweep from '../Shared/EpgSweep';
 import { uiScaleFactor } from '../../theme';
 
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
@@ -296,9 +297,8 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
 
     // On a phone the channel column is narrow: the spinner beside it says it's updating
     const progressText = formatEpgProgress(epgProgress);
-    const epgStatus = compact
-        ? (progressText ? `Guide ${progressText}` : 'Updating…')
-        : `Updating guide… ${progressText}`.trim();
+    const epgStatus = !progressText ? (compact ? 'Updating…' : 'Updating guide…')
+        : compact ? `Guide ${progressText}` : `Updating guide · ${progressText}`;
 
     return (
         <div className="flex flex-col h-full bg-tv-surface">
@@ -315,9 +315,11 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                     {/* Timeline header - sticky to the top, scrolls sideways with the grid */}
                     <div className="flex sticky top-0 z-30 bg-tv-surface" style={{ height: layout.headerHeight }}>
                         <div
-                            className="flex-shrink-0 px-4 flex items-center gap-2 sticky left-0 z-40 bg-tv-surface"
+                            className="flex-shrink-0 px-4 flex items-center gap-2 sticky left-0 z-40 bg-tv-surface overflow-hidden isolate"
                             style={{ width: layout.channelWidth }}
                         >
+                            {/* While the guide refreshes, a fill sweeps behind this header to the percent done */}
+                            {loadingEpg && <EpgSweep width={progressText || '0%'} />}
                             {loadingEpg
                                 ? <Loader2 className="animate-spin text-tv-subtle" size={16} aria-hidden="true" />
                                 : <Clock size={16} className="text-tv-subtle flex-shrink-0 hidden sm:block" aria-hidden="true" />}

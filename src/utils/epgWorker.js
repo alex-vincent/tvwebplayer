@@ -4,7 +4,7 @@
  * Input:  { url, keys: string[], from: ms, to: ms, pastKeys?: string[], pastFrom?: ms, expectedBytes?: number }
  * Output: { ok: true, data: { channelKey: [{ title, description, startMs, endMs }] }, programmes, bytes }
  *      or { ok: false, error }
- * While it works: { progress: { percent: 0–100 or null when the size isn't known, bytes } }
+ * While it works: { progress: { percent: 0–99 } }
  *
  * Only channels whose id is in `keys` (when given) and programmes overlapping
  * [from, to] are kept, which keeps memory and storage small. Channels in `pastKeys` (those with
@@ -53,27 +53,40 @@ const parseTime = (value) => {
 // Share of the percent the download takes; reading the guide takes the rest
 const DOWNLOAD_SHARE = 0.95;
 
-/** Posts progress, at most once a percent (or every 250 ms when the size isn't known). */
+/** Posts progress whenever the whole percent goes up; it never goes back down. */
 const makeReporter = () => {
     let lastPercent = -1;
-    let lastAt = 0;
-    return (percent, bytes) => {
-        const now = Date.now();
-        if (percent != null ? percent === lastPercent : now - lastAt < 250) return;
-        lastPercent = percent ?? -1;
-        lastAt = now;
-        self.postMessage({ progress: { percent, bytes } });
+    return (percent) => {
+        if (percent <= lastPercent) return;
+        lastPercent = percent;
+        self.postMessage({ progress: { percent } });
     };
 };
 
+// How much a guide usually grows when it's unzipped, for a first download from a server that
+// zips it as it sends (the browser unzips it, and gives only the zipped size)
+const ZIP_RATIO_GUESS = 7.5;
+// With no size at all, the bytes at which the estimate is about two-thirds of the way
+const UNKNOWN_SCALE = 40e6;
+
+/**
+ * How far along the download is, 0–1 (never quite 1 until it's done). Up to 90% it follows the
+ * size; past that, when the size was a guess or the guide grew, it creeps on toward 99%.
+ */
+const downloadShare = (received, total) => {
+    if (!total) return 0.9 * (1 - Math.exp(-received / UNKNOWN_SCALE));
+    const r = received / total;
+    return r <= 0.9 ? r : 0.9 + 0.09 * (1 - Math.exp(-(r - 0.9) / 0.15));
+};
+
 const readText = async (response, report, expectedBytes, arm) => {
-    // Content-Length is the size on the wire: when the browser unzips the response as it
-    // arrives, more bytes come in than it says. Most servers hide that they compress, so the
-    // last download's size (expectedBytes) is used when it's bigger; with neither to go by,
-    // running past the length shows only the size so far.
-    const encoding = (response.headers.get('Content-Encoding') || 'identity').toLowerCase();
-    const length = encoding === 'identity' ? Number(response.headers.get('Content-Length')) || 0 : 0;
-    const total = Math.max(length, expectedBytes || 0);
+    // Content-Length is the size on the wire. When the browser unzips the response as it arrives,
+    // more bytes come in than that, and most servers hide that they zip. So the percent goes by
+    // the guide's size last time (expectedBytes), or the length if that's bigger (it grew); with
+    // no last size, by a guess at the unzipped size, unless the file is a .gz the browser leaves
+    // alone (its bytes match the length).
+    const length = Number(response.headers.get('Content-Length')) || 0;
+    let total = expectedBytes ? Math.max(length, expectedBytes) : 0;
     let buffer;
     if (response.body?.getReader) {
         const reader = response.body.getReader();
@@ -83,12 +96,13 @@ const readText = async (response, report, expectedBytes, arm) => {
             const { done, value } = await reader.read();
             if (done) break;
             arm(); // still arriving: give it more time
+            if (!received && !total && length) {
+                const gzFile = value[0] === 0x1f && value[1] === 0x8b;
+                total = gzFile ? length : length * ZIP_RATIO_GUESS;
+            }
             chunks.push(value);
             received += value.length;
-            // Past the expected size (the guide grew since last time): hold just short of done
-            const share = total && (received <= total || expectedBytes) ? Math.min(received / total, 0.99) : null;
-            const percent = share == null ? null : Math.floor(share * DOWNLOAD_SHARE * 100);
-            report(percent, received);
+            report(Math.floor(downloadShare(received, total) * DOWNLOAD_SHARE * 100));
         }
         buffer = new Uint8Array(received);
         let offset = 0;
@@ -119,7 +133,7 @@ const parse = (xml, keys, from, to, pastKeys, pastFrom, report) => {
     let seen = 0;
     while ((match = PROGRAMME_RE.exec(xml))) {
         if (++seen % 2000 === 0) {
-            report(Math.floor((DOWNLOAD_SHARE + (PROGRAMME_RE.lastIndex / xml.length) * (1 - DOWNLOAD_SHARE)) * 100), xml.length);
+            report(Math.floor((DOWNLOAD_SHARE + (PROGRAMME_RE.lastIndex / xml.length) * (1 - DOWNLOAD_SHARE)) * 100));
         }
         const attrs = match[1];
         const channel = attr(attrs, 'channel');

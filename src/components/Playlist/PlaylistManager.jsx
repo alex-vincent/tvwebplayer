@@ -13,6 +13,7 @@ import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
+import EpgSweep from '../Shared/EpgSweep';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
@@ -1712,10 +1713,13 @@ const PlaylistManager = () => {
                                 <button
                                     onClick={handleRefreshEPG}
                                     disabled={refreshingEpg}
-                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-accent/15 hover:bg-tv-accent/25 text-tv-accent-fg text-sm font-medium tabular-nums transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                                    aria-busy={refreshingEpg}
+                                    // Not dimmed while refreshing: the sweep shows how far it's got
+                                    className="relative isolate overflow-hidden flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-accent/15 enabled:hover:bg-tv-accent/25 text-tv-accent-fg text-sm font-medium tabular-nums transition enabled:active:scale-95 disabled:cursor-default"
                                 >
+                                    {refreshingEpg && <EpgSweep width={formatEpgProgress(epgProgress) || '0%'} />}
                                     <RefreshCw size={16} className={refreshingEpg ? 'animate-spin' : ''} aria-hidden="true" />
-                                    {refreshingEpg ? `Refreshing… ${formatEpgProgress(epgProgress)}`.trim() : 'Refresh guide'}
+                                    {refreshingEpg ? (epgProgress ? `Refreshing ${formatEpgProgress(epgProgress)}` : 'Refreshing…') : 'Refresh guide'}
                                 </button>
                             </div>
 
