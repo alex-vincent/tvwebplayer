@@ -10,6 +10,10 @@
  * Returns null when it should play (or there's too little to tell), otherwise
  * { level: 'none' | 'silent', reason } where 'none' means it won't play at all and
  * 'silent' means picture without sound.
+ *
+ * Besides the tracks, `info` may say what was found reaching the file: `blocked` (the page
+ * can't load the link at all: an http:// server, on the web version) and `engine: false` (the
+ * page may not read the file itself, so the MKV engine can't convert its audio).
  */
 
 let probe;
@@ -57,6 +61,9 @@ const ENGINE_AUDIO = new Set(['AAC', 'FLAC', 'Dolby Digital', 'Dolby Digital Plu
 
 export const checkPlayability = (info, ext) => {
     if (!info) return null;
+    if (info.blocked) {
+        return { level: 'none', reason: 'Its server uses http://, which the web version can\'t load (the desktop app can)', blocked: true };
+    }
     const container = String(ext || info.container || '').toUpperCase().replace(/^MATROSKA$/, 'MKV');
     if (NEVER_CONTAINERS.has(container) && !(container === 'TS' && window.MediaSource)) {
         return { level: 'none', reason: `${container} files don't play in web browsers` };
@@ -71,7 +78,7 @@ export const checkPlayability = (info, ext) => {
 
     const audio = info.audio || [];
     if (!audio.length || audio.every((a) => !a.codec)) return null;
-    const viaEngine = container === 'MKV' && !!window.MediaSource && (v?.codec === 'H.264' || v?.codec === 'HEVC');
+    const viaEngine = container === 'MKV' && !!window.MediaSource && info.engine !== false && (v?.codec === 'H.264' || v?.codec === 'HEVC');
     // The MKV engine can use any track; played directly, the browser uses the default one only
     // (Chrome can't switch audio tracks), so an MP4 with Dolby first and AAC second is silent
     const tracks = viaEngine ? audio : [audio.find((a) => a.isDefault) || audio[0]];
@@ -80,6 +87,21 @@ export const checkPlayability = (info, ext) => {
     if (tracks.some((a) => audioPlaysNatively(a.codec) === null)) return null; // a format we don't know: let it try
     const names = [...new Set(tracks.map((a) => a.codec))].join(' / ');
     return { level: 'silent', reason: `Its ${names} audio won't play in this browser` };
+};
+
+/**
+ * The same for the file opened in a browser tab of its own ("Open in new tab"): the browser's
+ * own player, which doesn't convert audio and plays the default track only. An http:// link
+ * opens there fine. When that link kept this page from reading an MKV's tracks, it's taken to
+ * have no sound there: nearly all do (Dolby or DTS audio, in 11 of 12 sampled from a provider).
+ */
+export const checkInTab = (info, ext) => {
+    const container = String(ext || info?.container || '').toUpperCase();
+    if (info?.blocked && container === 'MKV' && !info.audio?.some((a) => a.codec)) {
+        return { level: 'silent', reason: 'MKV files like this nearly always have Dolby or DTS audio, which a browser tab can\'t play' };
+    }
+    const check = checkPlayability(info && { ...info, blocked: false, engine: false }, ext);
+    return check && { ...check, reason: check.reason.replace('in this browser', 'in a browser tab') };
 };
 
 /**

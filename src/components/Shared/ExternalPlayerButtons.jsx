@@ -13,8 +13,10 @@ import { devicePlatform, vlcAppLink, downloadPlaylist } from '../../utils/extern
  * url, or getUrl() for links fetched on demand (short-lived links, pages before playing).
  * onBeforeOpen: stop playback here first (providers often allow one stream at a time).
  * light: white primary button, for when it's the main action.
+ * tabProblem: why the file won't play properly in a browser tab (e.g. no sound): "Open in new
+ * tab" is turned off, saying so.
  */
-const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen, light = false, className = '' }) => {
+const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen, light = false, tabProblem = null, className = '' }) => {
     const [state, setState] = useState(null); // 'file' | 'copied'
     const [busy, setBusy] = useState(false);
     const platform = devicePlatform();
@@ -70,7 +72,8 @@ const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen
                             {copyIcon}
                             {state === 'copied' ? 'Link copied' : 'Copy link for VLC'}
                         </button>
-                        <button onClick={openTab} disabled={disabled} className={secondary} title="Open the video's link in a new tab">
+                        <button onClick={openTab} disabled={disabled || !!tabProblem} className={`${secondary} disabled:cursor-not-allowed`}
+                            title={tabProblem ? `Won't work in a browser tab: ${tabProblem}` : 'Open the video\'s link in a new tab'}>
                             <ExternalLink size={14} aria-hidden="true" /> Open in new tab
                         </button>
                     </>

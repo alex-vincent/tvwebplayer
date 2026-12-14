@@ -161,7 +161,12 @@ export const fetchAllItems = (creds, type) => cached(creds, `${type}:all`, async
     return items;
 });
 
-/** Movie details: plot, cast, backdrop, duration… */
+// What the provider says about each episode's file (its `info`: codecs…), by episode id, from fetchSeriesInfo
+const episodeMedia = new Map();
+/** The provider's description of an episode's file (see mediaInfo.fromXtream), once its series was loaded. */
+export const episodeMediaOf = (id) => episodeMedia.get(String(id)) || null;
+
+/** Movie details: plot, cast, backdrop, duration… (`media`: the provider's description of the file, for fromXtream) */
 export const fetchMovieInfo = (creds, id) => cached(creds, `movie:info:${id}`, async () => {
     const data = await getJson(apiUrl(creds, { action: 'get_vod_info', vod_id: id }));
     const info = data.info || {};
@@ -179,6 +184,7 @@ export const fetchMovieInfo = (creds, id) => cached(creds, `movie:info:${id}`, a
         durationSecs: Number(info.duration_secs) || null,
         trailer: info.youtube_trailer || '',
         ext: movie.container_extension || null,
+        media: info,
     };
 });
 
@@ -194,7 +200,7 @@ export const fetchSeriesInfo = (creds, id) => cached(creds, `series:info:${id}`,
         .map((number) => {
             const meta = seasonMeta.get(String(number)) || {};
             const episodes = (episodesBySeason[number] || [])
-                .map((e) => ({
+                .map((e) => (episodeMedia.set(String(e.id), e.info || null), {
                     id: e.id,
                     season: Number(e.season ?? number),
                     episode: Number(e.episode_num) || 0,
