@@ -427,7 +427,8 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
             if (addon.files.length) return addon.files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
             return [{ value: { copy: v }, label: `${sourceLabel} · ${addon.loading ? 'finding streams…' : 'nothing that plays here'}`, ...pic }];
         }
-        return [{ value: { copy: v }, label: versionLabel(v, named, logo ? '' : undefined), ...pic }];
+        // A copy with no details of its own is named by its source, even beside the logo
+        return [{ value: { copy: v }, label: versionLabel(v, named, logo ? sourceLabel : undefined), ...pic }];
     });
     if (options.length < 2) return null;
     const isSelected = ({ copy, file: f }) => isCurrent(copy) && (!f || f.fileId === file?.fileId);
