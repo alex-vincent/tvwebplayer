@@ -24,6 +24,7 @@ import jellyfinLogo from '../assets/sources/jellyfin.png';
 import siloLogo from '../assets/sources/silo.png';
 import penguplayLogo from '../assets/sources/penguplay.png';
 import penguplayLogoLight from '../assets/sources/penguplay-light.png';
+import stremioLogo from '../assets/sources/stremio.png';
 
 export const XTREAM = 'xtream';
 export const { STREMIO } = addons;
@@ -280,6 +281,7 @@ const addonSource = (list) => {
         id: STREMIO,
         kind: 'stremio',
         label: 'Stremio addons',
+        logo: stremioLogo,
         // Titles come from the library and the TMDB lists, not from searching addons
         search: () => Promise.resolve([]),
         movieInfo: (id) => tmdbMovieInfo(useVodStore.getState().discover, tmdbIdIn(id)),
