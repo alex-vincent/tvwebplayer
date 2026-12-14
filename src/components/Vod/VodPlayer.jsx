@@ -368,7 +368,7 @@ const VodPlayer = ({ item, mini = false }) => {
             const name = getSource(copy.source)?.label || 'Other source';
             const logo = getSource(copy.source)?.logo || null;
             // The logo stands in for the source's name; an addon's stream names its addon in its label already
-            return { key, copy, file, name, logo, label: version || (logo ? '' : name), detail: !logo && manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
+            return { key, copy, file, name, logo, label: version || name, detail: !logo && manySources && version && !(file && copy.source === STREMIO) ? name : '', current };
         };
         return copies.flatMap((c) => {
             const isCurrent = copyKey(c.source, c.id) === currentCopy;
