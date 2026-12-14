@@ -24,6 +24,7 @@ import {
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
+import { useSeekDrag } from '../../utils/useSeekDrag';
 
 const CONTROLS_HIDE_DELAY = 1500;
 const SAVE_EVERY_SECS = 10;
@@ -1102,6 +1103,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const duration = (casting && cast.remote.duration) || time.duration || 0;
     const volumeNow = casting ? cast.remote.volume : volume;
     const mutedNow = casting ? cast.remote.muted : isMuted;
+    const seekDrag = useSeekDrag({ position, duration, seekTo });
 
     // For the bar at the bottom
     usePublishPlayback(
@@ -1274,7 +1276,7 @@ const VodPlayer = ({ item, mini = false }) => {
                     {/* Seek bar */}
                     <div className="flex items-center gap-3 text-xs sm:text-sm text-white/80 tabular-nums">
                         <span className="w-14 text-right">{formatClock(position)}</span>
-                        <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
+                        <div className="relative flex-1 h-5 flex items-center group/seek cursor-pointer touch-none" onClick={(e) => e.stopPropagation()} {...seekDrag}>
                             <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
                                 <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufferedPct}%` }} />
                                 <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${playedPct}%` }} />
@@ -1289,7 +1291,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                 onChange={(e) => seekTo(parseFloat(e.target.value))}
                                 aria-label="Seek"
                                 aria-valuetext={`${formatClock(position)} of ${formatClock(duration)}`}
-                                className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                                className="absolute inset-0 w-full opacity-0 pointer-events-none"
                             />
                         </div>
                         <span className="w-14">{formatClock(duration)}</span>

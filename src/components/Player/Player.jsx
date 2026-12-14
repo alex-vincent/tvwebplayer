@@ -13,6 +13,7 @@ import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import { useLiveCaptions, LiveCaptionOverlay, HLS_CAPTION_CONFIG } from './LiveCaptions';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
+import { useSeekDrag } from '../../utils/useSeekDrag';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, RotateCw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
@@ -575,6 +576,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const shownTime = casting ? { current: cast.remote.current, duration: cast.remote.duration || time.duration } : time;
     const volumeNow = casting ? cast.remote.volume : volume;
     const mutedNow = casting ? cast.remote.muted : isMuted;
+    const seekDrag = useSeekDrag({ position: shownTime.current, duration: shownTime.duration || 0, seekTo });
 
     // For the bar at the bottom
     usePublishPlayback(
@@ -783,7 +785,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                     {isReplay && (
                         <div className={`flex items-center gap-3 text-white/80 tabular-nums ${docked ? 'text-[0.6875rem] px-1' : 'text-xs sm:text-sm'}`}>
                             <span className={`${docked ? 'w-10' : 'w-14'} text-right`}>{formatClock(shownTime.current)}</span>
-                            <div className="relative flex-1 h-5 flex items-center group/seek" onClick={(e) => e.stopPropagation()}>
+                            <div className="relative flex-1 h-5 flex items-center group/seek cursor-pointer touch-none" onClick={(e) => e.stopPropagation()} {...seekDrag}>
                                 <div className="absolute left-0 right-0 h-1 group-hover/seek:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
                                     <div className="absolute inset-y-0 left-0 bg-tv-accent-media" style={{ width: `${shownTime.duration ? (Math.min(shownTime.current, shownTime.duration) / shownTime.duration) * 100 : 0}%` }} />
                                 </div>
@@ -796,7 +798,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                     onChange={(e) => seekTo(parseFloat(e.target.value))}
                                     aria-label="Seek"
                                     aria-valuetext={`${formatClock(shownTime.current)} of ${formatClock(shownTime.duration)}`}
-                                    className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                                    className="absolute inset-0 w-full opacity-0 pointer-events-none"
                                 />
                             </div>
                             <span className={docked ? 'w-10' : 'w-14'}>{formatClock(shownTime.duration)}</span>
