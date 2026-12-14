@@ -1061,8 +1061,11 @@ const VodPlayer = ({ item, mini = false }) => {
                 </div>
             )}
 
-            {/* Controls */}
-            <div className={`absolute inset-0 pointer-events-none bg-gradient-to-t from-black/90 via-transparent to-black/70 transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${mini ? 'hidden' : ''}`}>
+            {/* Controls. Shaded only behind the top bar and the bottom controls, so the picture
+                itself isn't dimmed while they show (e.g. paused) */}
+            <div className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${mini ? 'hidden' : ''}`}>
+                <div className="absolute top-0 inset-x-0 h-28 sm:h-32 bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />
+                <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
                 <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 flex items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <button
                         onClick={(e) => { e.stopPropagation(); leave(); }}
