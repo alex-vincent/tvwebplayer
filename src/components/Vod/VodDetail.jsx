@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../store/useVodStore';
 import { formatDuration, formatClock, vodKey } from '../../utils/xtreamVod';
 import { getSource, useVodSources, useAddonItem, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
-import { displayName, qualityTags, tidyList, versionLabel } from '../../utils/vodTitles';
+import { displayName, qualityTags, tagName, tidyList, versionLabel } from '../../utils/vodTitles';
 import { recommendedEntries, useTmdbReady } from '../../utils/discovery';
 import { useLibraryIndex, matchEntries, tmdbIdOf } from '../../utils/libraryIndex';
 import { Poster, RatingBadge, posterThumb, PosterCard, titleProgress } from './PosterGrid';
@@ -16,24 +16,96 @@ import { checkPlayability } from '../../utils/playability';
 import { defaultFile, episodeFile, fileLabel } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
-/** Loads movie or series details for the open page. */
+/*
+ * One page per title: switching to another copy of it (another source, or the provider's 4K)
+ * keeps the page, its scroll and its look. The copy's details and files are read before the
+ * switch (see prefetchCopy) and handed over in `detail.prefetched`, so nothing blinks out and
+ * back while they load. Hooks below key their state by copy, so a copy never shows another's.
+ */
+const infoKey = (source, type, id) => `${source || 'xtream'}|${type}|${id}`;
+
+/** Loads movie or series details for the open copy (or takes the ones read before switching to it). */
 const useInfo = (detail) => {
-    const [state, setState] = useState({ info: null, loading: true, error: null });
+    const key = infoKey(detail.source, detail.type, detail.id);
+    const pre = detail.prefetched?.key === key ? detail.prefetched.info : null;
+    const [state, setState] = useState({ key: null, info: null, loading: true, error: null });
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
+        if (pre && attempt === 0) { setState({ key, info: pre, loading: false, error: null }); return undefined; }
         let cancelled = false;
-        setState({ info: null, loading: true, error: null });
+        setState({ key, info: null, loading: true, error: null });
         const source = getSource(detail.source);
         const load = !source
             ? Promise.reject(new Error('This title\'s source has been removed'))
             : detail.type === 'movie' ? source.movieInfo(detail.id) : source.seriesInfo(detail.id);
         load.then(
-            (info) => { if (!cancelled) setState({ info, loading: false, error: null }); },
-            (err) => { if (!cancelled) setState({ info: null, loading: false, error: err.message || 'Network error' }); },
+            (info) => { if (!cancelled) setState({ key, info, loading: false, error: null }); },
+            (err) => { if (!cancelled) setState({ key, info: null, loading: false, error: err.message || 'Network error' }); },
         );
         return () => { cancelled = true; };
-    }, [detail.source, detail.type, detail.id, attempt]);
-    return { ...state, retry: () => setAttempt((n) => n + 1) };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key, attempt]);
+    const retry = () => setAttempt((n) => n + 1);
+    if (state.key !== key) return { info: pre, loading: !pre, error: null, retry };
+    return { ...state, retry };
+};
+
+// What the page looks like (artwork, story, credits): kept from the copy it opened on
+const LOOK = ['name', 'poster', 'backdrop', 'plot', 'genre', 'director', 'cast', 'year', 'rating', 'trailer'];
+
+/** The open copy's details, wearing the look of the copy the page opened on (each source has its own artwork). */
+const useStableLook = (info) => {
+    const first = useRef(null);
+    if (info && !first.current) first.current = info;
+    return useMemo(() => {
+        const base = first.current;
+        if (!base) return info;
+        const keep = Object.fromEntries(LOOK.filter((k) => base[k]).map((k) => [k, base[k]]));
+        return { ...(info || {}), ...keep };
+    }, [info]);
+};
+
+/**
+ * State that belongs to the copy open now: back to `initial` whenever a copy opens (each switch
+ * makes a new `detail`, so coming back to a copy starts afresh, on what was picked for it).
+ */
+const usePerCopy = (detail, initial) => {
+    const [state, setState] = useState(() => ({ detail, value: initial }));
+    const value = state.detail === detail ? state.value : initial;
+    return [value, (v) => setState({ detail, value: v })];
+};
+
+const PREFETCH_WAIT = 5000;
+
+/**
+ * Reads another copy's details and files (for a series, those of `episode`) before switching
+ * to it: { key, info, filesKey?, files? }, or null if that fails or takes over PREFETCH_WAIT
+ * (the page then loads them itself, as it would have).
+ */
+const prefetchCopy = (type, copy, episode) => {
+    const source = getSource(copy.source);
+    if (!source) return Promise.resolve(null);
+    const work = (async () => {
+        const info = await (type === 'movie' ? source.movieInfo(copy.id) : source.seriesInfo(copy.id));
+        const out = { key: infoKey(copy.source, type, copy.id), info };
+        if (!source.fileVersions) return out;
+        let fileType = 'movie';
+        let fileId = copy.id;
+        if (type !== 'movie') {
+            const ep = episode && info?.seasons?.flatMap((s) => s.episodes)
+                .find((e) => String(e.season) === String(episode.season) && String(e.episode) === String(episode.episode));
+            if (!ep) return out;
+            fileType = 'episode';
+            fileId = ep.id;
+        }
+        try {
+            const files = await source.fileVersions(fileType, fileId);
+            return { ...out, filesKey: infoKey(copy.source, fileType, fileId), files: files || [] };
+        } catch {
+            return out;
+        }
+    })();
+    return Promise.race([work.catch(() => null), new Promise((resolve) => { setTimeout(() => resolve(null), PREFETCH_WAIT); })]);
 };
 
 const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
@@ -48,24 +120,44 @@ const ActionButton = ({ primary, icon: Icon, children, ...props }) => (
     </button>
 );
 
-/** Backdrop, poster, title and facts shared by movie and series pages. */
-const Hero = ({ detail, info, meta, actions, notice, extra }) => {
+/**
+ * Icon-only button for the page's lesser actions (My list, watched, trailer), so they sit
+ * beside Play on one row. `label` is its name and tooltip.
+ */
+const IconAction = ({ icon: Icon, label, iconClassName = '', ...props }) => (
+    <button
+        aria-label={label}
+        title={label}
+        className="w-11 h-11 inline-flex items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.96]"
+        {...props}
+    >
+        <Icon size={18} className={iconClassName} aria-hidden="true" />
+    </button>
+);
+
+/**
+ * Backdrop, poster, title and facts shared by movie and series pages. `facts`: year, runtime,
+ * rating (kept on one line); `badges`: quality badges, which wrap as a group.
+ */
+const Hero = ({ detail, info, facts = [], badges = [], actions, notice, extra }) => {
     const closeDetail = useVodStore((s) => s.closeDetail);
     const backdrop = info?.backdrop || '';
     const poster = info?.poster || detail.poster;
+    const shownFacts = facts.filter(Boolean);
 
     return (
         <div className="relative isolate">
-            {/* Backdrop fades into the page */}
-            <div className="absolute inset-0 -z-10 overflow-hidden">
+            {/* A dark backdrop on every theme (the text on it is white), fading into the page below the text */}
+            <div className="absolute inset-0 -z-10 overflow-hidden bg-neutral-950">
                 {backdrop
                     ? <img src={posterThumb(backdrop, 'w1280')} alt="" className="w-full h-full object-cover object-top opacity-60" />
                     : <img src={posterThumb(poster, 'w342')} alt="" className="w-full h-full object-cover blur-2xl scale-110 opacity-40" />}
-                <div className="absolute inset-0 bg-gradient-to-t from-tv-bg via-tv-bg/70 to-black/40" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/30" />
                 <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-tv-bg to-transparent" />
             </div>
 
-            <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-8">
+            <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-20">
                 <div className="flex items-center gap-1 mb-6">
                     <button onClick={closeDetail} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
                         <ArrowLeft size={20} aria-hidden="true" />
@@ -74,19 +166,26 @@ const Hero = ({ detail, info, meta, actions, notice, extra }) => {
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-start">
-                    <Poster src={posterThumb(poster, 'w342')} item={detail} alt="" className="w-36 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
+                    <Poster src={posterThumb(poster, 'w342')} item={detail} alt="" className="w-28 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
                     <div className="min-w-0 flex-1 text-white">
                         <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{displayName(info?.name || detail.name)}</h1>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-3 text-sm text-white/75">
-                            {meta.filter(Boolean).map((m, i) => <span key={i} className="flex items-center gap-3">{i > 0 && <span className="text-white/30" aria-hidden="true">•</span>}{m}</span>)}
-                        </div>
-                        {info?.genre && <p className="mt-2 text-sm text-white/60">{tidyList(info.genre)}</p>}
-                        <div className="flex flex-wrap gap-3 mt-6">{actions}</div>
+                        {(shownFacts.length > 0 || badges.length > 0) && (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-sm text-white/75">
+                                {shownFacts.length > 0 && (
+                                    <span className="flex items-center gap-2 whitespace-nowrap">
+                                        {shownFacts.map((m, i) => <React.Fragment key={i}>{i > 0 && <span className="text-white/35" aria-hidden="true">•</span>}{m}</React.Fragment>)}
+                                    </span>
+                                )}
+                                {badges.length > 0 && <span className="flex flex-wrap items-center gap-1.5">{badges}</span>}
+                            </div>
+                        )}
+                        {info?.genre && <p className="mt-2 text-sm text-white/65">{tidyList(info.genre)}</p>}
+                        <div className="flex flex-wrap items-center gap-3 mt-6">{actions}</div>
                         {notice}
                         {info?.plot && <p className="mt-6 max-w-3xl text-[0.9375rem] leading-relaxed text-white/85">{info.plot}</p>}
                         <dl className="mt-4 max-w-3xl space-y-1 text-sm">
-                            {info?.director && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Director</dt><dd className="text-white/80">{info.director}</dd></div>}
-                            {info?.cast && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Cast</dt><dd className="text-white/80 line-clamp-2">{info.cast}</dd></div>}
+                            {info?.director && <div className="flex gap-2"><dt className="text-white/60 flex-shrink-0">Director</dt><dd className="text-white/85">{info.director}</dd></div>}
+                            {info?.cast && <div className="flex gap-2"><dt className="text-white/60 flex-shrink-0">Cast</dt><dd className="text-white/85 line-clamp-2">{info.cast}</dd></div>}
                         </dl>
                         {extra}
                     </div>
@@ -102,17 +201,16 @@ const ListButton = ({ item }) => {
         toggleMyList: s.toggleMyList,
     })));
     return (
-        <ActionButton icon={inList ? Check : Plus} onClick={() => toggleMyList(item)} aria-pressed={inList}>
-            My list
-        </ActionButton>
+        <IconAction icon={inList ? Check : Plus} label={inList ? 'In My list: remove' : 'Add to My list'} onClick={() => toggleMyList(item)} aria-pressed={inList} />
     );
 };
 
 const TrailerButton = ({ id }) => id ? (
-    <ActionButton icon={Youtube} onClick={() => window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, '_blank', 'noopener')}>
-        Trailer
-    </ActionButton>
+    <IconAction icon={Youtube} label="Watch the trailer on YouTube" onClick={() => window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, '_blank', 'noopener')} />
 ) : null;
+
+/** My list, watched and trailer, kept together so they wrap as one. */
+const IconActions = ({ children }) => <div className="flex items-center gap-2">{children}</div>;
 
 const LoadState = ({ loading, error, retry }) => (
     <div className="px-4 sm:px-8 pb-10">
@@ -130,18 +228,21 @@ const LoadState = ({ loading, error, retry }) => (
 
 /** Loads the file's details (size, tracks…) once the page is open. `fileId`: one of the title's files. */
 const useFileInfo = (detail, type, id, ext, fileId) => {
-    const [state, setState] = useState({ info: null, loading: true });
+    const key = `${infoKey(detail.source, type, id)}|${ext || ''}|${fileId || ''}`;
+    const [state, setState] = useState({ key: null, info: null, loading: true });
     useEffect(() => {
         let cancelled = false;
         const source = getSource(detail.source);
-        if (!source?.fileInfo || !id) { setState({ info: null, loading: false }); return undefined; }
-        setState({ info: null, loading: true });
+        if (!source?.fileInfo || !id) { setState({ key, info: null, loading: false }); return undefined; }
+        setState({ key, info: null, loading: true });
         source.fileInfo(type, id, ext, fileId).then(
-            (info) => { if (!cancelled) setState({ info, loading: false }); },
-            () => { if (!cancelled) setState({ info: null, loading: false }); },
+            (info) => { if (!cancelled) setState({ key, info, loading: false }); },
+            () => { if (!cancelled) setState({ key, info: null, loading: false }); },
         );
         return () => { cancelled = true; };
-    }, [detail.source, type, id, ext, fileId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+    if (state.key !== key) return { info: null, loading: !!(getSource(detail.source)?.fileInfo && id) };
     return state;
 };
 
@@ -151,19 +252,24 @@ const useFileInfo = (detail, type, id, ext, fileId) => {
  */
 const useFiles = (detail, type, id) => {
     const supported = !!getSource(detail.source)?.fileVersions;
-    const [state, setState] = useState({ files: [], loading: supported });
+    const key = infoKey(detail.source, type, id);
+    const pre = detail.prefetched?.filesKey === key ? detail.prefetched.files : null;
+    const [state, setState] = useState({ key: null, files: [], loading: supported });
     useEffect(() => {
         const source = getSource(detail.source);
-        if (!source?.fileVersions || !id) { setState({ files: [], loading: false }); return undefined; }
+        if (!source?.fileVersions || !id) { setState({ key, files: [], loading: false }); return undefined; }
+        if (pre) { setState({ key, files: pre, loading: false }); return undefined; }
         let cancelled = false;
-        setState({ files: [], loading: true });
+        setState({ key, files: [], loading: true });
         source.fileVersions(type, id).then(
-            (files) => { if (!cancelled) setState({ files, loading: false }); },
-            () => { if (!cancelled) setState({ files: [], loading: false }); },
+            (files) => { if (!cancelled) setState({ key, files, loading: false }); },
+            () => { if (!cancelled) setState({ key, files: [], loading: false }); },
         );
         return () => { cancelled = true; };
-    }, [detail.source, type, id]);
-    return { ...state, supported };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+    if (state.key !== key) return { files: pre || [], loading: !pre && supported && !!id, supported };
+    return { files: state.files, loading: state.loading, supported };
 };
 
 /** Opens the original file so the browser downloads it (links may be short-lived: fetched on click). */
@@ -182,23 +288,23 @@ const startDownload = async (detail, type, id, ext, fileId) => {
 };
 
 /**
- * Ways to watch it in VLC or a new tab, under Play. Shown straight away: they only need the
- * file's link, not its details (which can take a while to read from the provider).
- * Once the details say this browser can't play it (or only without sound), it becomes a
- * warning. Play stays available: the check can be wrong.
+ * The ways to watch it in VLC or a new tab, for the File line (see FileFacts), or null until
+ * they can work: Xtream links need the file type, which may only arrive with the title's info.
+ */
+const externalFor = (detail, type, id, ext, fileId, title) => {
+    const source = getSource(detail.source);
+    if (!source || (!ext && source.kind === 'xtream')) return null;
+    return { getUrl: () => source.streamUrl(type, id, ext, fileId), title };
+};
+
+/**
+ * Under Play, once the file's details say this browser can't play it (or only without sound):
+ * a warning with the ways to watch it in VLC or a new tab. Play stays available: the check can
+ * be wrong. Otherwise those ways sit on the File line.
  */
 const PlayNotice = ({ check, detail, type, id, ext, fileId, title }) => {
     const source = getSource(detail.source);
-    if (!check) {
-        // Xtream links need the file type, which may only arrive with the title's info
-        if (!ext && source?.kind === 'xtream') return null;
-        return (
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="text-xs text-white/60">Or watch outside the browser:</span>
-                <ExternalPlayerButtons kind="file" getUrl={() => source?.streamUrl(type, id, ext, fileId)} title={title} className="!items-start" />
-            </div>
-        );
-    }
+    if (!check) return null;
     return (
         <div role="status" className="mt-4 max-w-2xl flex items-start gap-3 p-3.5 rounded-xl bg-black/55 border border-amber-400/30 backdrop-blur-sm">
             <AlertTriangle size={18} className="text-amber-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
@@ -213,14 +319,18 @@ const PlayNotice = ({ check, detail, type, id, ext, fileId, title }) => {
     );
 };
 
-/** Small quality badges for the title area: 4K, Dolby Vision, DTS-HD MA 5.1… */
+/**
+ * Small picture-quality badges for the title area: 4K, Dolby Vision… (the sound is on the
+ * Audio line below, in full).
+ */
 const qualityBadges = (info, name) => {
-    const badge = (text) => <span className="px-1.5 py-px rounded border border-white/30 text-[0.6875rem] font-semibold tracking-wide text-white/85">{text}</span>;
+    const badge = (text) => <span key={text} className="px-1.5 py-px rounded border border-white/30 text-[0.6875rem] font-semibold tracking-wide text-white/85">{text}</span>;
     const res = info?.video && resolutionLabel(info.video.width, info.video.height);
     const hdr = info?.video?.hdr;
-    // Until the file says otherwise, what the provider's name says ("4K: …")
-    const named = qualityTags(name).filter((t) => t !== res && t !== hdr && !(res && /^(4K|8K|HD|SD)$/.test(t)));
-    return [res && badge(res), hdr && badge(hdr), ...named.map((t) => badge(t)), info?.audio[0]?.label && badge(info.audio[0].label)].filter(Boolean);
+    // Until the file says otherwise, what the provider's name says ("4K DV: …"), in the same words
+    const named = qualityTags(name).map(tagName)
+        .filter((t) => t !== res && t !== hdr && !(res && /^(4K|8K|HD|SD)$/.test(t)) && !(hdr && t === 'HDR'));
+    return [...new Set([res, hdr, ...named].filter(Boolean))].map(badge);
 };
 
 const MoreList = ({ items, shown = 3 }) => {
@@ -238,8 +348,15 @@ const MoreList = ({ items, shown = 3 }) => {
     );
 };
 
-/** What the file is, in the title column (no card): video, audio, and the file with a Download button. */
-const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
+/** A grey bar standing in for a line of file details while they're read. */
+const FactPlaceholder = ({ width }) => <span className={`block h-3.5 my-[3px] rounded bg-white/15 animate-pulse ${width}`} aria-hidden="true" />;
+
+/**
+ * What the file is, in the title column (no card): video, audio, and the file with Download and
+ * (`external`, see externalFor) the ways to watch it in VLC or a new tab. While the details are
+ * read, grey bars hold their place so the page doesn't jump when they arrive.
+ */
+const FileFacts = ({ detail, type, id, ext, fileId, fileInfo, external }) => {
     const { info, loading } = fileInfo;
     const [busy, setBusy] = useState(false);
     const v = info?.video;
@@ -247,31 +364,32 @@ const FileFacts = ({ detail, type, id, ext, fileId, fileInfo }) => {
         .filter(Boolean).join(' · ');
     const fileLine = info && [info.container, formatBytes(info.size), formatBitrate(info.bitrateKbps)].filter(Boolean).join(' · ');
     const audio = info?.audio.map((a) => [a.label, languageLabel(a.language)].filter(Boolean).join(' · ')) || [];
+    const row = (label, value) => (
+        <div className="flex gap-2"><dt className="text-white/60 flex-shrink-0">{label}</dt><dd className="text-white/85 min-w-0 flex-1">{value}</dd></div>
+    );
 
     return (
-        <div className="mt-4 max-w-3xl text-sm">
-            {loading ? (
-                <p className="flex items-center gap-2 text-white/50"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Reading file details…</p>
-            ) : (
-                <dl className="space-y-1">
-                    {videoLine && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Video</dt><dd className="text-white/80">{videoLine}</dd></div>}
-                    {audio.length > 0 && <div className="flex gap-2"><dt className="text-white/50 flex-shrink-0">Audio</dt><dd className="text-white/80"><MoreList items={audio} /></dd></div>}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <dt className="text-white/50">File</dt>
-                        {fileLine && <dd className="text-white/80">{fileLine}</dd>}
-                        <dd>
-                            <button
-                                onClick={async () => { setBusy(true); try { await startDownload(detail, type, id, ext, fileId); } finally { setBusy(false); } }}
-                                disabled={busy}
-                                className="inline-flex items-center gap-1.5 ml-1 px-2.5 py-1 rounded-md text-white/90 bg-white/10 hover:bg-white/20 text-xs font-semibold transition disabled:opacity-60"
-                            >
-                                {busy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
-                                Download
-                            </button>
-                        </dd>
-                    </div>
-                </dl>
-            )}
+        <div className="mt-4 max-w-3xl text-sm" aria-busy={loading || undefined}>
+            {loading && <span className="sr-only" role="status">Reading file details…</span>}
+            <dl className="space-y-1">
+                {loading ? row('Video', <FactPlaceholder width="w-56" />) : videoLine && row('Video', videoLine)}
+                {loading ? row('Audio', <FactPlaceholder width="w-72" />) : audio.length > 0 && row('Audio', <MoreList items={audio} />)}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <dt className="text-white/60">File</dt>
+                    {loading ? <dd><FactPlaceholder width="w-40" /></dd> : fileLine && <dd className="text-white/85">{fileLine}</dd>}
+                    <dd className="flex flex-wrap items-center gap-2 ml-1">
+                        <button
+                            onClick={async () => { setBusy(true); try { await startDownload(detail, type, id, ext, fileId); } finally { setBusy(false); } }}
+                            disabled={busy}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white bg-white/15 hover:bg-white/25 text-xs font-medium transition disabled:opacity-60"
+                        >
+                            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+                            Download
+                        </button>
+                        {external && <ExternalPlayerButtons kind="file" getUrl={external.getUrl} title={external.title} className="!items-start" />}
+                    </dd>
+                </div>
+            </dl>
         </div>
     );
 };
@@ -289,8 +407,11 @@ const ChoiceLogo = ({ src, srcLight, name, size = 18 }) => {
     return <>{img(src, 'light-theme-hide')}{img(srcLight, 'light-theme-only')}</>;
 };
 
-/** A pill button with a menu of choices (each may carry a source `logo` and its `logoName`), closed by any click outside. */
-const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, onPick }) => {
+/**
+ * A pill button with a menu of choices (each may carry a source `logo` and its `logoName`),
+ * closed by any click outside. `busy`: a choice is being opened (spinner, no menu).
+ */
+const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, onPick, busy = false }) => {
     const [open, setOpen] = useState(false);
     useEffect(() => {
         if (!open) return undefined;
@@ -302,15 +423,19 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
         <div className="relative" onClick={(e) => e.stopPropagation()}>
             <button
                 onClick={() => setOpen(!open)}
+                disabled={busy}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98]"
+                aria-busy={busy || undefined}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98] disabled:cursor-wait"
             >
                 {logo ? <ChoiceLogo src={logo} name={logoName} /> : <Icon size={18} aria-hidden="true" />}
                 {label && <span className="max-w-[18rem] truncate">{label}</span>}
-                <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                {busy
+                    ? <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                    : <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
             </button>
-            {open && (
+            {open && !busy && (
                 <ul role="menu" className="absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
                     {options.map((o, i) => {
                         const selected = isSelected(o.value);
@@ -402,8 +527,24 @@ const useLibraryCopyFiles = (detail, episode) => {
     return byCopy;
 };
 
-const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
+/**
+ * `currentInfo`: the open file's details when its source doesn't list files (an Xtream copy,
+ * read from the file), so its choice names them like the others do.
+ */
+const VersionPicker = ({ detail, files = [], file, onPickFile, carry, currentInfo }) => {
     const switchVersion = useVodStore((s) => s.switchVersion);
+    const [switching, setSwitching] = useState(null); // the choice being opened
+    // Another copy opens on the file picked in it (an addon's stream), else its default. Its
+    // details are read first, so the page swaps them in at once (see prefetchCopy).
+    const open = async (value) => {
+        const { copy, file: f } = value;
+        setSwitching(value);
+        const prefetched = await prefetchCopy(detail.type, { ...copy, source: copy.source || 'xtream' }, carry?.focusEp);
+        setSwitching(null);
+        // Unless the page was left meanwhile
+        if (useVodStore.getState().detail !== detail) return;
+        switchVersion({ ...copy, ...carry, pickedFileId: f?.fileId || null, prefetched });
+    };
     const addon = useAddonCopyFiles(detail, carry?.focusEp);
     const libraryFiles = useLibraryCopyFiles(detail, carry?.focusEp);
     const copies = detail.versions?.length ? detail.versions : [detail];
@@ -427,12 +568,17 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
             if (addon.files.length) return addon.files.map((f) => ({ value: { copy: v, file: f }, label: withSource(f), ...pic }));
             return [{ value: { copy: v }, label: `${sourceLabel} · ${addon.loading ? 'finding streams…' : 'nothing that plays here'}`, ...pic }];
         }
+        // The open copy, once its file is read, by the same details as the others
+        if (isCurrent(v) && currentInfo?.video) {
+            return [{ value: { copy: v }, label: withSource({ info: currentInfo }), ...pic }];
+        }
         // A copy with no details of its own is named by its source, even beside the logo
         return [{ value: { copy: v }, label: versionLabel(v, named, logo ? sourceLabel : undefined), ...pic }];
     });
     if (options.length < 2) return null;
     const isSelected = ({ copy, file: f }) => isCurrent(copy) && (!f || f.fileId === file?.fileId);
-    const selected = options.find((o) => isSelected(o.value)) || options[0];
+    const selected = (switching && options.find((o) => o.value.copy === switching.copy && o.value.file === switching.file))
+        || options.find((o) => isSelected(o.value)) || options[0];
     return (
         <MenuButton
             icon={Layers}
@@ -441,19 +587,23 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry }) => {
             logoName={selected.logoName}
             options={options}
             isSelected={isSelected}
-            onPick={({ copy, file: f }) => {
-                // Another copy opens on the file picked in it (an addon's stream), else its default
-                if (!isCurrent(copy)) switchVersion({ ...copy, ...carry, pickedFileId: f?.fileId || null });
-                else if (f) onPickFile?.(f.fileId);
+            busy={!!switching}
+            onPick={(value) => {
+                if (!isCurrent(value.copy)) open(value);
+                else if (value.file) onPickFile?.(value.file.fileId);
             }}
         />
     );
 };
 
 const WatchedButton = ({ watched, onToggle }) => (
-    <ActionButton icon={watched ? CheckCircle2 : Circle} onClick={onToggle} aria-pressed={watched} title={watched ? 'Mark as not watched' : 'Mark as watched'}>
-        {watched ? 'Watched' : 'Mark watched'}
-    </ActionButton>
+    <IconAction
+        icon={watched ? CheckCircle2 : Circle}
+        iconClassName={watched ? 'text-emerald-400' : ''}
+        label={watched ? 'Watched: mark as not watched' : 'Mark as watched'}
+        onClick={onToggle}
+        aria-pressed={watched}
+    />
 );
 
 /**
@@ -503,8 +653,12 @@ const MoreLikeThis = ({ detail }) => {
     );
 };
 
-/** "Subtitles: Off ▾" next to Play: pick a language before playing (off by default). */
-const SubtitlePicker = ({ subtitles, value, onChange }) => {
+/**
+ * "Subtitles: Off ▾" next to Play: pick a language before playing (off by default). `pending`:
+ * the file's details are still being read, so its place is held (greyed) rather than the
+ * button popping in after.
+ */
+const SubtitlePicker = ({ subtitles, value, onChange, pending = false }) => {
     const [open, setOpen] = useState(false);
     useEffect(() => {
         if (!open) return undefined;
@@ -512,7 +666,14 @@ const SubtitlePicker = ({ subtitles, value, onChange }) => {
         window.addEventListener('click', close);
         return () => window.removeEventListener('click', close);
     }, [open]);
-    if (!subtitles?.length) return null;
+    if (!subtitles?.length) {
+        if (!pending) return null;
+        return (
+            <span className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white/50 backdrop-blur" aria-hidden="true">
+                <Subtitles size={18} /> Subtitles <Loader2 size={16} className="animate-spin" />
+            </span>
+        );
+    }
     const current = value && subtitles.includes(value) ? value : null;
     return (
         <div className="relative" onClick={(e) => e.stopPropagation()}>
@@ -634,6 +795,7 @@ const copiesOf = (detail) => (detail.versions?.length > 1
 
 const MovieDetail = ({ detail }) => {
     const { info, loading, error, retry } = useInfo(detail);
+    const look = useStableLook(info);
     const { entry, playVod, markWatched, markUnwatched } = useVodStore(useShallow((s) => ({
         entry: s.progress[vodKey('movie', detail.id)], playVod: s.playVod, markWatched: s.markWatched, markUnwatched: s.markUnwatched,
     })));
@@ -643,7 +805,8 @@ const MovieDetail = ({ detail }) => {
 
     // Sources with several files per title (Silo): the one picked, else the default this browser plays
     const files = useFiles(detail, 'movie', detail.id);
-    const [fileId, setFileId] = useState(detail.pickedFileId || null); // picked in the version menu before switching here
+    // Picked here, or in the version menu before switching to this copy
+    const [fileId, setFileId] = usePerCopy(detail, detail.pickedFileId || null);
     const file = files.files.find((f) => f.fileId === fileId) || defaultFile(files.files);
     const ext = file?.ext || info?.ext || detail.ext;
 
@@ -658,10 +821,10 @@ const MovieDetail = ({ detail }) => {
         ext,
         fileId: file?.fileId || null,
         copies: copiesOf(detail),
-        title: displayName(info?.name || detail.name),
-        subtitle: info?.year ? String(info.year) : '',
-        poster: info?.poster || detail.poster,
-        backdrop: info?.backdrop || '',
+        title: displayName(look?.name || detail.name),
+        subtitle: look?.year ? String(look.year) : '',
+        poster: look?.poster || detail.poster,
+        backdrop: look?.backdrop || '',
         durationSecs: info?.durationSecs || null,
         startAt,
         subtitleChoice: subtitle, // subtitles picked on this page (null = off)
@@ -678,33 +841,41 @@ const MovieDetail = ({ detail }) => {
     const noStreams = detail.source === STREMIO && !files.loading && !files.files.length;
     const item = { type: 'movie', id: detail.id, source: detail.source, ext, name: info?.name || detail.name, poster: info?.poster || detail.poster, year: info?.year, rating: info?.rating, tmdb: detail.tmdb, imdb: detail.imdb || info?.imdb || null };
 
+    const title = displayName(look?.name || detail.name);
     return (
         <div className="h-full overflow-y-auto custom-scrollbar">
             <Hero
                 detail={detail}
-                info={info}
-                meta={[info?.year, formatDuration(info?.durationSecs || fileInfo.info?.durationSecs), info?.rating && <RatingBadge rating={info.rating} />,
-                    ...qualityBadges(fileInfo.info, detail.name)]}
+                info={look}
+                facts={[look?.year, formatDuration(info?.durationSecs || fileInfo.info?.durationSecs), look?.rating && <RatingBadge rating={look.rating} />]}
+                badges={qualityBadges(fileInfo.info, detail.name)}
                 actions={(
                     <>
                         <ActionButton primary icon={Play} onClick={() => play(canResume ? entry.pos : 0)} disabled={(loading && !detail.ext) || files.loading || noStreams}>
                             {canResume ? `Resume from ${formatClock(entry.pos)}` : 'Play'}
                         </ActionButton>
                         {canResume && <ActionButton icon={RotateCcw} onClick={() => play(0)}>Start over</ActionButton>}
-                        <VersionPicker detail={detail} files={files.files} file={file} onPickFile={setFileId} />
-                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} />
-                        <ListButton item={item} />
-                        <WatchedButton watched={watched} onToggle={toggleWatched} />
-                        <TrailerButton id={info?.trailer} />
+                        <VersionPicker detail={detail} files={files.files} file={file} onPickFile={setFileId} currentInfo={files.supported ? null : fileInfo.info} />
+                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} pending={fileInfo.loading && !noStreams} />
+                        <IconActions>
+                            <ListButton item={item} />
+                            <WatchedButton watched={watched} onToggle={toggleWatched} />
+                            <TrailerButton id={look?.trailer} />
+                        </IconActions>
                     </>
                 )}
                 notice={!error && (
                     <>
                         <AddonStreamsNotice detail={detail} type="movie" id={detail.id} files={files} />
-                        {!noStreams && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={displayName(info?.name || detail.name)} />}
+                        {!noStreams && <PlayNotice check={playCheck} detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} title={title} />}
                     </>
                 )}
-                extra={!error && !noStreams && <FileFacts detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo} />}
+                extra={!error && !noStreams && (
+                    <FileFacts
+                        detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo}
+                        external={!playCheck && externalFor(detail, 'movie', detail.id, ext, file?.fileId, title)}
+                    />
+                )}
             />
             {canResume && (
                 <div className="px-4 sm:px-8 -mt-4 mb-6 max-w-md">
@@ -753,6 +924,7 @@ export const episodeItem = (series, ep, startAt = 0, subtitle = null, quality = 
 
 const SeriesDetail = ({ detail }) => {
     const { info, loading, error, retry } = useInfo(detail);
+    const look = useStableLook(info);
     const { progress, playVod, markWatched, markUnwatched } = useVodStore(useShallow((s) => ({
         progress: s.progress, playVod: s.playVod, markWatched: s.markWatched, markUnwatched: s.markUnwatched,
     })));
@@ -760,7 +932,7 @@ const SeriesDetail = ({ detail }) => {
 
     const episodes = useMemo(() => info?.seasons.flatMap((s) => s.episodes) || [], [info]);
     const series = {
-        id: detail.id, source: detail.source, name: displayName(info?.name || detail.name), poster: info?.poster || detail.poster, backdrop: info?.backdrop,
+        id: detail.id, source: detail.source, name: displayName(look?.name || detail.name), poster: look?.poster || detail.poster, backdrop: look?.backdrop,
         copies: copiesOf(detail), imdb: info?.imdb || detail.imdb || null, tmdb: info?.tmdb || detail.tmdb || null,
     };
 
@@ -805,9 +977,9 @@ const SeriesDetail = ({ detail }) => {
     const [pickedQuality, setQuality] = useState(null);
     // { season, episode, fileId }: picked here, or in the version menu before switching here (for
     // the episode shown then; by number, as each copy has its own episode ids)
-    const [pickedFile, setPickedFile] = useState(() => (detail.pickedFileId && detail.focusEp
+    const [pickedFile, setPickedFile] = usePerCopy(detail, detail.pickedFileId && detail.focusEp
         ? { season: detail.focusEp.season, episode: detail.focusEp.episode, fileId: detail.pickedFileId }
-        : null));
+        : null);
     const epFiles = useFiles(detail, 'episode', focusEp?.id);
     const pickedHere = pickedFile && focusEp && String(pickedFile.season) === String(focusEp.season) && String(pickedFile.episode) === String(focusEp.episode);
     const chosenFile = (pickedHere && epFiles.files.find((f) => f.fileId === pickedFile.fileId))
@@ -845,9 +1017,9 @@ const SeriesDetail = ({ detail }) => {
         <div ref={scroller} className="h-full overflow-y-auto custom-scrollbar">
             <Hero
                 detail={detail}
-                info={info}
-                meta={[info?.year, info && `${info.seasons.length} ${info.seasons.length === 1 ? 'season' : 'seasons'}`, info?.rating && <RatingBadge rating={info.rating} />,
-                    ...qualityBadges(null, detail.name)]}
+                info={look}
+                facts={[look?.year, info && `${info.seasons.length} ${info.seasons.length === 1 ? 'season' : 'seasons'}`, look?.rating && <RatingBadge rating={look.rating} />]}
+                badges={qualityBadges(null, detail.name)}
                 actions={(
                     <>
                         {focus && (
@@ -862,10 +1034,13 @@ const SeriesDetail = ({ detail }) => {
                             file={focusFile}
                             onPickFile={pickFile}
                             carry={focusEp ? { focusEp: { season: focusEp.season, episode: focusEp.episode } } : null}
+                            currentInfo={epFiles.supported ? null : epFileInfo.info}
                         />
-                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} />
-                        <ListButton item={item} />
-                        <TrailerButton id={info?.trailer} />
+                        <SubtitlePicker subtitles={subtitleChoices} value={subtitle} onChange={setSubtitle} pending={!!focusEp && epFileInfo.loading && !noStreams} />
+                        <IconActions>
+                            <ListButton item={item} />
+                            <TrailerButton id={look?.trailer} />
+                        </IconActions>
                     </>
                 )}
                 notice={focus && (
@@ -886,15 +1061,20 @@ const SeriesDetail = ({ detail }) => {
                 )}
                 extra={focus && !error && (
                     <div className="mt-6 max-w-3xl pt-5 border-t border-white/10">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-white/50">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-white/60">
                             {focus.picked ? 'Selected episode' : focus.resume ? 'Up next' : 'First episode'}
                         </p>
                         <p className="mt-1 text-base font-semibold text-white">{epLabel} · {focusEp.title}</p>
                         {formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs) && (
-                            <p className="mt-0.5 text-sm text-white/60">{formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs)}</p>
+                            <p className="mt-0.5 text-sm text-white/65">{formatDuration(focusEp.durationSecs || epFileInfo.info?.durationSecs)}</p>
                         )}
-                        {focusEp.plot && <p className="mt-2 text-sm leading-relaxed text-white/80 line-clamp-3">{focusEp.plot}</p>}
-                        {!noStreams && <FileFacts detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo} />}
+                        {focusEp.plot && <p className="mt-2 text-sm leading-relaxed text-white/85 line-clamp-3">{focusEp.plot}</p>}
+                        {!noStreams && (
+                            <FileFacts
+                                detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo}
+                                external={!playCheck && externalFor(detail, 'episode', focusEp.id, focusExt, focusFile?.fileId, `${series.name} ${epLabel}`)}
+                            />
+                        )}
                     </div>
                 )}
             />
@@ -1002,8 +1182,14 @@ const SeriesDetail = ({ detail }) => {
     );
 };
 
+/** One page per title, kept as you switch between its copies (switchVersion keeps `versions`). */
+const titlePageKey = (detail) => {
+    const first = detail.versions?.[0] || detail;
+    return `${detail.type}:${first.source || 'xtream'}:${first.id}`;
+};
+
 const VodDetail = ({ detail }) => (detail.type === 'movie'
-    ? <MovieDetail key={`${detail.source}:${detail.id}`} detail={detail} />
-    : <SeriesDetail key={`${detail.source}:${detail.id}`} detail={detail} />);
+    ? <MovieDetail key={titlePageKey(detail)} detail={detail} />
+    : <SeriesDetail key={titlePageKey(detail)} detail={detail} />);
 
 export default VodDetail;
