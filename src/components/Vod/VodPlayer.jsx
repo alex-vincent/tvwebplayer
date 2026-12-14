@@ -14,6 +14,8 @@ import { readMkvHeader, planMkvPlayback, MkvMsePlayer } from '../../utils/mkvMse
 import { subtitleLabel, languageLabel, PGS_SUBTITLES } from '../../utils/mkvSubtitles';
 import SubtitleOverlay from './SubtitleOverlay';
 import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
+import { siloClientDescription, nativeHls, isSafari } from '../../utils/siloPlayback';
+import { audioCodecName } from '../../utils/mediaInfo';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
     AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers, ListVideo,
@@ -118,6 +120,14 @@ const VodPlayer = ({ item, mini = false }) => {
     );
     const renewable = !!source?.streamUrlRenewable;
     const resumeAt = useRef(null); // position to restore after renewing an expired link
+
+    // A stream the server prepared for this device (Silo: see siloClient.startPlayback). Its
+    // stream can begin partway through the title: `offset` seconds of the title come before the
+    // stream's 0, so the title's position is the video's plus the offset.
+    const serverPlay = useRef(null);
+    const serverSeek = useRef(null); // (seconds into the title) => goes there, asking the server when needed
+    const playheadOf = (video) => (video?.currentTime || 0) + (serverPlay.current?.offset || 0);
+    const lengthOf = (video) => serverPlay.current?.duration || video?.duration;
 
     /* ---------- Other copies of the title ---------- */
 
@@ -262,7 +272,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const castImage = posterThumb(item.poster || item.series?.poster || item.backdrop, 'w500') || undefined;
     const cast = useCasting(url ? {
         key: item.key, url, ext: item.ext, title, subtitle: heading2, image: castImage,
-        startAt: videoRef.current?.currentTime || time.current || item.startAt || 0,
+        startAt: playheadOf(videoRef.current) || time.current || item.startAt || 0,
     } : null, videoRef, {
         // Back from the TV: carry on here from where it got to
         onEnd: (pos) => {
@@ -270,7 +280,8 @@ const VodPlayer = ({ item, mini = false }) => {
             if (!video) return;
             // Never loaded here (it started on the TV): load it now, from that spot
             if (!video.getAttribute('src')) { resumeAt.current = pos; setReloadKey((k) => k + 1); return; }
-            if (pos > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(pos, video.duration - 1);
+            if (serverPlay.current) serverSeek.current?.(pos);
+            else if (pos > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(pos, video.duration - 1);
             video.play().catch(() => {});
         },
     });
@@ -280,10 +291,11 @@ const VodPlayer = ({ item, mini = false }) => {
 
     const save = useCallback(() => {
         const video = videoRef.current;
-        if (castingRef.current || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+        const length = lengthOf(video);
+        if (castingRef.current || !video || !Number.isFinite(length) || length <= 0) return;
         const { startAt, tried, triedFiles, switchedFrom, ...info } = item;
-        saveProgress(item.key, { ...info, pos: Math.floor(video.currentTime), dur: Math.floor(video.duration) });
-        lastSaved.current = video.currentTime;
+        saveProgress(item.key, { ...info, pos: Math.floor(playheadOf(video)), dur: Math.floor(length) });
+        lastSaved.current = playheadOf(video);
     }, [item, saveProgress]);
 
     // While it plays on the TV: remember how far it got there
@@ -439,7 +451,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const pickSource = useCallback(async (option) => {
         setSourcesOpen(false);
         if (option.current || opening) return;
-        const at = Math.floor((castingRef.current ? useCast.getState().remote.current : videoRef.current?.currentTime) || 0);
+        const at = Math.floor((castingRef.current ? useCast.getState().remote.current : playheadOf(videoRef.current)) || 0);
         const { vodMinimized } = useVodStore.getState();
         save();
         // Another file of the copy playing; a stream of another copy is opened below, then picked
@@ -490,12 +502,20 @@ const VodPlayer = ({ item, mini = false }) => {
         video.volume = sessionVolume;
 
         // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
-        // MPEG-TS files and HLS links: through hls.js (see hlsVodPlayer.js). Everything else plays
-        // directly, and goes to hls.js if the browser can't open it (a server answering with HLS).
+        // MPEG-TS files and HLS links: through hls.js (see hlsVodPlayer.js). Files the browser
+        // can't play at all (any MKV on an iPhone), from a server that converts: in a form the
+        // server prepares for this device. Everything else plays directly, and goes to hls.js if
+        // the browser can't open it (a server answering with HLS).
         let engine = null;
         let hlsPlayer = null;
         let triedHls = false;
         let cancelled = false;
+        serverPlay.current = null;
+        serverSeek.current = null;
+        let serverStart = null; // where in the server's stream to begin once it has loaded
+        let serverRefusal = null; // why the server couldn't prepare the file, when it couldn't
+        let serverRecoveries = 0;
+        let serverRequest = 0; // the latest seek or recovery asked of the server; older answers are dropped
         const kindName = item.type === 'movie' ? 'movie' : 'episode';
 
         // Something that won't play: the next copy of the title if there is one, else the error
@@ -505,7 +525,7 @@ const VodPlayer = ({ item, mini = false }) => {
         let converting = false; // the audio converter is downloading (first time only): not a stall
         let watchdog = null;
         const hasOtherCopy = otherCopies().length > 0;
-        const position = () => (started ? video.currentTime : (resumeAt.current ?? (item.startAt || 0)));
+        const position = () => (started ? playheadOf(video) : (resumeAt.current ?? (item.startAt || 0)));
         const tryOtherCopy = async () => {
             if (switching) return true;
             switching = true;
@@ -553,11 +573,11 @@ const VodPlayer = ({ item, mini = false }) => {
             if (stallShown) { stallShown = false; setError(null); }
         };
         // true: playing through hls.js; false: the link isn't HLS or MPEG-TS
-        const playWithHls = async (url) => {
+        const playWithHls = async (url, startAt = resumeAt.current ?? (item.startAt || 0)) => {
             triedHls = true;
             try {
                 const player = await startHlsPlayback(video, url, {
-                    startAt: resumeAt.current ?? (item.startAt || 0),
+                    startAt,
                     durationHint: item.durationSecs,
                     onError: (message) => { if (!cancelled) fail(message); },
                 });
@@ -573,6 +593,97 @@ const VodPlayer = ({ item, mini = false }) => {
                 return true;
             }
         };
+        /* ----- A stream the server prepares for this device (Silo) ----- */
+
+        const fileType = item.type === 'movie' ? 'movie' : 'episode';
+        // Whether to ask the server: the browser can't play the file as it is (an MKV in Safari,
+        // which doesn't open MKV, or anywhere without Media Source Extensions, which the MKV engine
+        // needs: every iPhone browser), or can't play its picture or sound (which the server
+        // converts, if its owner allows that)
+        const serverNeeded = (file, ext) => {
+            if (!source?.startPlayback || castingRef.current) return false;
+            if (String(ext || '').toLowerCase() === 'mkv' && (!window.MediaSource || isSafari())) return true;
+            return !!file && !!checkPlayability(file.info, ext || file.ext);
+        };
+        const describe = () => siloClientDescription({ hlsWithoutNative: canUseHls() });
+        const showServerAudio = (play) => {
+            const from = play.sourceAudioCodec;
+            const to = play.audioCodec;
+            setConverter(from && to && String(from).toLowerCase() !== String(to).toLowerCase()
+                ? { name: audioCodecName(from), state: 'active', by: source?.label || 'the server' } : null);
+        };
+        /** Plays a plan from the server, ending the session it replaces. */
+        const loadServerPlay = async (play) => {
+            const previous = serverPlay.current;
+            serverPlay.current = play;
+            if (previous && previous.sessionId !== play.sessionId) source.stopPlayback(previous);
+            setUrl(play.url);
+            showServerAudio(play);
+            hlsPlayer?.destroy();
+            hlsPlayer = null;
+            // Safari (every iPhone browser) plays HLS itself; elsewhere hls.js does
+            if (play.hls && !nativeHls() && canUseHls()) {
+                serverStart = null;
+                await playWithHls(play.url, play.startAt);
+                return;
+            }
+            serverStart = play.startAt;
+            video.src = play.url;
+        };
+        /** Asks the server for a new plan from `at` (seconds into the title); a new session if that fails. */
+        const replanServer = async (at, operation, failure) => {
+            const current = serverPlay.current;
+            if (!current) return;
+            const request = ++serverRequest;
+            setIsBuffering(true);
+            let next;
+            try {
+                next = await source.replanPlayback(current, at, operation, failure);
+            } catch (err) {
+                console.warn('Silo couldn\'t replan the stream, starting it again:', err);
+                try {
+                    next = await source.startPlayback(fileType, item.id, chosenFile.current?.fileId ?? item.fileId, describe(), at);
+                } catch (err2) {
+                    if (!cancelled && request === serverRequest) fail(`The ${kindName} stopped: ${err2.message}`);
+                    return;
+                }
+            }
+            if (cancelled || request !== serverRequest) {
+                if (next.sessionId !== serverPlay.current?.sessionId) source.stopPlayback(next);
+                return;
+            }
+            await loadServerPlay(next);
+        };
+        serverSeek.current = (at) => {
+            const play = serverPlay.current;
+            if (!play) return;
+            const local = at - play.offset;
+            const ranges = video.seekable;
+            const prepared = ranges.length > 0 && local >= ranges.start(0) - 1 && local <= ranges.end(ranges.length - 1) + 1;
+            if (local >= 0 && (play.canSeekAnywhere || prepared)) {
+                video.currentTime = Math.max(0, local);
+                return;
+            }
+            // Outside what the server has prepared so far: it starts the stream again from there
+            replanServer(at, 'seek_reanchor');
+        };
+        /** true: the server is streaming the file; false: it couldn't (`serverRefusal` says why). */
+        const playThroughServer = async (startAt) => {
+            let play;
+            try {
+                play = await source.startPlayback(fileType, item.id, chosenFile.current?.fileId ?? item.fileId, describe(), startAt);
+            } catch (err) {
+                if (cancelled) return true;
+                console.warn(`${source.label} couldn't stream this file in a form this device plays:`, err);
+                serverRefusal = err.message;
+                return false;
+            }
+            if (cancelled) { source.stopPlayback(play); return true; }
+            resumeAt.current = null;
+            await loadServerPlay(play);
+            return true;
+        };
+
         const begin = async () => {
             if (skipFailing) {
                 if (await tryOtherCopy() || cancelled) return;
@@ -598,6 +709,9 @@ const VodPlayer = ({ item, mini = false }) => {
             // audio): a file or copy that has sound instead, when there is one
             if (playingFile && fileSoundless(playingFile) && !castingRef.current) {
                 if (await tryForSound() || cancelled) return;
+            }
+            if (serverNeeded(playingFile, ext)) {
+                if (await playThroughServer(resumeAt.current ?? (item.startAt || 0)) || cancelled) return;
             }
             let url;
             try {
@@ -675,16 +789,24 @@ const VodPlayer = ({ item, mini = false }) => {
 
         let checkedCodecs = false;
         const onLoaded = () => {
-            const start = resumeAt.current ?? (item.startAt || 0);
-            resumeAt.current = null;
-            if (start > 0 && start < video.duration - 15) video.currentTime = start;
+            if (serverPlay.current) {
+                // Where the server's plan says to begin, in its stream
+                if (serverStart > 0) video.currentTime = serverStart;
+                serverStart = null;
+            } else {
+                const start = resumeAt.current ?? (item.startAt || 0);
+                resumeAt.current = null;
+                if (start > 0 && start < video.duration - 15) video.currentTime = start;
+            }
             video.play().catch(() => { setIsPlaying(false); setIsBuffering(false); });
         };
         const onTime = () => {
-            setTime((t) => ({ ...t, current: video.currentTime, duration: video.duration || t.duration }));
-            if (Math.abs(video.currentTime - lastSaved.current) >= SAVE_EVERY_SECS) save();
+            const now = playheadOf(video);
+            setTime((t) => ({ ...t, current: now, duration: lengthOf(video) || t.duration }));
+            if (Math.abs(now - lastSaved.current) >= SAVE_EVERY_SECS) save();
             // Chrome exposes decoded byte counts: if one stays at 0 the browser can't decode that track
-            if (!checkedCodecs && video.currentTime - (item.startAt || 0) > 4 && 'webkitAudioDecodedByteCount' in video) {
+            // (Not for a server's stream: made for this device, and Safari's own HLS may not count)
+            if (!checkedCodecs && !serverPlay.current && now - (item.startAt || 0) > 4 && 'webkitAudioDecodedByteCount' in video) {
                 checkedCodecs = true;
                 let problem = null;
                 if (video.webkitVideoDecodedByteCount === 0 || video.videoWidth === 0) problem = 'video';
@@ -697,7 +819,7 @@ const VodPlayer = ({ item, mini = false }) => {
             const b = video.buffered;
             let end = 0;
             for (let i = 0; i < b.length; i++) if (b.start(i) <= video.currentTime + 1) end = Math.max(end, b.end(i));
-            setTime((t) => ({ ...t, buffered: end }));
+            setTime((t) => ({ ...t, buffered: end > 0 ? end + (serverPlay.current?.offset || 0) : 0 }));
         };
         const onPlay = () => setIsPlaying(true);
         const onPause = () => { setIsPlaying(false); save(); };
@@ -712,8 +834,18 @@ const VodPlayer = ({ item, mini = false }) => {
         };
         let renewals = 0;
         const onError = () => {
-            // An expired short-lived link: get a new one and carry on from the same spot
             if (hlsPlayer) return; // hls.js reports its own errors
+            // The server's stream failed: ask it for a new plan from the same spot, twice at most
+            if (serverPlay.current) {
+                if (serverRecoveries < 2) {
+                    serverRecoveries++;
+                    replanServer(playheadOf(video), 'failure_recovery', video.error?.code === 4 ? 'media_unsupported' : 'media_error');
+                } else {
+                    fail(`The ${kindName} stopped and ${source?.label || 'the server'} couldn't restart it.`);
+                }
+                return;
+            }
+            // An expired short-lived link: get a new one and carry on from the same spot
             if (renewable && !engine && renewals < 3 && video.src && !video.src.startsWith('blob:')) {
                 renewals++;
                 resumeAt.current = video.currentTime || resumeAt.current || item.startAt || 0;
@@ -735,6 +867,10 @@ const VodPlayer = ({ item, mini = false }) => {
                 });
                 return;
             }
+            if (code === 4 && serverRefusal) {
+                fail(`This ${kindName} can't play in this browser as it is, and ${source?.label || 'its server'} couldn't convert it: ${serverRefusal}`);
+                return;
+            }
             fail(code === 4 ? formatError : 'The video could not be loaded. The server may be busy or the title unavailable.');
         };
 
@@ -748,6 +884,11 @@ const VodPlayer = ({ item, mini = false }) => {
             clearTimeout(watchdog);
             engine?.destroy();
             hlsPlayer?.destroy();
+            if (serverPlay.current) {
+                source.stopPlayback(serverPlay.current, playheadOf(video));
+                serverPlay.current = null;
+            }
+            serverSeek.current = null;
             Object.entries(events).forEach(([e, fn]) => video.removeEventListener(e, fn));
             video.removeAttribute('src');
             video.load();
@@ -790,14 +931,22 @@ const VodPlayer = ({ item, mini = false }) => {
     const seekBy = useCallback((secs) => {
         if (castingRef.current) { castControls.seekBy(secs); return; }
         const video = videoRef.current;
-        if (!video || !Number.isFinite(video.duration)) return;
-        video.currentTime = Math.min(video.duration - 1, Math.max(0, video.currentTime + secs));
+        const length = lengthOf(video);
+        if (!video || !Number.isFinite(length)) return;
+        const target = Math.min(length - 1, Math.max(0, playheadOf(video) + secs));
+        if (serverPlay.current) {
+            serverSeek.current?.(target);
+            setTime((t) => ({ ...t, current: target }));
+        } else video.currentTime = target;
     }, []);
 
     const seekTo = useCallback((secs) => {
         if (castingRef.current) { castControls.seekTo(secs); return; }
         const video = videoRef.current;
-        if (video && Number.isFinite(secs)) video.currentTime = secs;
+        if (video && Number.isFinite(secs)) {
+            if (serverPlay.current) serverSeek.current?.(secs);
+            else video.currentTime = secs;
+        }
         setTime((t) => ({ ...t, current: secs }));
     }, []);
 
@@ -1079,7 +1228,9 @@ const VodPlayer = ({ item, mini = false }) => {
                                 {converter && (
                                     <span
                                         className="ml-2 px-1.5 py-0.5 rounded border border-white/25 text-[0.625rem] font-semibold tracking-wide text-white/80 align-middle uppercase"
-                                        title={`This title's ${converter.name} audio is converted in the browser so it can play here`}
+                                        title={converter.by
+                                            ? `This title's ${converter.name} audio is converted by ${converter.by} so it can play here`
+                                            : `This title's ${converter.name} audio is converted in the browser so it can play here`}
                                     >
                                         {converter.name} audio · converted
                                     </span>
