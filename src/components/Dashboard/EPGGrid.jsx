@@ -5,6 +5,8 @@ import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, Hi
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime, formatEpgProgress } from '../../utils/xmltvParser';
 import EpgSweep from '../Shared/EpgSweep';
+import ReplayPicker from './ReplayPicker';
+import { catchupDays } from '../../utils/catchup';
 import { uiScaleFactor } from '../../theme';
 
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
@@ -13,7 +15,8 @@ const HOUR = 60 * MINUTE;
 const SLOT = 30 * MINUTE; // one timeline column
 const WINDOW_HOURS = 24; // how far ahead the guide shows
 const WINDOW_MS = WINDOW_HOURS * HOUR;
-// The guide starts at the current half hour: catch-up replays are offered on the Sports tab, not here
+// The guide starts at the current half hour; earlier programmes on channels with catch-up are
+// played from the replay badge on their logo (see ReplayPicker)
 const SLOT_COUNT = WINDOW_MS / SLOT;
 const REFRESH_INTERVAL = 8 * HOUR;
 
@@ -32,10 +35,11 @@ const makeLayout = (scale, compact, slotCount) => {
 };
 
 /**
- * replaying: the channel is playing a catch-up replay (started from the Sports tab), not live.
+ * replaying: the channel is playing a catch-up replay, not live.
  * inFavorites: the guide is listing favorites, so every row is one and the star needn't mark it.
+ * pickerOpen: this channel's replay panel is open. onOpenReplays(channel, badge): opens it.
  */
-const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, replaying, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite }) => {
+const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, replaying, pickerOpen, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite, onOpenReplays }) => {
     // Favorites keep their star showing, except in the Favorites list (phones still show it: no hover there)
     const starShown = isFavorite && (!inFavorites || layout.compact);
     const visible = programmes
@@ -75,6 +79,19 @@ const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, r
                         className={`absolute ${layout.compact ? '-top-1 -right-1 w-3.5 h-3.5' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem]'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute before:-inset-1.5 focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle hover:text-tv-text'} ${starShown ? '' : 'opacity-0 group-hover/ch:opacity-100'}`}
                     >
                         <Star size={layout.compact ? 9 : 11} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={2.25} />
+                    </button>}
+                    {/* Replay badge, on the logo's other corner: the channel keeps a catch-up archive,
+                        and this lists its earlier programmes to play. Always shown on those channels. */}
+                    {catchupDays(channel) > 0 && <button
+                        onClick={(e) => { e.stopPropagation(); onOpenReplays(channel, e.currentTarget); }}
+                        aria-label={`Replay earlier programmes on ${channel.name}`}
+                        data-replay-badge
+                        aria-haspopup="dialog"
+                        aria-expanded={pickerOpen}
+                        title="Replay earlier programmes"
+                        className={`absolute ${layout.compact ? '-bottom-1 -right-1 w-3.5 h-3.5 before:-inset-1' : '-bottom-1.5 -right-1.5 w-[1.125rem] h-[1.125rem] before:-inset-1.5'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute ${pickerOpen || replaying ? 'text-tv-accent-fg' : 'text-tv-subtle hover:text-tv-text'}`}
+                    >
+                        <History size={layout.compact ? 9 : 11} strokeWidth={2.25} />
                     </button>}
                 </div>
                 <span className="relative flex-1 min-w-0" title={channel.name}>
@@ -254,12 +271,19 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     }, [currentGroup, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Keep the playing channel's row in view
-    // (a replay from catch-up, started on the Sports tab, is its channel's: replay.of is the channel's own URL)
+    // (a replay from catch-up is its channel's: replay.of is the channel's own URL)
     const isActiveChannel = useCallback((c) => !!activeChannel && (c === activeChannel ||
         (c.url ? c.url === (activeChannel.replay?.of ?? activeChannel.url) : c.name === activeChannel.name)), [activeChannel]);
     const replaying = !!activeChannel?.replay;
 
     const select = onSelect || setSelectedChannel;
+
+    // The replay panel of one channel with catch-up: { channel, anchor (the badge's DOMRect) }
+    const [picker, setPicker] = useState(null);
+    const openReplays = useCallback((channel, badge) => {
+        setPicker((open) => (open?.channel === channel ? null : { channel, anchor: badge.getBoundingClientRect() }));
+    }, []);
+    const closeReplays = useCallback(() => setPicker(null), []);
     const activeIndex = useMemo(() => filteredChannels.findIndex(isActiveChannel), [filteredChannels, isActiveChannel]);
     useEffect(() => {
         const el = scrollRef.current;
@@ -401,12 +425,14 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                     inFavorites={currentGroup === 'Favorites'}
                                     isActive={startIndex + i === activeIndex}
                                     replaying={startIndex + i === activeIndex && replaying}
+                                    pickerOpen={picker?.channel === channel}
                                     now={now}
                                     windowStart={windowStart}
                                     windowEnd={windowEnd}
                                     layout={layout}
                                     onSelect={select}
                                     onToggleFavorite={toggleFavorite}
+                                    onOpenReplays={openReplays}
                                 />
                             ))}
                             {/* "Now" line */}
@@ -419,6 +445,17 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                     )}
                 </div>
             </div>
+
+            {picker && (
+                <ReplayPicker
+                    channel={picker.channel}
+                    anchor={picker.anchor}
+                    xmltvData={xmltvData}
+                    replayingMs={isActiveChannel(picker.channel) ? activeChannel?.replay?.startMs ?? null : null}
+                    onPlay={select}
+                    onClose={closeReplays}
+                />
+            )}
         </div>
     );
 };
