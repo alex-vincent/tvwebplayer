@@ -5,7 +5,7 @@ import { formatClock } from '../../utils/xtreamVod';
 import { getSource, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
 import { linkBlocked } from '../../utils/urlPolicy';
 import { defaultFile, fileLabel, filePlays, fileSoundless, fileCheck } from '../../utils/vodFiles';
-import { audioNeedsConversion, checkPlayability, checkInTab } from '../../utils/playability';
+import { audioNeedsConversion, checkPlayability } from '../../utils/playability';
 import { markSoundBlocked } from '../../utils/soundCheck';
 import { ExternalSubtitles } from '../../utils/externalSubtitles';
 import { episodeItem } from './VodDetail';
@@ -239,7 +239,6 @@ const VodPlayer = ({ item, mini = false }) => {
     const [error, setError] = useState(null);
     const [notice, setNotice] = useState(null); // 'audio' | 'video'
     const [convertBlocked, setConvertBlocked] = useState(false); // the server wouldn't let us read the MKV to convert its audio
-    const [linkRefused, setLinkRefused] = useState(false); // the link can't load on this page at all (an http:// server)
     const [next, setNext] = useState(null);
     const [countdown, setCountdown] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
@@ -484,7 +483,6 @@ const VodPlayer = ({ item, mini = false }) => {
         setIsBuffering(true);
         setConverter(null);
         setConvertBlocked(false);
-        setLinkRefused(false);
         setEngine(null);
         setSubTracks([]);
         setSubtitle(null);
@@ -617,7 +615,6 @@ const VodPlayer = ({ item, mini = false }) => {
             // the browser refuses it at once, so go to the next copy (or say so) now instead
             // of waiting for the start timeout
             if (source?.kind === 'xtream' && await linkBlocked(url)) {
-                if (!cancelled) setLinkRefused(true);
                 if (!cancelled) fail(`This ${kindName} is on a server the web version can't reach (http://). Copy its link for VLC, or use the desktop app.`);
                 return;
             }
@@ -1003,13 +1000,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                 <RotateCcw size={16} aria-hidden="true" /> Try again
                             </button>
                             <p className="text-white/60 text-xs">Or play it in VLC:</p>
-                            <ExternalPlayerButtons
-                                url={url}
-                                kind="file"
-                                title={externalTitle}
-                                onBeforeOpen={stopForExternal}
-                                tabProblem={linkRefused ? checkInTab({ blocked: true, audio: [] }, chosenFile.current?.ext ?? item.ext)?.reason : null}
-                            />
+                            <ExternalPlayerButtons url={url} kind="file" title={externalTitle} onBeforeOpen={stopForExternal} />
                         </div>
                     ) : (
                         <Loader2 className="animate-spin text-white/80" size={48} aria-label="Loading video" />
@@ -1048,14 +1039,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                     ? 'The audio is likely Dolby (AC-3/E-AC-3) or DTS, which Chrome can\'t play. Microsoft Edge on Windows or VLC usually can.'
                                     : 'The video is likely HEVC/H.265 or 4K HDR, which this browser can\'t decode. Microsoft Edge on Windows or VLC usually can.'}
                         </p>
-                        <ExternalPlayerButtons
-                            url={url}
-                            kind="file"
-                            title={externalTitle}
-                            onBeforeOpen={stopForExternal}
-                            tabProblem={notice === 'audio' ? 'a browser tab can\'t play its audio either' : null}
-                            className="!items-start"
-                        />
+                        <ExternalPlayerButtons url={url} kind="file" title={externalTitle} onBeforeOpen={stopForExternal} className="!items-start" />
                     </div>
                     <button onClick={(e) => { e.stopPropagation(); setNotice(null); }} aria-label="Dismiss" className="p-1 rounded text-white/70 hover:text-white hover:bg-white/10">
                         <X size={16} />
