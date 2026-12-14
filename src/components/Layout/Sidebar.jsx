@@ -6,6 +6,10 @@ import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
 import { rowsFor, useTmdbReady } from '../../utils/discovery';
 import { focusSearchInput } from './SearchScreen';
+import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
+
+// The shared pill's motion, sped up for the sidebar (the class is written out whole so Tailwind sees it)
+const SIDEBAR_PILL_CLASS = SLIDING_PILL_CLASS.replace('duration-[420ms]', 'duration-[200ms]');
 
 const CHANNEL_PREVIEW_LIMIT = 50;
 const WIDTH_KEY = 'iptv-sidebar-width';
@@ -51,13 +55,39 @@ const RailButton = ({ label, shortcut, active, onClick, children, badge }) => (
     </button>
 );
 
-const NavItem = ({ active, label, onClick, count }) => (
+/**
+ * The hover highlight behind a sidebar list, moving like the top bar's: it slides from row to row under
+ * the mouse and fades where it is when the mouse leaves the list. The picked row keeps its own highlight,
+ * so nothing has to slide back to it. Mouse only, so a tap on a phone doesn't leave it stuck.
+ * Spread `listProps` on the positioned element holding the rows, `rowProps(id)` on each row.
+ */
+const useSidebarPill = (ids) => {
+    const key = ids.join('\n');
+    // Kept with the list it was for: a list that goes away under the mouse never reports the pointer leaving
+    const [hover, setHover] = useState({ key, id: null });
+    const hovered = hover.key === key ? hover.id : null;
+    const { navRef, pillRef, tabRef } = useSlidingIndicator(hovered, key);
+    return {
+        hovered,
+        // Quicker than the top bar's 420ms: rows sit close together and the mouse crosses many of them
+        pill: <span ref={pillRef} aria-hidden="true" className={`${SIDEBAR_PILL_CLASS} rounded-lg bg-tv-hover`} />,
+        // Left on the whole list, not each row, so crossing the gap between two rows doesn't hide the pill
+        listProps: { ref: navRef, onPointerLeave: () => setHover({ key, id: null }) },
+        rowProps: (id) => ({
+            ref: tabRef(id),
+            onPointerEnter: (e) => { if (e.pointerType === 'mouse') setHover({ key, id }); },
+        }),
+    };
+};
+
+const NavItem = ({ active, hovered, label, onClick, count, rowProps }) => (
     <button
+        {...rowProps}
         onClick={onClick}
         aria-current={active ? 'true' : undefined}
-        className={`w-full text-left px-2.5 py-2 rounded-lg transition text-sm flex items-center justify-between gap-2 group ${active
+        className={`relative w-full text-left px-2.5 py-2 rounded-lg transition-colors duration-150 text-sm flex items-center justify-between gap-2 group ${active
             ? 'bg-tv-hover text-tv-text font-medium'
-            : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
+            : hovered ? 'text-tv-text' : 'text-tv-muted'}`}
     >
         <span className="truncate min-w-0" title={label}>{label}</span>
         {count != null && (
@@ -73,6 +103,7 @@ const NavItem = ({ active, label, onClick, count }) => (
  * rows, see discovery.js), each opening in full. The provider's and media servers' own
  * categories aren't offered: the lists sort the library better.
  */
+const HOME_ID = '\u0000home'; // Home has no category id; this stands in for it in the pill
 const VodCategoryNav = ({ type, onPick }) => {
     const { categoryId, myListCount, onBrowse, settings } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type],
@@ -84,21 +115,28 @@ const VodCategoryNav = ({ type, onPick }) => {
     const tmdbReady = useTmdbReady(settings);
     const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
     const browsing = onBrowse && !forceShowPlaylistManager;
+    // One pill for Browse and Lists, so it slides across the heading between them
+    const ids = [HOME_ID, MY_LIST, ...rows.map((row) => `${DISCOVER}${row.id}`)];
+    const picked = categoryId || HOME_ID;
+    const { hovered, pill, listProps, rowProps } = useSidebarPill(ids);
+    const item = (id, label, count) => (
+        <NavItem key={id} active={browsing && picked === id} hovered={hovered === id} label={label} count={count}
+            onClick={() => onPick(id === HOME_ID ? null : id)} rowProps={rowProps(id)} />
+    );
 
     return (
-        <section>
+        <section {...listProps} className="relative">
+            {pill}
             <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5">Browse</h2>
             <nav className="space-y-px">
-                <NavItem active={browsing && !categoryId} label="Home" onClick={() => onPick(null)} />
-                <NavItem active={browsing && categoryId === MY_LIST} label="My list" count={myListCount} onClick={() => onPick(MY_LIST)} />
+                {item(HOME_ID, 'Home')}
+                {item(MY_LIST, 'My list', myListCount)}
             </nav>
             {rows.length > 0 && (
                 <>
                     <h2 className="text-xs font-medium text-tv-subtle mt-4 mb-1 px-2.5">Lists</h2>
                     <nav className="space-y-px">
-                        {rows.map((row) => (
-                            <NavItem key={row.id} active={browsing && categoryId === `${DISCOVER}${row.id}`} label={row.title} onClick={() => onPick(`${DISCOVER}${row.id}`)} />
-                        ))}
+                        {rows.map((row) => item(`${DISCOVER}${row.id}`, row.title))}
                     </nav>
                 </>
             )}
@@ -259,6 +297,9 @@ const Sidebar = () => {
     // (a video playing in the bar at the bottom doesn't count)
     const inPlayer = !forceShowPlaylistManager && (inVod ? vodPlaying : section === 'live' && !!selectedChannel);
     const onGuide = !forceShowPlaylistManager && !inPlayer && !inVod && section !== 'sports';
+    // The list only exists while the panel is open on Live TV: count that among the ids, so a hover left
+    // over when it went away is dropped and the pill starts fresh when it appears (the hook lives here, not with the list)
+    const groupPill = useSidebarPill([isSidebarOpen && !inVod ? 'shown' : 'gone', ...sidebarGroups]);
     const sizeClasses = isSidebarOpen
         ? 'max-w-[85vw] translate-x-0 overflow-hidden'
         : inPlayer
@@ -303,15 +344,17 @@ const Sidebar = () => {
                         {/* Categories */}
                         <section>
                             <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5">Categories</h2>
-                            <nav className="space-y-px">
+                            <nav {...groupPill.listProps} className="relative space-y-px">
+                                {groupPill.pill}
                                 {sidebarGroups.map((group) => {
                                     const active = onGuide && currentGroup === group;
                                     return (
                                         <div
                                             key={group}
-                                            className={`flex items-center rounded-lg transition group ${active
+                                            {...groupPill.rowProps(group)}
+                                            className={`relative flex items-center rounded-lg transition-colors duration-150 group ${active
                                                 ? 'bg-tv-hover text-tv-text font-medium'
-                                                : 'text-tv-muted hover:bg-tv-hover hover:text-tv-text'}`}
+                                                : groupPill.hovered === group ? 'text-tv-text' : 'text-tv-muted'}`}
                                         >
                                             <button
                                                 onClick={() => handleSelectGroup(group)}
