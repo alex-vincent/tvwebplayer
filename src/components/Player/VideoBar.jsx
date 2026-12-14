@@ -148,7 +148,7 @@ const SeekBar = ({ current, duration, onSeek }) => {
     );
 };
 
-const iconBtn = 'w-9 h-9flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition flex-shrink-0';
+const iconBtn = 'w-9 h-9 flex items-center justify-center rounded-full text-tv-muted hover:text-tv-text hover:bg-tv-hover transition flex-shrink-0';
 
 /** What the bar says about a Live TV channel: what's on, and the channel. */
 const useLiveText = (channel) => {
