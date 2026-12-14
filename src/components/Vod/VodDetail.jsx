@@ -631,14 +631,19 @@ const VersionPicker = ({ detail, files = [], file, onPickFile, carry, currentInf
     );
 };
 
+/** "Mark watched", or "Watched" once it is: named, unlike its icon-only neighbours, as its circle alone doesn't say what it does. */
 const WatchedButton = ({ watched, onToggle }) => (
-    <IconAction
-        icon={watched ? CheckCircle2 : Circle}
-        iconClassName={watched ? 'text-emerald-400' : ''}
-        label={watched ? 'Watched: mark as not watched' : 'Mark as watched'}
+    <button
         onClick={onToggle}
         aria-pressed={watched}
-    />
+        title={watched ? 'Watched: mark as not watched' : 'Mark as watched'}
+        className="h-11 px-4 inline-flex items-center gap-2 rounded-full text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.96]"
+    >
+        {watched
+            ? <CheckCircle2 size={18} className="text-emerald-400" aria-hidden="true" />
+            : <Circle size={18} aria-hidden="true" />}
+        {watched ? 'Watched' : 'Mark watched'}
+    </button>
 );
 
 /**
@@ -689,7 +694,7 @@ const MoreLikeThis = ({ detail }) => {
 };
 
 /**
- * "Subtitles: Off ▾" next to Play: pick a language before playing (off by default). `pending`:
+ * "Subs: Off ▾" next to Play: pick a language before playing (off by default). `pending`:
  * the file's details are still being read, so its place is held (greyed) rather than the
  * button popping in after.
  */
@@ -705,7 +710,7 @@ const SubtitlePicker = ({ subtitles, value, onChange, pending = false }) => {
         if (!pending) return null;
         return (
             <span className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white/50 backdrop-blur" aria-hidden="true">
-                <Subtitles size={18} /> Subtitles <Loader2 size={16} className="animate-spin" />
+                <Subtitles size={18} /> Subs <Loader2 size={16} className="animate-spin" />
             </span>
         );
     }
@@ -716,10 +721,11 @@ const SubtitlePicker = ({ subtitles, value, onChange, pending = false }) => {
                 onClick={() => setOpen(!open)}
                 aria-haspopup="menu"
                 aria-expanded={open}
+                aria-label={`Subtitles: ${current ? current.label : 'Off'}`}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-white/10 text-white hover:bg-white/20 backdrop-blur transition active:scale-[0.98]"
             >
                 <Subtitles size={18} aria-hidden="true" />
-                <span className="max-w-[12rem] truncate">{current ? current.label : 'Subtitles: Off'}</span>
+                <span className="max-w-[12rem] truncate">{current ? current.label : 'Subs: Off'}</span>
                 <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
