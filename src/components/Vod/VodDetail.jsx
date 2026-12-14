@@ -12,7 +12,7 @@ import { discoverCard } from './VodHome';
 import { ArrowLeft, Play, RotateCcw, Plus, Check, Youtube, Loader2, AlertTriangle, CheckCircle2, Circle, Download, Subtitles, ChevronDown, Layers, VolumeX } from 'lucide-react';
 import { formatBytes, formatBitrate, resolutionLabel } from '../../utils/mediaInfo';
 import { languageLabel } from '../../utils/mkvSubtitles';
-import { checkPlayability, checkInTab } from '../../utils/playability';
+import { checkPlayability } from '../../utils/playability';
 import { defaultFile, episodeFile, fileLabel, fileCheck, fileSoundless } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 
@@ -299,24 +299,21 @@ const usePlayAllowed = (check, key) => {
 };
 
 /**
- * The ways to watch it in VLC or a new tab, for the File line (see FileFacts), or null until
- * they can work: Xtream links need the file type, which may only arrive with the title's info.
- * `tabProblem`: why it wouldn't play properly in a browser tab (see checkInTab).
+ * The way to watch it in VLC, for the File line (see FileFacts), or null until it can work:
+ * Xtream links need the file type, which may only arrive with the title's info.
  */
-const externalFor = (detail, type, id, ext, fileId, title, tabProblem = null) => {
+const externalFor = (detail, type, id, ext, fileId, title) => {
     const source = getSource(detail.source);
     if (!source || (!ext && source.kind === 'xtream')) return null;
-    return { getUrl: () => source.streamUrl(type, id, ext, fileId), title, tabProblem };
+    return { getUrl: () => source.streamUrl(type, id, ext, fileId), title };
 };
 
 /**
  * Under Play, once the file's details say this browser can't play it (or only without sound):
- * a warning with the ways to watch it in VLC or a new tab, copying the link for VLC first.
- * Play is turned off meanwhile (see usePlayAllowed); otherwise those ways sit on the File line.
- * `tabCheck` (checkInTab): "Open in new tab" is off when it wouldn't work there either (Dolby
- * audio: no sound in a tab).
+ * a warning with the way to watch it in VLC. Play is turned off meanwhile (see
+ * usePlayAllowed); otherwise copying the link for VLC sits on the File line.
  */
-const PlayNotice = ({ check, tabCheck, playAnyway, detail, type, id, ext, fileId, title }) => {
+const PlayNotice = ({ check, playAnyway, detail, type, id, ext, fileId, title }) => {
     const source = getSource(detail.source);
     const getUrl = () => source?.streamUrl(type, id, ext, fileId);
     if (!check) return null;
@@ -328,7 +325,7 @@ const PlayNotice = ({ check, tabCheck, playAnyway, detail, type, id, ext, fileId
                     <span className="font-semibold">{check.level === 'none' ? 'This won\'t play in this browser.' : 'This would play without sound here.'}</span>{' '}
                     {check.reason}. Copy its link and open it in VLC instead{check.blocked ? '' : ' (Microsoft Edge or Safari may also manage)'}.
                 </p>
-                <ExternalPlayerButtons kind="file" getUrl={getUrl} title={title} light tabProblem={tabCheck?.reason} className="!items-start" />
+                <ExternalPlayerButtons kind="file" getUrl={getUrl} title={title} light className="!items-start" />
                 {playAnyway && (
                     <button onClick={playAnyway} className="text-xs text-white/60 underline underline-offset-2 hover:text-white">
                         Play here anyway
@@ -373,7 +370,7 @@ const FactPlaceholder = ({ width }) => <span className={`block h-3.5 my-[3px] ro
 
 /**
  * What the file is, in the title column (no card): video, audio, and the file with Download and
- * (`external`, see externalFor) the ways to watch it in VLC or a new tab. While the details are
+ * (`external`, see externalFor) the way to watch it in VLC. While the details are
  * read, grey bars hold their place so the page doesn't jump when they arrive.
  */
 const FileFacts = ({ detail, type, id, ext, fileId, fileInfo, external }) => {
@@ -406,7 +403,7 @@ const FileFacts = ({ detail, type, id, ext, fileId, fileInfo, external }) => {
                             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
                             Download
                         </button>
-                        {external && <ExternalPlayerButtons kind="file" getUrl={external.getUrl} title={external.title} tabProblem={external.tabProblem} className="!items-start" />}
+                        {external && <ExternalPlayerButtons kind="file" getUrl={external.getUrl} title={external.title} className="!items-start" />}
                     </dd>
                 </div>
             </dl>
@@ -875,7 +872,6 @@ const MovieDetail = ({ detail }) => {
     const fileInfo = files.supported ? { info: file?.info || null, loading: files.loading } : remoteInfo;
     const playCheck = useMemo(() => (files.supported && file ? fileCheck({ ...file, ext }) : checkPlayability(fileInfo.info, ext)),
         [files.supported, file, fileInfo.info, ext]);
-    const tabCheck = useMemo(() => checkInTab(fileInfo.info, ext), [fileInfo.info, ext]);
     const { allowed: canPlay, playAnyway } = usePlayAllowed(playCheck, `${detail.source}|${detail.id}|${file?.fileId || ''}`);
     const [subtitle, setSubtitle] = useState(null); // chosen before playing; off by default
     const subtitleChoices = useSubtitleChoices(info || !loading ? playItem(0) : null, fileInfo.info?.subtitles);
@@ -911,7 +907,6 @@ const MovieDetail = ({ detail }) => {
                         {!noStreams && (
                             <PlayNotice
                                 check={canPlay ? null : playCheck}
-                                tabCheck={tabCheck}
                                 playAnyway={playAnyway}
                                 detail={detail}
                                 type="movie"
@@ -926,7 +921,7 @@ const MovieDetail = ({ detail }) => {
                 extra={!error && !noStreams && (
                     <FileFacts
                         detail={detail} type="movie" id={detail.id} ext={ext} fileId={file?.fileId} fileInfo={fileInfo}
-                        external={canPlay && externalFor(detail, 'movie', detail.id, ext, file?.fileId, title, tabCheck?.reason)}
+                        external={canPlay && externalFor(detail, 'movie', detail.id, ext, file?.fileId, title)}
                     />
                 )}
             />
@@ -1053,7 +1048,6 @@ const SeriesDetail = ({ detail }) => {
         : remoteEpInfo;
     const playCheck = useMemo(() => (epFiles.supported && focusFile ? fileCheck({ ...focusFile, ext: focusExt }) : checkPlayability(epFileInfo.info, focusExt)),
         [epFiles.supported, focusFile, epFileInfo.info, focusExt]);
-    const tabCheck = useMemo(() => checkInTab(epFileInfo.info, focusExt), [epFileInfo.info, focusExt]);
     const { allowed: canPlay, playAnyway } = usePlayAllowed(playCheck, `${detail.source}|${focusEp?.id}|${focusFile?.fileId || ''}`);
     const [subtitle, setSubtitle] = useState(null);
     const subtitleChoices = useSubtitleChoices(focusEp ? episodeItem(series, focusEp, 0, null, quality, chosenFile) : null, epFileInfo.info?.subtitles);
@@ -1105,7 +1099,6 @@ const SeriesDetail = ({ detail }) => {
                         {!noStreams && (
                             <PlayNotice
                                 check={canPlay ? null : playCheck}
-                                tabCheck={tabCheck}
                                 playAnyway={playAnyway}
                                 detail={detail}
                                 type="episode"
@@ -1130,7 +1123,7 @@ const SeriesDetail = ({ detail }) => {
                         {!noStreams && (
                             <FileFacts
                                 detail={detail} type="episode" id={focusEp.id} ext={focusExt} fileId={focusFile?.fileId} fileInfo={epFileInfo}
-                                external={canPlay && externalFor(detail, 'episode', focusEp.id, focusExt, focusFile?.fileId, `${series.name} ${epLabel}`, tabCheck?.reason)}
+                                external={canPlay && externalFor(detail, 'episode', focusEp.id, focusExt, focusFile?.fileId, `${series.name} ${epLabel}`)}
                             />
                         )}
                     </div>

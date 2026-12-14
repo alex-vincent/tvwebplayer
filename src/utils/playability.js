@@ -90,21 +90,6 @@ export const checkPlayability = (info, ext) => {
 };
 
 /**
- * The same for the file opened in a browser tab of its own ("Open in new tab"): the browser's
- * own player, which doesn't convert audio and plays the default track only. An http:// link
- * opens there fine. When that link kept this page from reading an MKV's tracks, it's taken to
- * have no sound there: nearly all do (Dolby or DTS audio, in 11 of 12 sampled from a provider).
- */
-export const checkInTab = (info, ext) => {
-    const container = String(ext || info?.container || '').toUpperCase();
-    if (info?.blocked && container === 'MKV' && !info.audio?.some((a) => a.codec)) {
-        return { level: 'silent', reason: 'MKV files like this nearly always have Dolby or DTS audio, which a browser tab can\'t play' };
-    }
-    const check = checkPlayability(info && { ...info, blocked: false, engine: false }, ext);
-    return check && { ...check, reason: check.reason.replace('in this browser', 'in a browser tab') };
-};
-
-/**
  * Whether none of the file's audio tracks plays in the browser as it is, so it only has sound
  * through the MKV engine's in-browser conversion. That needs the server to let this site read
  * the file, which some don't (PenguPlay's remote MKV copies), so a version with audio the

@@ -8,15 +8,13 @@ import { devicePlatform, vlcAppLink, downloadPlaylist } from '../../utils/extern
  * Phones and tablets: "Open in VLC" opens the VLC app with the stream.
  * Computers (browsers can't start desktop apps):
  *  - live channels: "Open in VLC" saves a one-line .m3u that opens in VLC
- *  - movies/episodes ('file'): the file's own link, to paste into VLC or open in a new tab
+ *  - movies/episodes ('file'): the file's own link, to paste into VLC
  *
  * url, or getUrl() for links fetched on demand (short-lived links, pages before playing).
  * onBeforeOpen: stop playback here first (providers often allow one stream at a time).
  * light: white primary button, for when it's the main action.
- * tabProblem: why the file won't play properly in a browser tab (e.g. no sound): "Open in new
- * tab" is turned off, saying so.
  */
-const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen, light = false, tabProblem = null, className = '' }) => {
+const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen, light = false, className = '' }) => {
     const [state, setState] = useState(null); // 'file' | 'copied'
     const [busy, setBusy] = useState(false);
     const platform = devicePlatform();
@@ -49,11 +47,6 @@ const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen
 
     const copy = (e) => withUrl(e, (link) => navigator.clipboard?.writeText(link).then(() => flash('copied')));
 
-    const openTab = (e) => withUrl(e, (link) => {
-        onBeforeOpen?.();
-        window.open(link, '_blank', 'noopener');
-    });
-
     const primary = `inline-flex items-center gap-2 rounded-lg font-semibold transition disabled:opacity-50 ${light
         ? 'px-4 py-2 text-sm bg-white text-black hover:bg-white/90'
         : 'px-3 py-1.5 text-xs bg-white/15 text-white hover:bg-white/25'}`;
@@ -66,17 +59,11 @@ const ExternalPlayerButtons = ({ url, getUrl, title, kind = 'live', onBeforeOpen
         <div className={`flex flex-col items-center gap-2 ${className}`}>
             <div className="flex flex-wrap justify-center gap-2">
                 {fileOnDesktop ? (
-                    <>
-                        <button onClick={copy} disabled={disabled} className={primary}
-                            title="Copy the video's link (it includes your login). In VLC: Media › Open Network Stream, then paste.">
-                            {copyIcon}
-                            {state === 'copied' ? 'Link copied' : 'Copy link for VLC'}
-                        </button>
-                        <button onClick={openTab} disabled={disabled || !!tabProblem} className={`${secondary} disabled:cursor-not-allowed`}
-                            title={tabProblem ? `Won't work in a browser tab: ${tabProblem}` : 'Open the video\'s link in a new tab'}>
-                            <ExternalLink size={14} aria-hidden="true" /> Open in new tab
-                        </button>
-                    </>
+                    <button onClick={copy} disabled={disabled} className={primary}
+                        title="Copy the video's link (it includes your login). In VLC: Media › Open Network Stream, then paste.">
+                        {copyIcon}
+                        {state === 'copied' ? 'Link copied' : 'Copy link for VLC'}
+                    </button>
                 ) : (
                     <>
                         <button onClick={openApp} disabled={disabled} className={primary}
