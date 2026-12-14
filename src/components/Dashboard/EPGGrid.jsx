@@ -31,8 +31,13 @@ const makeLayout = (scale, compact, slotCount) => {
     };
 };
 
-/** replaying: the channel is playing a catch-up replay (started from the Sports tab), not live. */
-const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite }) => {
+/**
+ * replaying: the channel is playing a catch-up replay (started from the Sports tab), not live.
+ * inFavorites: the guide is listing favorites, so every row is one and the star needn't mark it.
+ */
+const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, replaying, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite }) => {
+    // Favorites keep their star showing, except in the Favorites list (phones still show it: no hover there)
+    const starShown = isFavorite && (!inFavorites || layout.compact);
     const visible = programmes
         ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd)
         : [];
@@ -61,13 +66,13 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now
                         <Monitor size={layout.compact ? 13 : 16} className="text-tv-subtle" aria-hidden="true" />
                     )}
                     {/* Favorite star: a badge on the logo's corner, so it takes no room from the name.
-                        Favorites always show it; others only while the pointer is over this cell.
-                        Phones have no hover, so there it shows on favorites only. */}
+                        It shows while the pointer is over this cell, and always on favorites (but not
+                        in the Favorites list). Phones have no hover, so there it shows on favorites only. */}
                     {(!layout.compact || isFavorite) && <button
                         onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
                         aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
                         aria-pressed={isFavorite}
-                        className={`absolute ${layout.compact ? '-top-1 -right-1 w-3.5 h-3.5' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem]'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute before:-inset-1.5 focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle hover:text-tv-text opacity-0 group-hover/ch:opacity-100'}`}
+                        className={`absolute ${layout.compact ? '-top-1 -right-1 w-3.5 h-3.5' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem]'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute before:-inset-1.5 focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle hover:text-tv-text'} ${starShown ? '' : 'opacity-0 group-hover/ch:opacity-100'}`}
                     >
                         <Star size={layout.compact ? 9 : 11} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={2.25} />
                     </button>}
@@ -393,6 +398,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                     channel={channel}
                                     programmes={findProgrammes(xmltvData, channel)}
                                     isFavorite={favoriteSet.has(channel.name)}
+                                    inFavorites={currentGroup === 'Favorites'}
                                     isActive={startIndex + i === activeIndex}
                                     replaying={startIndex + i === activeIndex && replaying}
                                     now={now}
