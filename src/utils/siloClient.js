@@ -12,6 +12,10 @@
  *    jumps to any position, so pages load in parallel, and Silo sorts them.
  *  - Play: POST /direct-download/links mints a short-lived link to the original file that a
  *    <video> (or fetch with Range) can use without headers. Links are re-minted when they expire.
+ *  - Stream: for a file the browser can't play as it is (any MKV on an iPhone), POST
+ *    /playback/start describes the device and Silo answers with a plan, usually HLS with the
+ *    video copied and the audio converted if needed. A seek outside what Silo has prepared, or
+ *    a failure, asks for a new plan (/playback/{session}/replan); DELETE /playback/{session} ends it.
  */
 import { requireHttps } from './urlPolicy';
 
@@ -20,6 +24,11 @@ const PAGE = 200; // Silo's largest page
 const MAX_ITEMS = 5000; // when paging by cursor (one page after another)
 const MAX_LIBRARY = 250000; // a whole library, read by position for discovery lists
 const PARALLEL = 12; // pages requested at once (Silo allows 120 requests a second per address by default)
+const PROTOCOL = 3; // Silo's playback protocol
+const CLIENT_FEATURES = ['playback_plan_v3'];
+
+const newId = () => (crypto.randomUUID ? crypto.randomUUID()
+    : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
 
 // The app's sort options as Silo sort terms ("Provider order" has always been A-Z for Silo)
 const SORT_TERMS = { default: 'title', name: 'title', added: '-added_at', rating: '-rating', year: '-year' };
@@ -330,6 +339,82 @@ export const siloApi = (server, sourceId, onSession) => {
 
     const fileIds = new Map(); // content id -> file id
 
+    /** The file to play: the one picked, else the title's default (remembered from its page). */
+    const fileIdFor = async (contentId, chosenFileId) => {
+        if (chosenFileId) return String(chosenFileId);
+        if (fileIds.has(contentId)) return fileIds.get(contentId);
+        const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
+        const fileId = versions?.items?.[0]?.file_id && String(versions.items[0].file_id);
+        if (!fileId) throw new Error('This title has no playable file on the server.');
+        fileIds.set(contentId, fileId);
+        return fileId;
+    };
+
+    /* ---------- Streaming through Silo's playback API (protocol 3) ---------- */
+
+    // The server's playback installation (its id goes in every request), asked for once
+    let installation = null;
+    const readInstallation = () => (installation ||= get('/playback/capabilities').then((c) => {
+        if (c?.state === 'not_configured') throw new Error('Streaming isn\'t set up on this Silo server yet.');
+        if (c?.state !== 'available' || !c.allowed || !c.installation_id) throw new Error('This Silo account isn\'t allowed to stream converted video.');
+        if (!c.protocol_versions?.includes(PROTOCOL)) throw new Error('This Silo server\'s streaming API is a version the app doesn\'t support.');
+        return { installationId: String(c.installation_id), features: c.features || [] };
+    }).catch((err) => {
+        installation = null;
+        throw err;
+    }));
+    // The installation can change (e.g. the server was reinstalled): read it again and retry once
+    const withInstallation = async (task) => {
+        try {
+            return await task(await readInstallation());
+        } catch (err) {
+            if (err.problem !== 'installation_changed') throw err;
+            installation = null;
+            return task(await readInstallation());
+        }
+    };
+
+    /**
+     * A stream link the player can load without headers: Silo's own web app puts the access
+     * token in the address, and its HLS playlists carry a session token for the segments.
+     */
+    const mediaUrl = (u) => {
+        if (/^https?:/i.test(u)) return u;
+        const path = String(u || '').replace(/^(?:\/api\/v1)?\/(stream\/|playback\/transcode\/)/, '/api/v2/$1');
+        const full = /^\/api\/v[12]\//.test(path) ? `${session.url}${path}` : `${session.url}/api/v2${path.startsWith('/') ? '' : '/'}${path}`;
+        return session.accessToken ? `${full}${full.includes('?') ? '&' : '?'}token=${encodeURIComponent(session.accessToken)}` : full;
+    };
+
+    /**
+     * The player's view of a playback decision: { sessionId, url, hls, delivery, offset (seconds
+     * of the title before the stream's 0), startAt (where in the stream to begin), canSeekAnywhere,
+     * duration, audioCodec, plan, ... }. Throws when Silo found no way to play the file here.
+     */
+    const playOf = (decision, { installationId, attemptId, description }) => {
+        const plan = decision?.playback_plan;
+        if (!plan?.stream?.url) {
+            throw Object.assign(new Error(decision?.terminal?.message || 'Silo couldn\'t find a way to play this file on this device.'), { terminal: true });
+        }
+        const timeline = plan.timeline || {};
+        return {
+            sessionId: String(plan.session_id || decision.session_id || ''),
+            installationId,
+            attemptId,
+            planAttemptId: newId(),
+            description,
+            plan,
+            url: mediaUrl(plan.stream.url),
+            hls: plan.stream.protocol === 'hls',
+            delivery: plan.delivery,
+            offset: Number(timeline.timeline_offset_seconds) || 0,
+            startAt: Number(timeline.player_start_seconds) || 0,
+            canSeekAnywhere: !!timeline.can_seek_anywhere,
+            duration: Number(plan.source?.duration_seconds) || null,
+            audioCodec: plan.effective_recipe?.audio_codec || null,
+            sourceAudioCodec: plan.source?.audio_codec || null,
+        };
+    };
+
     const libraries = async (type) => {
         const data = await get('/user/libraries');
         const fits = (t) => {
@@ -494,18 +579,82 @@ export const siloApi = (server, sourceId, onSession) => {
          * `fileId` picks one of the title's files; without it, the server's default.
          */
         streamUrl: async (contentId, chosenFileId) => {
-            let fileId = chosenFileId ? String(chosenFileId) : fileIds.get(contentId);
-            if (!fileId) {
-                const versions = await get(`/catalog/items/${encodeURIComponent(contentId)}/versions`);
-                fileId = versions?.items?.[0]?.file_id && String(versions.items[0].file_id);
-                if (!fileId) throw new Error('This title has no playable file on the server.');
-                fileIds.set(contentId, fileId);
-            }
+            const fileId = await fileIdFor(contentId, chosenFileId);
             const link = await post('/direct-download/links', { file_id: fileId }).catch((err) => {
                 if (err.status === 403) throw new Error('Your Silo account isn\'t allowed to stream original files (downloads are turned off for it).');
                 throw err;
             });
             return abs(link.url);
         },
+
+        /**
+         * Asks Silo to stream the file in a form this device plays (`description`, from
+         * siloPlayback.siloClientDescription): usually HLS with the video copied and the audio
+         * converted when the device can't decode it. Returns a session (see `playOf`); stop it
+         * with stopPlayback when done.
+         */
+        startPlayback: async (contentId, chosenFileId, description, startAt = 0) => {
+            const fileId = await fileIdFor(contentId, chosenFileId);
+            return withInstallation(async ({ installationId, features }) => {
+                const attemptId = newId();
+                const decision = await post('/playback/start', {
+                    protocol_version: PROTOCOL,
+                    client_features: CLIENT_FEATURES,
+                    file_id: fileId,
+                    profile_id: session.profileId,
+                    installation_id: installationId,
+                    playback_attempt_id: attemptId,
+                    quality_preference: 'auto',
+                    // The file the app picked (by what plays here), not another version of the title
+                    ...(features.includes('fixed_media_file_v1') ? { allow_alternate_versions: false } : {}),
+                    subtitle_fidelity_preference: 'preserve',
+                    ...description,
+                    ...(startAt > 0 ? { start_position: startAt } : {}),
+                });
+                return playOf(decision, { installationId, attemptId, description });
+            });
+        },
+
+        /**
+         * A new plan for a playing session: to continue from `position` after a seek outside what
+         * Silo has prepared ('seek_reanchor'), or after the stream failed ('failure_recovery').
+         */
+        replanPlayback: async (play, position, operation, failure) => {
+            const tracks = {};
+            if (play.plan.selected_tracks?.audio) tracks.audio = play.plan.selected_tracks.audio;
+            if (play.plan.selected_tracks?.subtitle) tracks.subtitle = play.plan.selected_tracks.subtitle;
+            const recovering = operation === 'failure_recovery';
+            const decision = await post(`/playback/${encodeURIComponent(play.sessionId)}/replan`, {
+                protocol_version: PROTOCOL,
+                client_features: CLIENT_FEATURES,
+                installation_id: play.installationId,
+                operation,
+                playback_attempt_id: play.attemptId,
+                replan_request_id: newId(),
+                failed_plan_id: play.plan.plan_id,
+                plan_attempt_id: play.planAttemptId,
+                plan_attempt_key: play.plan.plan_attempt_key,
+                attempted_plan_keys: recovering ? [...(play.attemptedKeys || []), play.plan.plan_attempt_key].slice(-16) : [],
+                attempt_count: recovering ? (play.attempts || 0) + 1 : 1,
+                quality_preference: 'auto',
+                position_seconds: Math.max(0, position || 0),
+                selected_tracks: tracks,
+                ...play.description,
+                ...(failure ? { failure: { classification: String(failure).slice(0, 64) } } : {}),
+            });
+            const next = playOf(decision, play);
+            if (recovering) {
+                next.attempts = (play.attempts || 0) + 1;
+                next.attemptedKeys = [...(play.attemptedKeys || []), play.plan.plan_attempt_key].slice(-16);
+            }
+            return { ...next, sessionId: next.sessionId || play.sessionId };
+        },
+
+        /** Ends a session from startPlayback, so Silo stops preparing it. Never throws. */
+        stopPlayback: (play, position) => call(session, `/playback/${encodeURIComponent(play.sessionId)}`, {
+            method: 'DELETE',
+            body: { installation_id: play.installationId, stop_id: newId(), ...(position > 0 ? { position } : {}) },
+            onSession: keep,
+        }).catch((err) => console.warn('Silo: could not stop the playback session:', err)),
     };
 };

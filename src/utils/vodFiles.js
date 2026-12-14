@@ -43,6 +43,8 @@ export const fileLabel = (f) => {
  */
 export const fileCheck = (f) => {
     const check = checkPlayability(infoOf(f), f.ext);
+    // Its server converts audio the browser can't play (Silo: see siloClient.startPlayback)
+    if (f.serverConverts && (check?.level === 'silent' || (!check && f.soundBlocked))) return null;
     if (check || !f.soundBlocked) return check;
     const names = [...new Set((infoOf(f).audio || []).map((a) => a.codec).filter(Boolean))].join(' / ') || 'Dolby or DTS';
     return { level: 'silent', reason: `Its ${names} audio needs converting, and its server doesn't let the browser do that` };

@@ -200,8 +200,13 @@ const siloSource = (server) => {
         downloadUrl: (type, itemId, ext, fileId) => api.streamUrl(itemId, fileId),
         fileInfo: (type, itemId, ext, fileId) => cached(key('file', itemId, fileId || 'default'), () => api.fileVersion(itemId, fileId).then(fromSilo), SILO_TTL),
         /** Every file of a title, Silo's default first: [{ fileId, ext, resolution, info }]. */
+        // `serverConverts`: Silo converts audio the browser can't play (see startPlayback)
         fileVersions: (type, itemId) => cached(key('files', itemId), () => api.fileVersions(itemId)
-            .then((list) => list.map(({ version, ...f }) => ({ ...f, info: fromSilo(version) }))), SILO_TTL),
+            .then((list) => list.map(({ version, ...f }) => ({ ...f, info: fromSilo(version), serverConverts: true }))), SILO_TTL),
+        // Streaming in a form this device plays, for files it can't play as they are (see siloClient)
+        startPlayback: (type, itemId, fileId, description, startAt) => api.startPlayback(itemId, fileId, description, startAt),
+        replanPlayback: api.replanPlayback,
+        stopPlayback: api.stopPlayback,
     };
 };
 
