@@ -640,8 +640,14 @@ const runAudioJob = (bytes, inputArgs, output, onStatus) => withFFmpeg(async (ff
 /** Offset added to every timestamp so reordered video frames never get a negative decode time. */
 const SHIFT = 0.5;
 const REORDER = 0.25; // seconds of B-frame reordering allowed for (grows if a file needs more)
-const BUFFER_BYTES = 110 * 1024 * 1024; // how much video to keep ahead (Chrome allows ~150 MB per buffer)
+// How much to keep loaded ahead of the playhead, counted in bytes actually appended (a busy
+// scene can run far above the file's average bitrate). Chrome allows ~150 MB of video and
+// only ~12 MB of audio per buffer, and converted (FLAC) audio fills that in about a minute.
+const VIDEO_AHEAD_BYTES = 80 * 1024 * 1024;
+const AUDIO_AHEAD_BYTES = 6 * 1024 * 1024;
+const MAX_AHEAD = 120; // seconds
 const KEEP_BEHIND = 8;
+const QUOTA_WAIT = 30000; // ms a full buffer may sit with the playhead stuck before giving up
 const AUDIO_BATCH = 6; // seconds of audio converted at a time
 const FIRST_AUDIO_BATCH = 2;
 const MAX_GAP = 5; // seconds of missing media skipped over when playback stalls in front of it
@@ -714,6 +720,7 @@ export class MkvMsePlayer {
         this.destroyed = false;
         this.reorder = REORDER;
         this.keyframes = [];
+        this.ledger = { video: [], audio: [] }; // { end, bytes } of what's been queued, to budget the buffer
         this.appendQueue = { video: Promise.resolve(), audio: Promise.resolve() };
         this.onSeeking = this.onSeeking.bind(this);
     }
@@ -747,25 +754,40 @@ export class MkvMsePlayer {
 
     /* Appending */
 
+    /** Queues data (or a promise of it, for audio still being converted) to append in order. */
     append(kind, data, setup) {
         const sb = kind === 'video' ? this.videoSB : this.audioSB;
         const gen = this.generation;
         const job = this.appendQueue[kind].then(async () => {
             if (this.destroyed || gen !== this.generation) return;
-            setup?.(sb);
-            for (let attempt = 0; ; attempt++) {
+            const bytes = await data;
+            if (!bytes || this.destroyed || gen !== this.generation) return;
+            let lastTime = null;
+            let stuckSince = 0;
+            for (;;) {
+                // trimBehind() removes outside this queue: never start while a removal runs
+                while (sb.updating) await sleep(20);
+                if (this.destroyed || gen !== this.generation) return;
+                setup?.(sb);
                 try {
                     await new Promise((resolve, reject) => {
-                        const done = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', fail); resolve(); };
-                        const fail = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', fail); reject(new Error('append failed')); };
+                        const off = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', fail); };
+                        const done = () => { off(); resolve(); };
+                        const fail = () => { off(); reject(new Error('append failed')); };
                         sb.addEventListener('updateend', done);
                         sb.addEventListener('error', fail);
-                        sb.appendBuffer(data);
+                        try { sb.appendBuffer(bytes); } catch (err) { off(); reject(err); }
                     });
                     return;
                 } catch (err) {
-                    if (err.name !== 'QuotaExceededError' || attempt > 20 || this.destroyed) throw err;
+                    if (err.name !== 'QuotaExceededError') throw err;
+                    if (this.destroyed || gen !== this.generation) return;
                     await this.trimBehind(true);
+                    // Still full of what's yet to play: wait for playback to use some of it up,
+                    // and only give up if the playhead stops moving for a long while
+                    const t = this.video.currentTime;
+                    if (t !== lastTime || this.video.paused) { lastTime = t; stuckSince = Date.now(); }
+                    else if (Date.now() - stuckSince > QUOTA_WAIT) throw err;
                     await sleep(500);
                 }
             }
@@ -800,12 +822,20 @@ export class MkvMsePlayer {
             else break;
         }
         if (keyframe != null) this.keyframes = this.keyframes.filter((k) => k >= keyframe);
-        const cuts = [[this.videoSB, keyframe != null ? keyframe - 0.001 : 0], [this.audioSB, until]];
-        for (const [sb, end] of cuts) {
-            if (end <= 0 || !sb.buffered.length || sb.buffered.start(0) >= end) continue;
+        const cuts = [['video', this.videoSB, keyframe != null ? keyframe - 0.001 : 0], ['audio', this.audioSB, until]];
+        for (const [kind, sb, end] of cuts) {
+            if (end <= 0) continue;
+            this.ledger[kind] = this.ledger[kind].filter((e) => e.end > end);
+            if (!sb.buffered.length || sb.buffered.start(0) >= end) continue;
             while (sb.updating) await sleep(20);
             await this.removeRange(sb, 0, end);
         }
+    }
+
+    bytesAhead(kind, t) {
+        let bytes = 0;
+        for (const e of this.ledger[kind]) if (e.end > t) bytes += e.bytes;
+        return bytes;
     }
 
     /**
@@ -873,6 +903,7 @@ export class MkvMsePlayer {
         this.lastAudioBlock = null; // decoded again at the start of the next chunk, then trimmed
 
         if (clearFirst) {
+            this.ledger = { video: [], audio: [] };
             for (const kind of ['video', 'audio']) {
                 const sb = kind === 'video' ? this.videoSB : this.audioSB;
                 this.appendQueue[kind] = this.appendQueue[kind].then(async () => {
@@ -929,9 +960,9 @@ export class MkvMsePlayer {
         const t = Math.max(this.video.currentTime, this.loading?.from ?? 0);
         const end = bufferedEnd(this.videoSB.buffered, t);
         if (end == null) return false;
-        const bitrate = this.header.segmentSize > 0 && this.header.duration ? (this.header.segmentSize / this.header.duration) : 2e6;
-        const aheadSeconds = Math.max(10, Math.min(120, BUFFER_BYTES / bitrate));
-        if (end - t > aheadSeconds) {
+        if (end - t > MAX_AHEAD
+            || this.bytesAhead('video', t) > VIDEO_AHEAD_BYTES
+            || this.bytesAhead('audio', t) > AUDIO_AHEAD_BYTES) {
             this.trimBehind(false);
             return true;
         }
@@ -982,7 +1013,9 @@ export class MkvMsePlayer {
         });
         const end = sorted[sorted.length - 1] + frameDur + SHIFT;
         this.keyframes.push(frames[0].pts + SHIFT);
-        this.append('video', videoFragment(samples, ++this.sequence)).then(() => {
+        const fragment = videoFragment(samples, ++this.sequence);
+        this.ledger.video.push({ end, bytes: fragment.byteLength });
+        this.append('video', fragment).then(() => {
             if (gen === this.generation && this.loading) this.loading.reached = Math.max(this.loading.reached, end);
         });
     }
@@ -996,12 +1029,13 @@ export class MkvMsePlayer {
         this.audioStart = null;
         this.audioBatch = AUDIO_BATCH;
         if (!frames.length) return;
+        const end = blocks[blocks.length - 1].pts + SHIFT;
 
         // AAC: repackaged as-is, no FFmpeg needed
         if (this.output.direct) {
-            const sb = this.audioSB;
             const data = aacFragment(blocks, this.aacRate, ++this.audioSequence);
-            this.append('audio', data, () => { sb.appendWindowStart = 0; sb.timestampOffset = 0; });
+            this.ledger.audio.push({ end, bytes: data.byteLength });
+            this.append('audio', data, (sb) => { sb.appendWindowStart = 0; sb.timestampOffset = 0; });
             return;
         }
 
@@ -1015,31 +1049,18 @@ export class MkvMsePlayer {
         const origin = preroll ? preroll.pts : start;
 
         this.pendingAudio++;
-        const converted = runAudioJob(concatBytes(parts), audioInputArgs(format, audio), this.output, this.onStatus);
-        // Append in order, after conversion
-        this.appendQueue.audio = this.appendQueue.audio.then(async () => {
-            let data;
-            try {
-                data = await converted;
-            } catch (err) {
-                console.warn('Audio conversion failed:', err);
-                if (gen === this.generation) this.onStatus?.('error', `Audio conversion failed: ${err.message}`);
-                return;
-            } finally {
-                this.pendingAudio--;
-            }
-            if (this.destroyed || gen !== this.generation) return;
-            const sb = this.audioSB;
-            while (sb.updating) await sleep(20);
+        const converted = runAudioJob(concatBytes(parts), audioInputArgs(format, audio), this.output, this.onStatus)
+            .then((data) => {
+                if (gen === this.generation) this.ledger.audio.push({ end, bytes: data.byteLength });
+                return data;
+            }, (err) => { throw new Error(`Audio conversion failed: ${err.message}`); })
+            .finally(() => { this.pendingAudio--; });
+        converted.catch(() => {}); // reported by append() if it's still wanted
+        // Appended in order once converted, retried like video if the buffer is full
+        this.append('audio', converted, (sb) => {
             sb.appendWindowStart = 0;
             sb.timestampOffset = origin + SHIFT;
             sb.appendWindowStart = preroll ? start + SHIFT : 0;
-            await new Promise((resolve) => {
-                const done = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', done); resolve(); };
-                sb.addEventListener('updateend', done);
-                sb.addEventListener('error', done);
-                try { sb.appendBuffer(data); } catch (err) { console.warn('Audio append failed:', err); done(); }
-            });
         });
     }
 
