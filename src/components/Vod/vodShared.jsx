@@ -52,7 +52,7 @@ export const SearchBox = ({ type }) => {
 
     const short = tooShort(input);
     return (
-        <div className="relative group w-full sm:w-72">
+        <div className="relative group w-full sm:w-56">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-tv-subtle group-focus-within:text-tv-accent-fg pointer-events-none" size={16} aria-hidden="true" />
             <input
                 ref={ref}

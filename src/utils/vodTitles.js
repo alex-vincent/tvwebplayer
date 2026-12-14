@@ -98,6 +98,10 @@ export const displayName = (name) => cleanTitle(name).title;
 /** Picture-quality tags of a name ("4K", "HDR"…). */
 export const qualityTags = (name) => cleanTitle(name).tags.filter((t) => QUALITY_TAGS.has(t));
 
+// A tag in the words a file's details use ("DV" on a poster, "Dolby Vision" on its page)
+const TAG_NAMES = { DV: 'Dolby Vision' };
+export const tagName = (tag) => TAG_NAMES[tag] || tag;
+
 /** "Adventure,Action,Fantasy" → "Adventure, Action, Fantasy" */
 export const tidyList = (text) => String(text || '').split(/\s*[,/|]\s*/).filter(Boolean).join(', ');
 
@@ -211,6 +215,6 @@ export const versionRef = (item) => ({
 
 /** "4K · IPTV provider", "KR · IPTV provider", or just "Silo", for a version picker; `fallback` when that's nothing. */
 export const versionLabel = (version, sourceLabel, fallback = 'Standard') => {
-    const tags = cleanTitle(version.name).tags;
-    return [tags.join(' '), sourceLabel].filter(Boolean).join(' · ') || fallback;
+    const tags = cleanTitle(version.name).tags.map(tagName);
+    return [...tags, sourceLabel].filter(Boolean).join(' · ') || fallback;
 };
