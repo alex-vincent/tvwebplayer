@@ -294,6 +294,12 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const visibleChannels = filteredChannels.slice(startIndex, endIndex);
     const nowOffset = layout.channelWidth + (now - windowStart) * layout.pxPerMs;
 
+    // On a phone the channel column is narrow: the spinner beside it says it's updating
+    const progressText = formatEpgProgress(epgProgress);
+    const epgStatus = compact
+        ? (progressText ? `Guide ${progressText}` : 'Updating…')
+        : `Updating guide… ${progressText}`.trim();
+
     return (
         <div className="flex flex-col h-full bg-tv-surface">
             {error && (
@@ -318,7 +324,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                             <div className="min-w-0">
                                 <p className="font-semibold text-sm text-tv-text truncate" title={searchQuery || currentGroup}>{searchQuery ? `“${searchQuery}”` : currentGroup}</p>
                                 <p className="text-xs text-tv-subtle truncate tabular-nums">
-                                    {loadingEpg ? `Updating guide… ${formatEpgProgress(epgProgress)}`.trim() : `${total.toLocaleString()} channels`}
+                                    {loadingEpg ? epgStatus : `${total.toLocaleString()} channels`}
                                 </p>
                             </div>
                             {/* A search from the top bar filters the guide; this is where it's cleared */}
