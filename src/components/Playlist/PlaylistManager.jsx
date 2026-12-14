@@ -12,7 +12,7 @@ import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regi
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
 import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
-import { loadEPG } from '../../utils/xmltvParser';
+import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
@@ -1290,6 +1290,7 @@ const PlaylistManager = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [refreshingEpg, setRefreshingEpg] = useState(false);
+    const [epgProgress, setEpgProgress] = useState(null);
     const [epgError, setEpgError] = useState(null);
     const [changingSource, setChangingSource] = useState(false); // signed in, but showing the forms to switch playlist
     const hasChannels = channels.length > 0;
@@ -1440,17 +1441,19 @@ const PlaylistManager = () => {
         }
 
         setRefreshingEpg(true);
+        setEpgProgress(null);
         setEpgError(null);
         try {
             const epgUrl = withScheme(customEpgUrl) ||
                 xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass);
-            const parsedData = await loadEPG(epgUrl, channels);
+            const parsedData = await loadEPG(epgUrl, channels, setEpgProgress);
             setXmltvData(parsedData, Date.now());
         } catch (err) {
             console.error('Failed to refresh EPG:', err);
             setEpgError(`Couldn't refresh the guide: ${err.message || 'Unknown error'}`);
         } finally {
             setRefreshingEpg(false);
+            setEpgProgress(null);
         }
     };
 
@@ -1709,10 +1712,10 @@ const PlaylistManager = () => {
                                 <button
                                     onClick={handleRefreshEPG}
                                     disabled={refreshingEpg}
-                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-accent/15 hover:bg-tv-accent/25 text-tv-accent-fg text-sm font-medium transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-accent/15 hover:bg-tv-accent/25 text-tv-accent-fg text-sm font-medium tabular-nums transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"
                                 >
                                     <RefreshCw size={16} className={refreshingEpg ? 'animate-spin' : ''} aria-hidden="true" />
-                                    {refreshingEpg ? 'Refreshing…' : 'Refresh guide'}
+                                    {refreshingEpg ? `Refreshing… ${formatEpgProgress(epgProgress)}`.trim() : 'Refresh guide'}
                                 </button>
                             </div>
 

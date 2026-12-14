@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
 import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, History } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
-import { loadEPG, findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
+import { loadEPG, findProgrammes, formatProgramTime, formatEpgProgress } from '../../utils/xmltvParser';
 import { uiScaleFactor } from '../../theme';
 
 const OVERSCAN = 6; // extra rows rendered above/below the viewport
@@ -150,6 +150,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         uiScale: s.uiScale,
     })));
     const [loadingEpg, setLoadingEpg] = useState(false);
+    const [epgProgress, setEpgProgress] = useState(null);
     const [error, setError] = useState(null);
     const [now, setNow] = useState(() => Date.now());
     const [scrollTop, setScrollTop] = useState(0);
@@ -188,9 +189,10 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
 
         loadingRef.current = true;
         setLoadingEpg(true);
+        setEpgProgress(null);
         setError(null);
         try {
-            const data = await loadEPG(epgUrl, allChannels);
+            const data = await loadEPG(epgUrl, allChannels, setEpgProgress);
             setXmltvData(data, Date.now());
         } catch (err) {
             console.error('Failed to load EPG:', err);
@@ -198,6 +200,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         } finally {
             loadingRef.current = false;
             setLoadingEpg(false);
+            setEpgProgress(null);
         }
     }, [epgUrl, setXmltvData]);
 
@@ -314,8 +317,8 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                 : <Clock size={16} className="text-tv-subtle flex-shrink-0 hidden sm:block" aria-hidden="true" />}
                             <div className="min-w-0">
                                 <p className="font-semibold text-sm text-tv-text truncate" title={searchQuery || currentGroup}>{searchQuery ? `“${searchQuery}”` : currentGroup}</p>
-                                <p className="text-xs text-tv-subtle truncate">
-                                    {loadingEpg ? 'Updating guide…' : `${total.toLocaleString()} channels`}
+                                <p className="text-xs text-tv-subtle truncate tabular-nums">
+                                    {loadingEpg ? `Updating guide… ${formatEpgProgress(epgProgress)}`.trim() : `${total.toLocaleString()} channels`}
                                 </p>
                             </div>
                             {/* A search from the top bar filters the guide; this is where it's cleared */}

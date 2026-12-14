@@ -19,13 +19,29 @@ const channelKeys = (channel) => {
     return keys;
 };
 
+// The guide's size last time, per guide URL, so the next download's percent can go by it
+// (servers that compress as they send only give the compressed size)
+const SIZE_KEY = 'epg-download-size';
+const urlHash = (url) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < url.length; i++) h = Math.imul(h ^ url.charCodeAt(i), 0x01000193);
+    return (h >>> 0).toString(36);
+};
+const readSizes = () => {
+    try { return JSON.parse(localStorage.getItem(SIZE_KEY)) || {}; } catch { return {}; }
+};
+const saveSize = (url, bytes) => {
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify({ ...readSizes(), [urlHash(url)]: bytes })); } catch { /* private mode */ }
+};
+
 /**
  * Download and parse an XMLTV file in a background worker.
  * Keeps only the given channels and programmes from 2h ago to 36h ahead (4 days ago for channels
  * with catch-up, whose past programmes can still be played).
+ * @param {(progress: { percent: number|null, bytes: number }) => void} [onProgress] called as it downloads and reads
  * @returns {Promise<Object>} { channelKey: [{ title, description, startMs, endMs }] }
  */
-export const loadEPG = (url, channels = []) => {
+export const loadEPG = (url, channels = [], onProgress) => {
     requireHttps(url, 'The EPG URL');
 
     const keys = [...new Set(channels.flatMap(channelKeys))];
@@ -35,8 +51,13 @@ export const loadEPG = (url, channels = []) => {
     return new Promise((resolve, reject) => {
         const worker = new EpgWorker();
         worker.onmessage = (event) => {
+            if (event.data.progress) {
+                onProgress?.(event.data.progress);
+                return;
+            }
             worker.terminate();
             if (event.data.ok) {
+                if (event.data.bytes) saveSize(url, event.data.bytes);
                 console.log(`EPG loaded: ${Object.keys(event.data.data).length} channels, ${event.data.programmes} programmes`);
                 resolve(event.data.data);
             } else {
@@ -47,8 +68,18 @@ export const loadEPG = (url, channels = []) => {
             worker.terminate();
             reject(new Error(event.message || 'EPG worker failed'));
         };
-        worker.postMessage({ url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS });
+        worker.postMessage({
+            url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS,
+            expectedBytes: readSizes()[urlHash(url)] || 0,
+        });
     });
+};
+
+/** A loadEPG progress report as "42%", or "12.4 MB" when the file's size isn't known. */
+export const formatEpgProgress = (progress) => {
+    if (!progress) return '';
+    if (progress.percent != null) return `${Math.min(100, progress.percent)}%`;
+    return `${(progress.bytes / 1e6).toFixed(1)} MB`;
 };
 
 /** Finds a channel's programmes using the same keys the loader keeps. */
