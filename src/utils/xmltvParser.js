@@ -38,7 +38,7 @@ const saveSize = (url, bytes) => {
  * Download and parse an XMLTV file in a background worker.
  * Keeps only the given channels and programmes from 2h ago to 36h ahead (4 days ago for channels
  * with catch-up, whose past programmes can still be played).
- * @param {(progress: { percent: number|null, bytes: number }) => void} [onProgress] called as it downloads and reads
+ * @param {(progress: { percent: number }) => void} [onProgress] called as it downloads and reads
  * @returns {Promise<Object>} { channelKey: [{ title, description, startMs, endMs }] }
  */
 export const loadEPG = (url, channels = [], onProgress) => {
@@ -75,12 +75,8 @@ export const loadEPG = (url, channels = [], onProgress) => {
     });
 };
 
-/** A loadEPG progress report as "42%", or "12.4 MB" when the file's size isn't known. */
-export const formatEpgProgress = (progress) => {
-    if (!progress) return '';
-    if (progress.percent != null) return `${Math.min(100, progress.percent)}%`;
-    return `${(progress.bytes / 1e6).toFixed(1)} MB`;
-};
+/** A loadEPG progress report as "42%". */
+export const formatEpgProgress = (progress) => (progress ? `${Math.min(100, progress.percent)}%` : '');
 
 /** Finds a channel's programmes using the same keys the loader keeps. */
 export const findProgrammes = (xmltvData, channel) => {
