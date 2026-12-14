@@ -23,7 +23,7 @@ const makeLayout = (scale, compact, slotCount) => {
     return {
         rowHeight: Math.round((compact ? 72 : 80) * scale),
         headerHeight: Math.round(56 * scale),
-        channelWidth: Math.round((compact ? 160 : 260) * scale),
+        channelWidth: Math.round((compact ? 160 : 220) * scale),
         compact,
         slotWidth,
         pxPerMs: slotWidth / SLOT,
@@ -46,7 +46,7 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now
         >
             {/* Channel cell - sticky to the left */}
             <div
-                className={`flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} bg-tv-surface`}
+                className={`group/ch flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} bg-tv-surface`}
                 style={{ width: layout.channelWidth }}
             >
                 {/* Hover/selected highlight: an inset rounded block, the same shape as the programme blocks beside it */}
@@ -60,6 +60,17 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now
                     ) : (
                         <Monitor size={layout.compact ? 13 : 16} className="text-tv-subtle" aria-hidden="true" />
                     )}
+                    {/* Favorite star: a badge on the logo's corner, so it takes no room from the name.
+                        Favorites always show it; others only while the pointer is over this cell.
+                        Phones have no hover, so there it shows on favorites only. */}
+                    {(!layout.compact || isFavorite) && <button
+                        onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
+                        aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
+                        aria-pressed={isFavorite}
+                        className={`absolute ${layout.compact ? '-top-1 -right-1 w-3.5 h-3.5' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem]'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute before:-inset-1.5 focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle hover:text-tv-text opacity-0 group-hover/ch:opacity-100'}`}
+                    >
+                        <Star size={layout.compact ? 9 : 11} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={2.25} />
+                    </button>}
                 </div>
                 <span className="relative flex-1 min-w-0" title={channel.name}>
                     {/* The name wraps (up to three lines, which fit the row) rather than cutting off after a few words */}
@@ -68,15 +79,6 @@ const EPGRow = memo(({ channel, programmes, isFavorite, isActive, replaying, now
                         ? <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><History size={11} aria-hidden="true" />Replay</span>
                         : <span className="flex items-center gap-1.5 text-xs text-tv-subtle"><span className="w-1.5 h-1.5 rounded-full bg-tv-live" aria-hidden="true" />Watching</span>)}
                 </span>
-                {/* Phones have no hover, so the star shows (and takes room) only on favorites */}
-                {(!layout.compact || isFavorite) && <button
-                    onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
-                    aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
-                    aria-pressed={isFavorite}
-                    className={`relative ${layout.compact ? 'p-1 -mr-1' : 'p-1.5'} flex-shrink-0 rounded-full hover:bg-tv-hover transition focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100'}`}
-                >
-                    <Star size={layout.compact ? 13 : 15} fill={isFavorite ? 'currentColor' : 'none'} />
-                </button>}
             </div>
 
             {/* Programmes, positioned by time */}
