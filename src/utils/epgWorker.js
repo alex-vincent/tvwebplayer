@@ -1,9 +1,10 @@
 /**
  * EPG worker: downloads and parses an XMLTV file off the main thread.
  *
- * Input:  { url, keys: string[], from: ms, to: ms, pastKeys?: string[], pastFrom?: ms }
- * Output: { ok: true, data: { channelKey: [{ title, description, startMs, endMs }] }, programmes }
+ * Input:  { url, keys: string[], from: ms, to: ms, pastKeys?: string[], pastFrom?: ms, expectedBytes?: number }
+ * Output: { ok: true, data: { channelKey: [{ title, description, startMs, endMs }] }, programmes, bytes }
  *      or { ok: false, error }
+ * While it works: { progress: { percent: 0–100 or null when the size isn't known, bytes } }
  *
  * Only channels whose id is in `keys` (when given) and programmes overlapping
  * [from, to] are kept, which keeps memory and storage small. Channels in `pastKeys` (those with
@@ -49,17 +50,65 @@ const parseTime = (value) => {
     return t;
 };
 
-const readText = async (response) => {
-    const buffer = new Uint8Array(await response.arrayBuffer());
+// Share of the percent the download takes; reading the guide takes the rest
+const DOWNLOAD_SHARE = 0.95;
+
+/** Posts progress, at most once a percent (or every 250 ms when the size isn't known). */
+const makeReporter = () => {
+    let lastPercent = -1;
+    let lastAt = 0;
+    return (percent, bytes) => {
+        const now = Date.now();
+        if (percent != null ? percent === lastPercent : now - lastAt < 250) return;
+        lastPercent = percent ?? -1;
+        lastAt = now;
+        self.postMessage({ progress: { percent, bytes } });
+    };
+};
+
+const readText = async (response, report, expectedBytes, arm) => {
+    // Content-Length is the size on the wire: when the browser unzips the response as it
+    // arrives, more bytes come in than it says. Most servers hide that they compress, so the
+    // last download's size (expectedBytes) is used when it's bigger; with neither to go by,
+    // running past the length shows only the size so far.
+    const encoding = (response.headers.get('Content-Encoding') || 'identity').toLowerCase();
+    const length = encoding === 'identity' ? Number(response.headers.get('Content-Length')) || 0 : 0;
+    const total = Math.max(length, expectedBytes || 0);
+    let buffer;
+    if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        const chunks = [];
+        let received = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            arm(); // still arriving: give it more time
+            chunks.push(value);
+            received += value.length;
+            // Past the expected size (the guide grew since last time): hold just short of done
+            const share = total && (received <= total || expectedBytes) ? Math.min(received / total, 0.99) : null;
+            const percent = share == null ? null : Math.floor(share * DOWNLOAD_SHARE * 100);
+            report(percent, received);
+        }
+        buffer = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+            buffer.set(chunk, offset);
+            offset += chunk.length;
+        }
+    } else {
+        arm(WHOLE_FILE_MS); // no way to see it arrive: allow the whole download
+        buffer = new Uint8Array(await response.arrayBuffer());
+    }
     // Raw .gz file (not decoded by the browser): decompress it
     if (buffer[0] === 0x1f && buffer[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
         const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
-        return new Response(stream).text();
+        return { text: await new Response(stream).text(), bytes: buffer.length };
     }
-    return new TextDecoder().decode(buffer);
+    return { text: new TextDecoder().decode(buffer), bytes: buffer.length };
 };
 
-const parse = (xml, keys, from, to, pastKeys, pastFrom) => {
+const parse = (xml, keys, from, to, pastKeys, pastFrom, report) => {
     const wanted = keys && keys.length ? new Set(keys) : null;
     const past = pastKeys && pastKeys.length && pastFrom < from ? new Set(pastKeys) : null;
     const data = {};
@@ -67,7 +116,11 @@ const parse = (xml, keys, from, to, pastKeys, pastFrom) => {
 
     PROGRAMME_RE.lastIndex = 0;
     let match;
+    let seen = 0;
     while ((match = PROGRAMME_RE.exec(xml))) {
+        if (++seen % 2000 === 0) {
+            report(Math.floor((DOWNLOAD_SHARE + (PROGRAMME_RE.lastIndex / xml.length) * (1 - DOWNLOAD_SHARE)) * 100), xml.length);
+        }
         const attrs = match[1];
         const channel = attr(attrs, 'channel');
         if (!channel || (wanted && !wanted.has(channel))) continue;
@@ -97,10 +150,20 @@ const parse = (xml, keys, from, to, pastKeys, pastFrom) => {
     return { data, programmes };
 };
 
+// Big guides can take minutes to download, so it gives up only when nothing arrives for this long
+const STALL_MS = 45000;
+const WHOLE_FILE_MS = 10 * 60000;
+const TIMEOUT_MESSAGE = 'The guide server stopped sending data. Please try again.';
+
 self.onmessage = async (event) => {
-    const { url, keys, from, to, pastKeys, pastFrom } = event.data;
+    const { url, keys, from, to, pastKeys, pastFrom, expectedBytes } = event.data;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 120000);
+    let timeout;
+    const arm = (ms = STALL_MS) => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => controller.abort(), ms);
+    };
+    arm();
 
     try {
         let response;
@@ -110,7 +173,7 @@ self.onmessage = async (event) => {
                 headers: { Accept: 'application/xml, text/xml, */*' },
             });
         } catch (err) {
-            if (err.name === 'AbortError') throw new Error('Request timed out. The EPG file may be too large. Please try again.');
+            if (err.name === 'AbortError') throw new Error(TIMEOUT_MESSAGE);
             throw new Error(`Failed to fetch EPG: ${err.message || 'Network error'}. The EPG server may not allow requests from this site (CORS).`);
         }
 
@@ -118,15 +181,18 @@ self.onmessage = async (event) => {
             throw new Error(`EPG server returned HTTP ${response.status}`);
         }
 
-        const xml = await readText(response);
+        const report = makeReporter();
+        const { text: xml, bytes } = await readText(response, report, expectedBytes, arm);
+        clearTimeout(timeout);
         if (!/<tv[\s>]/.test(xml) && !xml.includes('<programme')) {
             throw new Error(`Response does not appear to be XMLTV: ${xml.slice(0, 120)}`);
         }
 
-        const { data, programmes } = parse(xml, keys, from, to, pastKeys, pastFrom);
-        self.postMessage({ ok: true, data, programmes });
+        const { data, programmes } = parse(xml, keys, from, to, pastKeys, pastFrom, report);
+        self.postMessage({ ok: true, data, programmes, bytes });
     } catch (err) {
-        self.postMessage({ ok: false, error: err.message || String(err) });
+        const error = err.name === 'AbortError' ? TIMEOUT_MESSAGE : err.message || String(err);
+        self.postMessage({ ok: false, error });
     } finally {
         clearTimeout(timeout);
     }
