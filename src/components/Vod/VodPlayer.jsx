@@ -16,6 +16,7 @@ import SubtitleOverlay from './SubtitleOverlay';
 import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
 import { siloClientDescription, nativeHls, isSafari } from '../../utils/siloPlayback';
 import { audioCodecName } from '../../utils/mediaInfo';
+import { useHdrLift, transferOfLabel, transferOfCode } from '../../utils/hdrPicture';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
     AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers, ListVideo,
@@ -259,6 +260,10 @@ const VodPlayer = ({ item, mini = false }) => {
     const [addonTracks, setAddonTracks] = useState([]); // subtitles from Stremio addons, see addonSubtitleTracks
     const addonSubs = useMemo(() => new ExternalSubtitles(), [item.key]); // eslint-disable-line react-hooks/exhaustive-deps
     const [playbackReady, setPlaybackReady] = useState(false); // playing (or ready to): the file's own subtitles are known by then
+    // HDR on a screen that isn't: what the file says it is ('pq' | 'hlg'), and the curve that
+    // brightens the browser's conversion to match Silo's own player (see hdrPicture.js)
+    const [hdrHint, setHdrHint] = useState(null);
+    const hdrLift = useHdrLift(videoRef, hdrHint, playbackReady);
     const [subMenuOpen, setSubMenuOpen] = useState(false);
     const [switchNote, setSwitchNote] = useState(null); // "playing from Silo" after a copy didn't play
 
@@ -499,6 +504,7 @@ const VodPlayer = ({ item, mini = false }) => {
         setSubTracks([]);
         setSubtitle(null);
         setPlaybackReady(false);
+        setHdrHint(null);
         video.volume = sessionVolume;
 
         // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
@@ -713,6 +719,9 @@ const VodPlayer = ({ item, mini = false }) => {
             if (serverNeeded(playingFile, ext)) {
                 if (await playThroughServer(resumeAt.current ?? (item.startAt || 0)) || cancelled) return;
             }
+            // The file as it is: HDR if its details say so (a stream the server prepared may have
+            // been converted to SDR, so that one goes only by what the picture itself says)
+            setHdrHint(transferOfLabel(playingFile?.info?.video?.hdr));
             let url;
             try {
                 url = await resolveUrl();
@@ -745,6 +754,8 @@ const VodPlayer = ({ item, mini = false }) => {
                 try {
                     const header = await readMkvHeader(url);
                     if (cancelled) return;
+                    const pictureTransfer = transferOfCode(header.tracks.find((t) => t.type === 1)?.transfer);
+                    if (pictureTransfer) setHdrHint(pictureTransfer);
                     const plan = planMkvPlayback(header);
                     if (plan) {
                         if (plan.audioName) setConverter({ name: plan.audioName, state: 'active' });
@@ -1118,11 +1129,24 @@ const VodPlayer = ({ item, mini = false }) => {
             <video
                 ref={videoRef}
                 className="w-full h-full object-contain"
+                style={hdrLift ? { filter: 'url(#vod-hdr-lift)' } : undefined}
                 playsInline
                 disableRemotePlayback // no Chrome cast button on the picture: the controls have one
                 poster={posterThumb(item.backdrop, 'w1280') || undefined}
                 onClick={togglePlay}
             />
+
+            {hdrLift && (
+                <svg width="0" height="0" className="absolute" aria-hidden="true">
+                    <filter id="vod-hdr-lift" colorInterpolationFilters="sRGB">
+                        <feComponentTransfer>
+                            <feFuncR type="table" tableValues={hdrLift.join(' ')} />
+                            <feFuncG type="table" tableValues={hdrLift.join(' ')} />
+                            <feFuncB type="table" tableValues={hdrLift.join(' ')} />
+                        </feComponentTransfer>
+                    </filter>
+                </svg>
+            )}
 
             {!mini && !casting && <SubtitleOverlay engine={subtitleCues} videoRef={videoRef} track={subtitle} lifted={controlsVisible} />}
 
