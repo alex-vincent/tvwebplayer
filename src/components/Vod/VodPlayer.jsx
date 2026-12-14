@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
@@ -16,7 +16,7 @@ import SubtitleOverlay from './SubtitleOverlay';
 import { needsHls, canUseHls, startHlsPlayback, NotAStreamError } from '../../utils/hlsVodPlayer';
 import { siloClientDescription, nativeHls, isSafari } from '../../utils/siloPlayback';
 import { audioCodecName } from '../../utils/mediaInfo';
-import { useHdrLift, transferOfLabel, transferOfCode } from '../../utils/hdrPicture';
+import { useHdrLift, transferOfLabel, transferOfCode, drawLifted } from '../../utils/hdrPicture';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft, PictureInPicture, Loader2,
     AlertTriangle, RotateCcw, RotateCw, SkipForward, Check, X, Subtitles, Layers, ListVideo,
@@ -265,6 +265,19 @@ const VodPlayer = ({ item, mini = false }) => {
     // brightens the browser's conversion to match Silo's own player (see hdrPicture.js)
     const [hdrHint, setHdrHint] = useState(null);
     const hdrLift = useHdrLift(videoRef, hdrHint, playbackReady);
+    // Drawn on a canvas over the video, colours kept; a picture the page can't read gets the
+    // curve as a filter on the video instead
+    const liftCanvasRef = useRef(null);
+    const [liftByFilter, setLiftByFilter] = useState(false);
+    useLayoutEffect(() => { // before the (black) canvas is first shown
+        setLiftByFilter(false);
+        if (!hdrLift) return undefined;
+        const canvas = liftCanvasRef.current;
+        const video = videoRef.current;
+        const drawing = canvas && video ? drawLifted(video, canvas, hdrLift, () => setLiftByFilter(true)) : null;
+        if (!drawing) { setLiftByFilter(true); return undefined; }
+        return drawing.stop;
+    }, [hdrLift]);
     const [subMenuOpen, setSubMenuOpen] = useState(false);
     const [switchNote, setSwitchNote] = useState(null); // "playing from Silo" after a copy didn't play
 
@@ -1131,14 +1144,18 @@ const VodPlayer = ({ item, mini = false }) => {
             <video
                 ref={videoRef}
                 className="w-full h-full object-contain"
-                style={hdrLift ? { filter: 'url(#vod-hdr-lift)' } : undefined}
+                style={hdrLift && liftByFilter ? { filter: 'url(#vod-hdr-lift)' } : undefined}
                 playsInline
                 disableRemotePlayback // no Chrome cast button on the picture: the controls have one
                 poster={posterThumb(item.backdrop, 'w1280') || undefined}
                 onClick={togglePlay}
             />
 
-            {hdrLift && (
+            {hdrLift && !liftByFilter && (
+                <canvas ref={liftCanvasRef} className="absolute inset-0 w-full h-full object-contain pointer-events-none" aria-hidden="true" />
+            )}
+
+            {hdrLift && liftByFilter && (
                 <svg width="0" height="0" className="absolute" aria-hidden="true">
                     <filter id="vod-hdr-lift" colorInterpolationFilters="sRGB">
                         <feComponentTransfer>

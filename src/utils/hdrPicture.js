@@ -6,10 +6,18 @@
  * light, BT.2390 roll-off from a 1000-nit source peak, 100 nits as SDR white), so the same
  * file looks much brighter there.
  *
- * Here the browser keeps converting (the <video> element stays as it is), and a colour curve on
- * the element takes its result to what Silo's conversion gives. The curve is measured in this
- * browser, at the start: grey levels as an HDR frame are drawn to a canvas, which converts them
- * as the browser does for video, and set against Silo's mapping of the same levels.
+ * Here the browser keeps converting, and a curve takes its result to what Silo's conversion gives.
+ * The curve is measured in this browser, at the start: grey levels as an HDR frame are drawn to a
+ * canvas, which converts them as the browser does for video, and set against Silo's mapping of
+ * the same levels.
+ *
+ * Silo maps each pixel's brightness (its brightest channel) and scales all three channels by the
+ * same amount, so colours keep their saturation. The curve is used the same way here, in WebGL on
+ * a canvas over the video (drawLifted). Measured against Silo's player on the same frame (a blue
+ * sky, an orange sign), that matches it within a few levels; the curve put on each channel apart
+ * matched greys but turned the sky nearly white. A picture the page can't read (a file from
+ * another site without CORS) can't be drawn, so it gets the curve on each channel, as an SVG
+ * filter on the <video>.
  *
  * Chromium browsers only (Chrome, Edge, the desktop app): that's where the canvas and the video
  * were checked to convert alike. HDR screens show HDR as it is, with nothing changed.
@@ -186,6 +194,135 @@ export const hdrLiftCurve = (transfer) => {
     if (transfer !== 'pq' && transfer !== 'hlg') return null;
     if (!(transfer in curves)) curves[transfer] = chromium() ? measureCurve(transfer) : null;
     return curves[transfer];
+};
+
+/* ---------- Drawing the picture with the curve ---------- */
+
+const VERTEX = `#version 300 es
+in vec2 corner;
+out vec2 at;
+void main() {
+    at = vec2(corner.x + 1.0, 1.0 - corner.y) * 0.5;
+    gl_Position = vec4(corner, 0.0, 1.0);
+}`;
+
+// The curve on the brightest channel; the other two scaled by the same amount, in linear light
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D picture;
+uniform float curve[${STEPS + 1}];
+in vec2 at;
+out vec4 color;
+vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 toSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+float lift(float x) {
+    float p = clamp(x, 0.0, 1.0) * ${STEPS}.0;
+    int i = min(int(p), ${STEPS - 1});
+    return mix(curve[i], curve[i + 1], p - float(i));
+}
+void main() {
+    vec3 c = texture(picture, at).rgb;
+    vec3 light = toLinear(c);
+    float peak = max(max(light.r, light.g), light.b);
+    float target = toLinear(vec3(lift(max(max(c.r, c.g), c.b)))).r;
+    color = vec4(toSrgb(peak > 1e-6 ? light * (target / peak) : vec3(target)), 1.0);
+}`;
+
+/**
+ * Draws each frame of `video` to `canvas` (WebGL 2), lifted by `curve`. Returns { stop }, or
+ * null when WebGL isn't available; `onFail` is called if frames can't be drawn after all (a
+ * picture the page may not read, or the GPU context lost).
+ *
+ * Each frame goes through a 2D canvas first: that's the conversion the curve was measured on.
+ * WebGL's own upload of an HDR <video> is a different one (Chrome hands over the PQ signal as it
+ * is, and frames made in code come out a third way), so it isn't relied on.
+ */
+export const drawLifted = (video, canvas, curve, onFail) => {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    const staging = document.createElement('canvas');
+    const flat = staging.getContext('2d', { alpha: false });
+    if (!gl || !flat || typeof video.requestVideoFrameCallback !== 'function') return null;
+    const shader = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        return s;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(program, 'corner');
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform1fv(gl.getUniformLocation(program, 'curve'), new Float32Array(curve));
+    gl.uniform1i(gl.getUniformLocation(program, 'picture'), 0);
+
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    let stopped = false;
+    let pending = null;
+    const fail = () => {
+        if (stopped) return;
+        stop();
+        onFail?.();
+    };
+    const draw = () => {
+        if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
+        // At the size it's shown (in device pixels), not larger: a 4K film in a 1080p window
+        // is drawn at 1080p
+        const scale = Math.min(1,
+            ((canvas.clientWidth || video.videoWidth) * devicePixelRatio) / video.videoWidth,
+            ((canvas.clientHeight || video.videoHeight) * devicePixelRatio) / video.videoHeight);
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+            staging.width = width;
+            staging.height = height;
+            flat.imageSmoothingQuality = 'high'; // (resizing resets it)
+        }
+        try {
+            flat.drawImage(video, 0, 0, width, height);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, staging);
+        } catch {
+            fail(); // SecurityError: a picture from another site
+            return;
+        }
+        gl.viewport(0, 0, width, height);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+    const frame = () => {
+        if (stopped) return;
+        draw();
+        if (!stopped) pending = video.requestVideoFrameCallback(frame);
+    };
+    const lost = (event) => { event.preventDefault(); fail(); };
+    canvas.addEventListener('webglcontextlost', lost);
+    // Paused and made bigger (full screen, out of the mini player): drawn again at the new size
+    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!stopped) draw(); }) : null;
+    resized?.observe(canvas);
+    function stop() {
+        stopped = true;
+        if (pending !== null) video.cancelVideoFrameCallback?.(pending);
+        canvas.removeEventListener('webglcontextlost', lost);
+        resized?.disconnect();
+    }
+    frame(); // the frame showing now (paused, or between frames), then each one presented
+    return { stop };
 };
 
 /* ---------- What's playing ---------- */
