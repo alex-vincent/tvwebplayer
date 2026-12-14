@@ -64,21 +64,40 @@ const useResumeCards = (type) => {
     }), [entries, nextUp]);
 };
 
-/** Wide card: resumes playback (or starts the next episode) on click; × takes it off the row. */
-const ResumeCard = ({ card, onPlay, onHide }) => {
+/** The movie or series a Continue watching entry belongs to, as openDetail takes it. */
+const resumeDetail = (entry) => (entry.series
+    ? {
+        type: 'series', id: entry.series.id, source: entry.series.source || entry.source || 'xtream',
+        name: entry.series.name, poster: entry.series.poster, tmdb: entry.series.tmdb || null, imdb: entry.series.imdb || null,
+    }
+    : {
+        type: 'movie', id: entry.id, source: entry.source || 'xtream', name: entry.title, poster: entry.poster,
+        ext: entry.ext, tmdb: entry.tmdb || null, imdb: entry.imdb || null,
+    });
+
+/**
+ * Wide card: the picture resumes playback (or starts the next episode); the title opens the
+ * movie's or series' page instead; × takes it off the row.
+ */
+const ResumeCard = ({ card, onPlay, onOpen, onHide }) => {
     const { entry, item, upNext } = card;
     const left = Math.max(0, (entry.dur || 0) - (entry.pos || 0));
     const name = displayName(entry.series?.name || entry.title);
     const fraction = upNext ? 0 : progressFraction(entry);
     return (
         <div className="group relative w-64 flex-shrink-0">
-            <button onClick={() => onPlay(item)} className="w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent" title={name}>
-                <div className="relative aspect-video rounded-xl overflow-hidden ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
+            <button
+                onClick={() => onPlay(item)}
+                className="group/play block w-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
+                aria-label={`${upNext ? 'Play' : 'Resume'} ${name}`}
+                title={upNext ? `Play ${name}` : `Resume ${name}`}
+            >
+                <div className="relative aspect-video rounded-xl overflow-hidden ring-1 ring-tv-border group-hover/play:ring-2 group-hover/play:ring-tv-accent transition">
                     <Poster src={posterThumb(item.backdrop || item.poster, 'w500')} className="absolute inset-0" />
                     {upNext && (
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-[0.6875rem] font-semibold text-white backdrop-blur-sm">Up next</span>
                     )}
-                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover/play:opacity-100 transition flex items-center justify-center">
                         <span className="w-12 h-12 rounded-full bg-white/90 text-black flex items-center justify-center"><Play size={22} fill="currentColor" aria-hidden="true" /></span>
                     </div>
                     {fraction > 0 && (
@@ -87,7 +106,13 @@ const ResumeCard = ({ card, onPlay, onHide }) => {
                         </div>
                     )}
                 </div>
-                <p className="mt-2 text-sm font-medium text-tv-text truncate group-hover:text-tv-accent-fg">{name}</p>
+            </button>
+            <button
+                onClick={() => onOpen(resumeDetail(entry))}
+                className="group/info block max-w-full mt-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
+                title={`More about ${name}`}
+            >
+                <p className="text-sm font-medium text-tv-text truncate group-hover/info:text-tv-accent-fg group-hover/info:underline underline-offset-2">{name}</p>
                 <p className="text-xs text-tv-subtle truncate">
                     {upNext
                         ? `S${item.season}:E${item.episode} · ${item.title}`
@@ -282,7 +307,7 @@ const VodHome = ({ type, onOpen }) => {
 
             {resume.length > 0 && (
                 <PosterRow title="Continue watching">
-                    {resume.map((card) => <ResumeCard key={card.entry.key} card={card} onPlay={playVod} onHide={hideResume} />)}
+                    {resume.map((card) => <ResumeCard key={card.entry.key} card={card} onPlay={playVod} onOpen={onOpen} onHide={hideResume} />)}
                 </PosterRow>
             )}
 
