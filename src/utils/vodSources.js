@@ -25,6 +25,7 @@ import siloLogo from '../assets/sources/silo.png';
 import penguplayLogo from '../assets/sources/penguplay.png';
 import penguplayLogoLight from '../assets/sources/penguplay-light.png';
 import stremioLogo from '../assets/sources/stremio.png';
+import iptvLogo from '../assets/sources/iptv.svg';
 
 export const XTREAM = 'xtream';
 export const { STREMIO } = addons;
@@ -116,6 +117,7 @@ const xtreamSource = (creds) => ({
     id: XTREAM,
     kind: 'xtream',
     label: 'IPTV provider',
+    logo: iptvLogo,
     // The saved catalog when there is one (it's replaced as soon as a fresh one arrives), so a
     // search doesn't wait the minute some providers take to send the whole list
     search: async (type, query) => {
