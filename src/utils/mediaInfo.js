@@ -51,14 +51,24 @@ export const audioCodecName = (c) => {
     return AUDIO_CODECS[key] || AUDIO_CODECS[key.replace(/^a_/, '')] || (c ? String(c).toUpperCase() : '');
 };
 
-/** A track title that already names the format ("DTS-HD MA 5.1", "TrueHD Atmos 7.1") beats a generic one. */
-const looksLikeFormat = (title) => /dts|dolby|truehd|atmos|ac-?3|aac|flac|opus|pcm|\d\.\d/i.test(title || '');
+/**
+ * A track title that already names the format ("DTS-HD MA 5.1", "TrueHD Atmos 7.1") beats a
+ * generic one; a standard's name ("ATSC A/52B (AC-3, E-AC-3)", from MediaInfo) or a bare codec
+ * id ("E-AC-3") doesn't: the codec and channels say it better ("Dolby Digital Plus 5.1").
+ */
+const SPEC_NAME = /ATSC|A\/52|^\s*\(?e?-?ac-?3\)?\s*$/i;
+const looksLikeFormat = (title) => !SPEC_NAME.test(title || '') && /dts|dolby|truehd|atmos|ac-?3|aac|flac|opus|pcm|\d\.\d/i.test(title || '');
 
 const audioLabel = ({ codec, channels, title, profile }) => {
     if (looksLikeFormat(title)) return title.trim();
     const name = audioCodecName(codec);
-    const detail = profile && /ma|hd|x|atmos/i.test(profile) && !name.includes(profile) ? ` ${profile}` : '';
-    return [name + detail, channelsLabel(channels)].filter(Boolean).join(' ');
+    let format = name;
+    if (profile && /ma|hd|x|atmos/i.test(profile) && !name.includes(profile)) {
+        // A profile may name the codec already ("Dolby Digital Plus + Dolby Atmos"): then it's the whole name
+        format = name && profile.toLowerCase().includes(name.toLowerCase()) ? profile : `${name} ${profile}`;
+    }
+    format = format.replace(/\s*\+\s*Dolby Atmos/i, ' Atmos'); // "Dolby Digital Plus Atmos", "Dolby TrueHD Atmos"
+    return [format, channelsLabel(channels)].filter(Boolean).join(' ');
 };
 
 const subtitleEntry = ({ language, title, forced, hearingImpaired }) => {

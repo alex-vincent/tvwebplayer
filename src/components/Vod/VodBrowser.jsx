@@ -91,9 +91,10 @@ const VodBrowser = ({ type }) => {
     const { items, loading, error, retry } = useSearch(sources, type, searching ? search : '');
 
     const shown = useMemo(() => {
-        // Copies of one title (HD, 4K, a media server's) show as one poster with versions
-        const list = searching ? mergeVersions(items) : myList.filter((x) => x.type === type);
-        return sortItems(list, sort);
+        // Copies of one title (HD, 4K, a media server's) show as one poster with versions.
+        // Search results keep the search's own order; only My list can be sorted.
+        if (searching) return mergeVersions(items);
+        return sortItems(myList.filter((x) => x.type === type), sort);
     }, [items, myList, searching, sort, type]);
 
     if (!searching && isDiscover(categoryId)) return <DiscoverGrid type={type} rowId={categoryId.slice(DISCOVER.length)} onOpen={openDetail} />;
@@ -107,7 +108,7 @@ const VodBrowser = ({ type }) => {
 
     const header = (
         <>
-            <Header type={type} title={title} subtitle={subtitle} showSort />
+            <Header type={type} title={title} subtitle={subtitle} showSort={!searching} />
             {error && <Message action={<RetryButton onClick={retry} />}>Couldn&apos;t load {LABELS[type].plural.toLowerCase()}: {error}</Message>}
             {loading && shown.length === 0 && (
                 <Message icon={Loader2}>Loading the full catalog the first time you search. This can take a few seconds for large providers.</Message>
@@ -120,7 +121,7 @@ const VodBrowser = ({ type }) => {
         </>
     );
 
-    return <PosterGrid items={shown} onOpen={openDetail} header={header} resetKey={`${type}|${categoryId}|${search}|${sort}`} />;
+    return <PosterGrid items={shown} onOpen={openDetail} header={header} resetKey={`${type}|${categoryId}|${search}|${searching ? '' : sort}`} />;
 };
 
 export default VodBrowser;

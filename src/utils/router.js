@@ -90,6 +90,13 @@ export const useAppView = () => {
 
 const viewNow = () => appView(useStore.getState(), useVodStore.getState());
 
+/** A title page for history: without the copy's details read before switching to it (see VodDetail). */
+const savedDetail = (detail) => {
+    if (!detail?.prefetched) return detail;
+    const { prefetched, ...rest } = detail;
+    return rest;
+};
+
 /** The address (and history state) for the page shown now. */
 const routeFor = (view) => {
     const s = useStore.getState();
@@ -102,11 +109,11 @@ const routeFor = (view) => {
     }
     if (v.playing && !v.vodMinimized) {
         const title = playedTitle(v.playing);
-        return { url: `/${SEGMENT[title.type]}/${enc(title.source)}/${enc(title.id)}/watch`, state: { playing: v.playing, detail: v.detail } };
+        return { url: `/${SEGMENT[title.type]}/${enc(title.source)}/${enc(title.id)}/watch`, state: { playing: v.playing, detail: savedDetail(v.detail) } };
     }
     if (v.detail) {
         const type = isVod(v.detail.type) ? v.detail.type : view;
-        return { url: `/${SEGMENT[type]}/${enc(v.detail.source || 'xtream')}/${enc(v.detail.id)}`, state: { detail: v.detail } };
+        return { url: `/${SEGMENT[type]}/${enc(v.detail.source || 'xtream')}/${enc(v.detail.id)}`, state: { detail: savedDetail(v.detail) } };
     }
     const base = `/${SEGMENT[view]}`;
     const search = v.search.trim();
