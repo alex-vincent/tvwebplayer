@@ -73,7 +73,7 @@ const PlaylistMenu = ({ onManage }) => {
                 aria-expanded={open}
                 aria-label={`Playlist: ${playlistName(active)}. Switch playlist`}
                 title="Switch playlist"
-                className={`flex items-center gap-2 w-full min-w-0 max-w-[14rem] px-2.5 py-1 rounded-lg transition text-left ${open ? 'bg-tv-hover' : 'hover:bg-tv-hover'}`}
+                className={`flex items-center gap-2 w-full min-w-0 max-w-[14rem] px-2.5 py-1 rounded-full transition text-left ${open ? 'bg-tv-text/15' : 'hover:bg-tv-text/10'}`}
             >
                 {switchingId
                     ? <Loader2 size={15} className="animate-spin text-tv-subtle flex-shrink-0" aria-hidden="true" />
@@ -85,7 +85,7 @@ const PlaylistMenu = ({ onManage }) => {
                 <ChevronDown size={14} className={`text-tv-subtle flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
-                <div role="menu" aria-label="Playlists" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-1 w-72 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
+                <div role="menu" aria-label="Playlists" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-2 w-72 py-1.5 rounded-2xl glass-menu text-tv-text text-sm">
                     <div role="none" className="max-h-[60vh] overflow-y-auto thin-scrollbar">
                         {playlists.map((p) => {
                             const Icon = KIND_ICONS[p.kind];

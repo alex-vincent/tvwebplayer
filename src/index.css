@@ -38,6 +38,14 @@
   --c-accent-media: var(--a600); /* accent drawn over video and posters (always on dark) */
   --c-danger: 242 120 112;
   --c-live: 242 85 74;
+  /* Glass (tabs, sidebar, what's playing, menus): its tint, the light on its edge, the lens on it */
+  --glass: 30 30 32 / 0.56;
+  --glass-thick: 30 30 32 / 0.8;
+  --glass-filter: blur(20px) saturate(190%) brightness(0.8); /* dimmed, so white names read over bright posters */
+  --glass-edge: 255 255 255;
+  --glass-edge-strength: 0.5;
+  --glass-lens: 255 255 255 / 0.16;
+  --glass-shadow: 0 0 0 / 0.42;
 }
 
 [data-theme="slate"] {
@@ -87,6 +95,12 @@
   --c-on-accent: 255 255 255;
   --c-danger: 196 48 40;
   --c-live: 196 48 40;
+  --glass: 255 255 255 / 0.56;
+  --glass-thick: 252 251 248 / 0.82;
+  --glass-filter: blur(20px) saturate(180%) brightness(1.12);
+  --glass-edge-strength: 0.95;
+  --glass-lens: 40 36 30 / 0.1;
+  --glass-shadow: 60 54 44 / 0.2;
 }
 
 /* Neutral accent: soft off-white on dark themes, charcoal on light (two attributes, so it beats the theme blocks) */
@@ -188,6 +202,153 @@
 @keyframes delayed-appear {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/*
+ * Room in a page for what floats over it: the top bar's capsules (--top-h; phones have a solid row
+ * instead) and what's at the bottom (--dock-h, see Dock). Nothing floats over a fullscreen video.
+ */
+:root { --top-h: 0px; }
+@media (min-width: 640px) {
+  :root { --top-h: 3.75rem; }
+}
+:root[data-look="standard"] { --top-h: 0px; }
+:fullscreen { --top-h: 0px; --dock-h: 0px; }
+.page-room {
+  padding-top: var(--top-h);
+  scroll-padding-top: var(--top-h);
+}
+.page-room,
+.dock-room {
+  padding-bottom: var(--dock-h, 0px);
+  scroll-padding-bottom: var(--dock-h, 0px);
+}
+
+/*
+ * Glass: what's behind shows through blurred and more colourful, with light catching the edge
+ * (brightest at the top left, again at the bottom right) and a soft shadow underneath.
+ */
+@layer components {
+  .glass {
+    isolation: isolate;
+    box-shadow: 0 10px 34px rgb(var(--glass-shadow)), 0 2px 8px rgb(var(--glass-shadow)),
+      inset 0 1px 10px rgb(var(--glass-edge) / 0.07);
+  }
+  /* On a layer of its own: a glass menu opened from inside it would otherwise see only it, not the page */
+  .glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-color: rgb(var(--glass));
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+  .glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(155deg,
+      rgb(var(--glass-edge) / var(--glass-edge-strength)),
+      rgb(var(--glass-edge) / 0.12) 28%,
+      rgb(var(--glass-edge) / 0.06) 64%,
+      rgb(var(--glass-edge) / calc(var(--glass-edge-strength) * 0.6)));
+    /* Only the 1px ring of it */
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+
+  /* Menus, panels and the search box: thicker glass, as there's text to read on it */
+  .glass-menu {
+    background-color: rgb(var(--glass-thick));
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    border: 1px solid rgb(var(--glass-edge) / calc(var(--glass-edge-strength) * 0.36));
+    box-shadow: 0 18px 50px rgb(var(--glass-shadow)), 0 3px 12px rgb(var(--glass-shadow));
+  }
+
+  /* Glass over video: dark on every theme */
+  .glass-media {
+    --glass: 24 24 26 / 0.42;
+    --glass-thick: 24 24 26 / 0.76;
+    --glass-filter: blur(20px) saturate(180%) brightness(0.85);
+    --glass-edge: 255 255 255;
+    --glass-edge-strength: 0.45;
+    --glass-shadow: 0 0 0 / 0.3;
+  }
+}
+
+/*
+ * The Standard style: the same parts drawn solid. What each is filled with, and where it sits
+ * (attached to the edges), is on the part itself, in its standard: classes.
+ */
+@layer components {
+  :root[data-look="standard"] .glass { box-shadow: none; }
+  :root[data-look="standard"] .glass::before,
+  :root[data-look="standard"] .glass::after { content: none; }
+  :root[data-look="standard"] .glass-menu {
+    background-color: rgb(var(--c-surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: rgb(var(--c-border));
+  }
+  :root[data-look="standard"] .glass-media.glass-menu {
+    background-color: rgb(0 0 0 / 0.9);
+    border-color: rgb(255 255 255 / 0.15);
+  }
+}
+:root[data-look="standard"] .tab-lens-blob {
+  transform: none !important;
+  border-radius: 0.375rem;
+  background-color: rgb(var(--c-text) / 0.15);
+  box-shadow: none;
+}
+
+/* Under the top bar: blurs what scrolls up behind it, fading out downwards */
+.edge-blur {
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+}
+
+/* Solid where the browser can't blur, or the device asks for less transparency */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: var(--c-hover) / 0.98 !important; --glass-thick: var(--c-surface) / 1 !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: var(--c-hover) / 0.98 !important; --glass-thick: var(--c-surface) / 1 !important; }
+}
+
+/* The tab bar's lens: springs to a tab (a little past it and back), or follows the finger holding it */
+.tab-lens {
+  transition: transform 0.46s cubic-bezier(0.3, 1.35, 0.5, 1), opacity 0.2s;
+  will-change: transform;
+}
+.tab-lens-blob {
+  background-color: rgb(var(--glass-lens));
+  box-shadow: inset 0 1px 0 rgb(var(--glass-edge) / calc(var(--glass-edge-strength) * 0.5)),
+    inset 0 -1px 0 rgb(var(--glass-edge) / 0.1), 0 1px 6px rgb(0 0 0 / 0.12);
+  transition: transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.tab-icon {
+  transition: transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  .tab-lens {
+    transition-duration: 0.62s, 0.2s;
+    transition-timing-function: linear(0, 0.037, 0.129, 0.251, 0.384, 0.516, 0.637, 0.743, 0.831, 0.901, 0.955, 0.993, 1.019, 1.035, 1.044, 1.046, 1.044, 1.04, 1.035, 1.028, 1.022, 1.017, 1.012, 1.008, 1.005, 1.002, 1, 0.999, 1), ease;
+  }
+}
+.tab-lens.tab-lens-held {
+  transition-duration: 0.09s;
+  transition-timing-function: ease-out;
 }
 
 /* Menus and small panels: a quick fade and grow from the corner they open at (origin-*) */

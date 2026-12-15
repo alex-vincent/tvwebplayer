@@ -150,7 +150,7 @@ const GameMenu = ({ game, className = '' }) => {
                 <MoreHorizontal size={16} aria-hidden="true" />
             </button>
             {open && (
-                <ul role="menu" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-1 w-64 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
+                <ul role="menu" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-1 w-64 py-1.5 rounded-2xl glass-menu text-tv-text text-sm">
                     {sides(game).map((t) => {
                         const on = followed.some((f) => f.key === t.key);
                         return item(t.key, Star, `${on ? 'Unfollow' : 'Follow'} ${t.name}`, () => toggleFollow(t));
@@ -636,8 +636,8 @@ const SportsView = () => {
     const tileGrid = 'grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5';
 
     return (
-        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto thin-scrollbar">
-            <div className="sticky top-0 z-20 bg-tv-bg/95 backdrop-blur border-b border-tv-border">
+        <div ref={scrollRef} data-page-scroll className="dock-room h-full overflow-y-auto thin-scrollbar">
+            <div className="sticky top-0 z-20 bg-tv-bg/95 backdrop-blur border-b border-tv-border pt-[var(--top-h)]">
                 <div className="max-w-[1600px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-3 flex flex-col gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                         <Trophy size={20} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />

@@ -238,7 +238,8 @@ const RadioBar = () => {
         <div
             role="region"
             aria-label="Radio player"
-            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface sm:pb-[env(safe-area-inset-bottom)] z-30"
+            // A glass card floating over the page (see Dock), drawn by the row itself
+            className="relative flex-shrink-0 mx-2.5 z-30 standard:mx-0 standard:border-t standard:border-tv-border standard:bg-tv-surface"
         >
             {lyricsOpen && (
                 <RadioLyrics station={station} track={track} paused={isPaused} detect={detect} onClose={() => setLyricsOpen(false)} />
@@ -254,7 +255,7 @@ const RadioBar = () => {
                 play button stays in the exact middle of the bar. Previous and next sit in the outer
                 columns right beside it: song and previous on the left, next and extras on the right. */}
             {/* `relative` + background: the lyrics panel slides down behind this row when swiped away */}
-            <div className="relative bg-tv-surface max-w-[1600px] mx-auto h-16 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+            <div className="relative glass rounded-[1.35rem] standard:rounded-none standard:bg-tv-surface max-w-[1600px] mx-auto h-16 px-2 sm:px-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-2 min-w-0">
                     {/* Station and song: opens the song and lyrics panel */}
                     <button

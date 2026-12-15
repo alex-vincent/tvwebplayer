@@ -277,13 +277,13 @@ const SearchScreen = () => {
                 aria-hidden={!open}
             >
                 {/* Dimmed page behind; click to close */}
-                <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={close} aria-hidden="true" />
+                <div className="absolute inset-0 bg-black/35" onClick={close} aria-hidden="true" />
 
                 <div
                     role="dialog"
                     aria-modal="true"
                     aria-label="Search"
-                    className={`relative w-full max-w-5xl max-h-[82vh] flex flex-col rounded-2xl bg-tv-surface border border-tv-border shadow-2xl overflow-hidden transition-transform duration-200 ${open ? 'translate-y-0' : '-translate-y-3'}`}
+                    className={`relative w-full max-w-5xl max-h-[82vh] flex flex-col rounded-[1.6rem] glass-menu overflow-hidden transition-transform duration-200 ${open ? 'translate-y-0' : '-translate-y-3'}`}
                 >
                     {/* Search box */}
                     <form

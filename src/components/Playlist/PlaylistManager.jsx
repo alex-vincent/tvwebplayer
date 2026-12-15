@@ -18,7 +18,7 @@ import ScrollRow from '../Shared/ScrollRow';
 import { useSections } from '../Layout/sections';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
-import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
+import { LOOKS, THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
     Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor, Check, Palette, ListVideo,
     CalendarClock, Database, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, Eye, EyeOff, Search, GripVertical,
@@ -28,7 +28,7 @@ import {
 /* ---------- Small building blocks ---------- */
 
 const Section = ({ id, icon: Icon, title, description, compact, children }) => (
-    <section id={id} className={`scroll-mt-16 bg-tv-surface border border-tv-border rounded-2xl shadow-sm ${compact ? 'px-5 py-4' : 'p-5 sm:p-6'}`}>
+    <section id={id} className={`scroll-mt-[calc(4.25rem+var(--top-h))] bg-tv-surface border border-tv-border rounded-2xl shadow-sm ${compact ? 'px-5 py-4' : 'p-5 sm:p-6'}`}>
         <div className={`flex items-start gap-3 ${compact ? 'mb-2' : 'mb-5'}`}>
             <div className={`${compact ? 'p-1.5' : 'p-2'} rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0`}>
                 <Icon size={compact ? 18 : 20} aria-hidden="true" />
@@ -72,13 +72,55 @@ const ThemePreview = ({ id }) => {
     );
 };
 
+/** A little window in each style: bars attached to its edges, or floating over a colourful page. */
+const LookPreview = ({ id }) => {
+    const glass = id === 'apple';
+    const bar = glass ? 'bg-white/30 ring-1 ring-white/50 rounded-full backdrop-blur-sm' : 'bg-tv-hover';
+    return (
+        <div className="relative h-20 rounded-md overflow-hidden border border-tv-border bg-tv-bg" aria-hidden="true">
+            <div className={`absolute grid grid-cols-4 gap-1.5 ${glass ? 'inset-0 p-1.5' : 'top-5 bottom-4 right-0 left-[24%] p-1.5'}`}>
+                {['bg-sky-600', 'bg-fuchsia-700', 'bg-amber-600', 'bg-emerald-700'].map((c) => <span key={c} className={`rounded ${c} ${glass ? '' : 'opacity-80'}`} />)}
+            </div>
+            <span className={`absolute ${bar} ${glass ? 'top-1.5 left-1/4 right-1/4 h-3' : 'top-0 inset-x-0 h-4'}`} />
+            <span className={`absolute ${glass ? 'bg-white/30 ring-1 ring-white/50 rounded-lg backdrop-blur-sm left-1.5 top-6 bottom-6 w-[19%]' : 'bg-tv-field left-0 top-4 bottom-3 w-[22%]'}`} />
+            <span className={`absolute ${bar} ${glass ? 'bottom-1.5 inset-x-1.5 h-3' : 'bottom-0 inset-x-0 h-3'}`} />
+        </div>
+    );
+};
+
 const AppearanceSettings = () => {
-    const { theme, accent, uiScale, setAppearance } = useStore(useShallow((s) => ({
-        theme: s.theme, accent: s.accent, uiScale: s.uiScale, setAppearance: s.setAppearance,
+    const { look, theme, accent, uiScale, setAppearance } = useStore(useShallow((s) => ({
+        look: s.look, theme: s.theme, accent: s.accent, uiScale: s.uiScale, setAppearance: s.setAppearance,
     })));
 
     return (
         <div className="space-y-6">
+            <div>
+                <h3 id="look-label" className="text-sm font-medium text-tv-muted mb-2">Style</h3>
+                <div role="radiogroup" aria-labelledby="look-label" className="grid grid-cols-2 gap-3 max-w-md">
+                    {LOOKS.map((l) => {
+                        const selected = look === l.id;
+                        return (
+                            <button
+                                key={l.id}
+                                role="radio"
+                                aria-checked={selected}
+                                aria-label={`${l.label} style: ${l.description}`}
+                                onClick={() => setAppearance({ look: l.id })}
+                                className={`text-left p-2.5 rounded-xl border-2 transition ${selected ? 'border-tv-accent bg-tv-accent/10' : 'border-tv-border hover:border-tv-subtle'}`}
+                            >
+                                <LookPreview id={l.id} />
+                                <div className="flex items-center justify-between mt-2">
+                                    <span className="text-sm font-medium text-tv-text">{l.label}</span>
+                                    {selected && <Check size={16} className="text-tv-accent-fg" aria-hidden="true" />}
+                                </div>
+                                <span className="text-xs text-tv-subtle">{l.description}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
             <div>
                 <h3 id="theme-label" className="text-sm font-medium text-tv-muted mb-2">Theme</h3>
                 <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -1175,7 +1217,7 @@ const SettingsNav = ({ scrollRef, links }) => {
         const page = scrollRef.current;
         const onScroll = () => {
             if (Date.now() < going.current) return;
-            const line = page.getBoundingClientRect().top + 100;
+            const line = page.getBoundingClientRect().top + 160;
             const all = ids.split(',');
             const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
             const read = atEnd ? all[all.length - 1] : all.findLast((id) => document.getElementById(id)?.getBoundingClientRect().top <= line);
@@ -1200,7 +1242,7 @@ const SettingsNav = ({ scrollRef, links }) => {
     };
 
     return (
-        <div ref={navRef} className="sticky top-0 z-20 -mx-4 px-4 sm:-mx-8 sm:px-8 py-2 bg-tv-bg/95 backdrop-blur">
+        <div ref={navRef} className="glass sticky top-2 sm:top-[var(--top-h)] z-20 px-1.5 py-1.5 rounded-full standard:top-0 standard:rounded-none standard:-mx-4 standard:px-4 standard:sm:-mx-8 standard:sm:px-8 standard:py-2 standard:bg-tv-bg/95">
             <ScrollRow as="nav" aria-label="Settings sections" className="flex gap-1">
                 {links.map(([id, label]) => (
                     <button
@@ -1208,8 +1250,8 @@ const SettingsNav = ({ scrollRef, links }) => {
                         onClick={() => go(id)}
                         aria-current={active === id ? 'true' : undefined}
                         className={`flex-shrink-0 px-3 py-1.5 rounded-full text-[0.8125rem] font-medium transition-colors ${active === id
-                            ? 'bg-tv-hover text-tv-text'
-                            : 'text-tv-muted hover:text-tv-text hover:bg-tv-field'}`}
+                            ? 'bg-tv-text/15 text-tv-text'
+                            : 'text-tv-muted hover:text-tv-text hover:bg-tv-text/10'}`}
                     >
                         {label}
                     </button>
@@ -1309,8 +1351,8 @@ const PlaylistManager = () => {
 
     return (
         // relative: holds its hidden (sr-only) labels, which otherwise stretch the page behind it
-        <div ref={scrollRef} className="relative h-full overflow-y-auto custom-scrollbar">
-            <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6">
+        <div ref={scrollRef} className="dock-room relative h-full overflow-y-auto custom-scrollbar">
+            <div className="max-w-3xl mx-auto px-4 sm:px-8 pt-6 sm:pt-[calc(1.5rem+var(--top-h))] pb-6 sm:pb-10 space-y-6">
                 {/* Header */}
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
@@ -1351,7 +1393,7 @@ const PlaylistManager = () => {
 
                 {/* Live TV categories: show/hide and order */}
                 {hasChannels && (
-                    <div id="hidden-categories" className="scroll-mt-16">
+                    <div id="hidden-categories" className="scroll-mt-[calc(4.25rem+var(--top-h))]">
                         <Section icon={EyeOff} title="Live TV categories" description="Choose which categories to show, and their order. Saved on this device.">
                             <LiveCategories />
                         </Section>
@@ -1364,7 +1406,7 @@ const PlaylistManager = () => {
                 </Section>
 
                 {/* Stremio addons */}
-                <div id="stremio-addons" className="scroll-mt-16">
+                <div id="stremio-addons" className="scroll-mt-[calc(4.25rem+var(--top-h))]">
                     <Section icon={Puzzle} title="Stremio addons" description="Add Stremio addons by their manifest link for more streams and subtitles in Movies & Series. Saved on this device.">
                         <StremioAddons />
                     </Section>
@@ -1372,7 +1414,7 @@ const PlaylistManager = () => {
 
                 {/* Movies & series home */}
                 {vodShown && (
-                    <div id="discover-settings" className="scroll-mt-16">
+                    <div id="discover-settings" className="scroll-mt-[calc(4.25rem+var(--top-h))]">
                         <Section icon={Sparkles} title="Movies & series home" description="Rows of titles from TMDB and MDBList lists, showing what's in your library. Saved on this device.">
                             <DiscoverSettings />
                         </Section>
@@ -1392,7 +1434,7 @@ const PlaylistManager = () => {
                 </Section>
 
                 {/* Appearance */}
-                <Section id="appearance" icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
+                <Section id="appearance" icon={Palette} title="Appearance" description="Choose a style, theme, accent color and text size. Saved on this device.">
                     <AppearanceSettings />
                 </Section>
 

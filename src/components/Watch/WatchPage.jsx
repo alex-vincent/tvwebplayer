@@ -22,6 +22,13 @@ const dockedVideoSize = (width, height, share) => {
     return { w: Math.min(Math.round((h * 16) / 9), width || Infinity), h };
 };
 
+/** --top-h where `el` is, in px (it's written in rem, and is 0 on phones and in fullscreen). */
+const topRoom = (el) => {
+    const value = getComputedStyle(el).getPropertyValue('--top-h').trim();
+    const n = parseFloat(value) || 0;
+    return Math.round(value.endsWith('rem') ? n * parseFloat(getComputedStyle(document.documentElement).fontSize) : n);
+};
+
 const readDockShare = () => {
     const v = parseFloat(localStorage.getItem(DOCK_KEY));
     return Number.isFinite(v) && v > 0 && v < 1 ? v : null;
@@ -44,7 +51,7 @@ const WatchPage = ({ channel }) => {
     const videoBoxRef = useRef(null);
     const infoRef = useRef(null);
     const frame = useRef(0);
-    const [size, setSize] = useState({ width: 0, height: 0 });
+    const [size, setSize] = useState({ width: 0, height: 0, top: 0 }); // top: how far down the top bar reaches over it
     const [docked, setDocked] = useState(false);
     const [dockShare, setDockShare] = useState(readDockShare);
     const [resizing, setResizing] = useState(false);
@@ -66,8 +73,11 @@ const WatchPage = ({ channel }) => {
         return filterGuideChannels(visibleChannels, currentGroup, new Set(favorites), searchQuery)[0] || null;
     }, [hasVideo, visibleChannels, currentGroup, favorites, searchQuery]);
 
-    const mini = dockedVideoSize(size.width, size.height, dockShare);
-    const maxScroll = Math.max(1, size.height - mini.h);
+    // The full-size video runs up behind the top bar; docked, it sits below it
+    const room = size.height - size.top;
+    const mini = dockedVideoSize(size.width, room, dockShare);
+    const dockH = size.top + mini.h;
+    const maxScroll = Math.max(1, size.height - dockH);
     // Phones held upright: stack video, channel info and guide (no letterboxed full-height video)
     const portrait = size.width > 0 && size.width < 768 && size.height > size.width;
     const miniMode = portrait && minimized;
@@ -79,6 +89,7 @@ const WatchPage = ({ channel }) => {
         if (!page || !size.height) return;
         if (portrait) {
             dockRef.current.style.height = '';
+            dockRef.current.style.paddingTop = `${size.top}px`;
             const w = minimized ? Math.min(Math.round(size.width * 0.5), 260) : size.width;
             videoBoxRef.current.style.width = minimized ? `${w}px` : '100%';
             // Nothing playing: no empty picture, so the guide gets its room (the channel info has a Watch button)
@@ -92,12 +103,13 @@ const WatchPage = ({ channel }) => {
         infoRef.current.style.display = '';
         videoBoxRef.current.style.height = '';
         const p = hasVideo ? Math.min(1, Math.max(0, page.scrollTop / maxScroll)) : 1;
-        dockRef.current.style.height = `${size.height - p * (size.height - mini.h)}px`;
+        dockRef.current.style.height = `${size.height - p * (size.height - dockH)}px`;
+        dockRef.current.style.paddingTop = `${p * size.top}px`;
         videoBoxRef.current.style.width = `${size.width - p * (size.width - mini.w)}px`;
         infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
         infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
         setDocked((was) => (was ? p > 0.4 : p > 0.6));
-    }, [size, mini.w, mini.h, maxScroll, portrait, minimized, hasVideo]);
+    }, [size, mini.w, dockH, maxScroll, portrait, minimized, hasVideo]);
 
     // The first channel picked from the empty dock plays docked: start scrolled down to the guide
     useLayoutEffect(() => {
@@ -120,24 +132,24 @@ const WatchPage = ({ channel }) => {
     /* ---------- Resizing the docked video ---------- */
 
     const setShare = useCallback((share, save) => {
-        const clamped = share == null ? null : Math.min(maxDockHeight(size.width, size.height), Math.max(MIN_DOCK_H, share * size.height)) / size.height;
+        const clamped = share == null ? null : Math.min(maxDockHeight(size.width, room), Math.max(MIN_DOCK_H, share * room)) / room;
         setDockShare(clamped);
         if (!save) return;
         try {
             if (clamped == null) localStorage.removeItem(DOCK_KEY);
             else localStorage.setItem(DOCK_KEY, clamped.toFixed(4));
         } catch { /* storage unavailable: size lasts for this visit */ }
-    }, [size.width, size.height]);
+    }, [size.width, room]);
 
     const dragging = useRef(false);
     const grabOffset = useRef(0); // where on the handle it was grabbed, so the edge doesn't jump
-    const shareAt = (clientY) => (clientY - grabOffset.current - pageRef.current.getBoundingClientRect().top) / size.height;
+    const shareAt = (clientY) => (clientY - grabOffset.current - pageRef.current.getBoundingClientRect().top - size.top) / room;
 
     const onResizeStart = (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        grabOffset.current = e.clientY - pageRef.current.getBoundingClientRect().top - mini.h;
+        grabOffset.current = e.clientY - pageRef.current.getBoundingClientRect().top - dockH;
         dragging.current = true;
         setResizing(true);
     };
@@ -157,7 +169,7 @@ const WatchPage = ({ channel }) => {
     };
     const onResizeKey = (e) => {
         const step = e.shiftKey ? 0.1 : 0.03;
-        const current = mini.h / size.height;
+        const current = mini.h / room;
         const next = { ArrowUp: current - step, ArrowDown: current + step, Home: 0, End: 1 }[e.key];
         if (next == null) return;
         e.preventDefault();
@@ -169,7 +181,7 @@ const WatchPage = ({ channel }) => {
 
     useEffect(() => {
         const page = pageRef.current;
-        const observer = new ResizeObserver(() => setSize({ width: page.clientWidth, height: page.clientHeight }));
+        const observer = new ResizeObserver(() => setSize({ width: page.clientWidth, height: page.clientHeight, top: topRoom(page) }));
         observer.observe(page);
         return () => observer.disconnect();
     }, []);
@@ -341,7 +353,7 @@ const WatchPage = ({ channel }) => {
                     <div
                         ref={videoBoxRef}
                         className={`h-full flex-shrink-0 bg-black ${portrait ? `touch-none ${hasVideo ? '' : 'overflow-hidden'}` : ''} ${miniMode
-                            ? 'fixed right-3 bottom-[calc(0.75rem+52px+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
+                            ? 'fixed right-3 bottom-[calc(0.625rem+var(--dock-h,0px))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
                             : 'relative'}`}
                     >
                         {hasVideo ? (
@@ -378,9 +390,9 @@ const WatchPage = ({ channel }) => {
                             role="separator"
                             aria-orientation="horizontal"
                             aria-label="Resize video"
-                            aria-valuemin={Math.round((MIN_DOCK_H / (size.height || 1)) * 100)}
-                            aria-valuemax={Math.round((maxDockHeight(size.width, size.height) / (size.height || 1)) * 100)}
-                            aria-valuenow={Math.round((mini.h / (size.height || 1)) * 100)}
+                            aria-valuemin={Math.round((MIN_DOCK_H / (room || 1)) * 100)}
+                            aria-valuemax={Math.round((maxDockHeight(size.width, room) / (room || 1)) * 100)}
+                            aria-valuenow={Math.round((mini.h / (room || 1)) * 100)}
                             tabIndex={0}
                             title="Drag to resize the video. Double-click to reset."
                             onPointerDown={onResizeStart}
@@ -401,12 +413,12 @@ const WatchPage = ({ channel }) => {
             {/* Room for the full-size video to scroll up into; with nothing playing, just the dock's height */}
             <div
                 className={portrait ? 'hidden' : hasVideo ? 'h-full snap-start' : ''}
-                style={!portrait && !hasVideo ? { height: mini.h } : undefined}
+                style={!portrait && !hasVideo ? { height: dockH } : undefined}
                 aria-hidden="true"
             />
             <section
                 className={portrait ? 'flex-1 min-h-0' : 'snap-end'}
-                style={portrait ? undefined : { height: size.height ? size.height - mini.h : '100%' }}
+                style={portrait ? undefined : { height: size.height ? size.height - dockH : '100%' }}
                 aria-label="TV guide"
             >
                 {/* key: another playlist starts its own guide (scroll, loading, errors) */}

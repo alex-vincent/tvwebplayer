@@ -60,7 +60,7 @@ const AnchoredPanel = ({ anchor, width, place = 'beside', label, ignore, measure
             aria-label={label}
             // Space and the arrows belong to the panel while it's open, not to the player behind it
             onKeyDown={(e) => e.stopPropagation()}
-            className="menu-in fixed z-[70] flex flex-col rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl overflow-hidden"
+            className="menu-in fixed z-[70] flex flex-col rounded-2xl glass-menu text-tv-text text-sm overflow-hidden"
             style={{ left: pos.left, top: pos.top, width, maxHeight: pos.maxHeight, transformOrigin: 'top left' }}
         >
             {children}

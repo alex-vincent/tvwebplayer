@@ -34,8 +34,8 @@ export const ToastHost = () => {
             onPointerLeave={() => setHeld(false)}
             onFocus={() => setHeld(true)}
             onBlur={() => setHeld(false)}
-            // Above the tab bar and whatever's playing at the bottom
-            className="toast-in fixed z-[75] left-1/2 bottom-[calc(9rem+env(safe-area-inset-bottom))] sm:bottom-28 w-max max-w-[calc(100vw-1.5rem)] flex items-center gap-1 pl-4 pr-1.5 py-1.5 rounded-xl bg-tv-text text-tv-bg text-sm shadow-2xl"
+            // Above whatever's at the bottom (see Dock)
+            className="toast-in fixed z-[75] left-1/2 bottom-[calc(0.75rem+var(--dock-h,0px))] w-max max-w-[calc(100vw-1.5rem)] flex items-center gap-1 pl-4 pr-1.5 py-1.5 rounded-xl bg-tv-text text-tv-bg text-sm shadow-2xl"
         >
             <span className="truncate mr-2">{toast.text}</span>
             <button

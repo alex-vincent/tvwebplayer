@@ -78,6 +78,7 @@ export const useStore = create(
             theme: 'system', // 'system' | 'dark' | 'light' | 'oled'
             accent: 'neutral', // see ACCENTS in theme.js
             uiScale: 'compact', // see UI_SCALES in theme.js
+            look: 'apple', // see LOOKS in theme.js
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
@@ -91,7 +92,7 @@ export const useStore = create(
                 idbSet(epgKey(playlistId), { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
             },
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
-            setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
+            setAppearance: (changes) => set(changes), // { look?, theme?, accent?, uiScale? }
 
             // Radio stations go to the Radio tab; everything else is Live TV
             setChannels: (all) => set((state) => sortChannels(all, state.groupOrder)),
@@ -228,6 +229,7 @@ export const useStore = create(
                 theme: state.theme,
                 accent: state.accent,
                 uiScale: state.uiScale,
+                look: state.look,
                 // EPG data is saved under its own key (see setXmltvData)
             }),
         }
