@@ -22,9 +22,10 @@ const sourcesFor = (station) => [...new Set([station.url, station.direct].filter
 /**
  * Plays a station on an <audio> element: HLS through hls.js (or natively on Safari), anything
  * else (MP3/AAC/Icecast) straight on the element. Falls back to the next address on failure.
+ * onTimeline is called as each address is tried: the audio's timeline starts over with it.
  * Returns a cleanup function.
  */
-const startPlayback = (audio, station, { onStatus, onSegment }) => {
+const startPlayback = (audio, station, { onStatus, onSegment, onTimeline }) => {
     const sources = sourcesFor(station);
     let hls = null;
     let cancelled = false;
@@ -41,11 +42,13 @@ const startPlayback = (audio, station, { onStatus, onSegment }) => {
     const attempt = async (i) => {
         if (cancelled) return;
         stopCurrent();
+        onTimeline?.();
         if (i >= sources.length) {
             onStatus('error');
             useStore.getState().setRadioPaused(true); // so the station shows a play button to retry
             return;
         }
+        onStatus('loading');
         let url = sources[i];
         const next = () => attempt(i + 1);
         if (needsRelay(url) && canLoad(url)) {
@@ -88,7 +91,6 @@ const startPlayback = (audio, station, { onStatus, onSegment }) => {
         play();
     };
 
-    onStatus('loading');
     attempt(0);
     return () => { cancelled = true; stopCurrent(); };
 };
@@ -126,10 +128,11 @@ const RadioBar = () => {
     // The song on now: named by the stream, found by Shazam by itself, or (SiriusXM) told by
     // xmplaylist; then its art and length
     useStreamMetadata(audioRef, station);
-    useFeedTrack(sxmChannel?.deeplink);
+    const audible = status === 'playing' && !paused;
+    useFeedTrack(audioRef, sxmChannel?.deeplink, audible);
     useSongDetails(track);
     const sampler = useMemo(() => createSegmentSampler(), []);
-    const detect = useAutoIdentify(audioRef, station, sampler, status === 'playing' && !paused);
+    const detect = useAutoIdentify(audioRef, station, sampler, audible);
 
     // Only one thing plays at a time: radio stops a TV channel or movie, and they stop radio
     useEffect(() => {
@@ -151,8 +154,13 @@ const RadioBar = () => {
     useEffect(() => {
         const audio = audioRef.current;
         if (!station || !audio) return;
-        sampler.clear();
-        return startPlayback(audio, station, { onStatus: setStatus, onSegment: sampler.add });
+        // What we knew by position on the old timeline means nothing on the new one
+        const onTimeline = () => {
+            sampler.clear();
+            const { radioTrack, setRadioTrack } = useStore.getState();
+            if (radioTrack?.mediaStart != null) setRadioTrack({ ...radioTrack, mediaStart: null });
+        };
+        return startPlayback(audio, station, { onStatus: setStatus, onSegment: sampler.add, onTimeline });
     }, [station?.url, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Pause / resume. Live radio resumes at the live point, not where it was paused
@@ -242,7 +250,7 @@ const RadioBar = () => {
             className="relative flex-shrink-0 mx-2.5 z-30 standard:mx-0 standard:border-t standard:border-tv-border standard:bg-tv-surface"
         >
             {lyricsOpen && (
-                <RadioLyrics station={station} track={track} paused={isPaused} detect={detect} onClose={() => setLyricsOpen(false)} />
+                <RadioLyrics audioRef={audioRef} station={station} track={track} detect={detect} onClose={() => setLyricsOpen(false)} />
             )}
             <audio
                 ref={audioRef}
