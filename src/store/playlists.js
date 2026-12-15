@@ -13,6 +13,7 @@ import { loginXtream, fetchXtreamChannels } from '../utils/xtreamClient';
 import { loginStalker, fetchStalkerChannels } from '../utils/stalkerClient';
 import { clearVodCache } from '../utils/xtreamVod';
 import { flushPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
+import { canUseServer } from '../utils/providerRelay';
 import { httpsOnly, isInsecureUrl, insecureUrlMessage, withScheme } from '../utils/urlPolicy';
 
 const dataKey = (id) => `iptv-playlist|${id}`;
@@ -53,7 +54,8 @@ const URL_NAMES = { xtream: 'The Xtream server URL', m3u: 'The playlist URL', st
 
 /** A source's channels. Errors are whole sentences to show as they are. */
 const fetchChannels = async ({ kind, url, user, pass, mac }) => {
-    if (httpsOnly && isInsecureUrl(url)) throw new Error(insecureUrlMessage(URL_NAMES[kind]));
+    // The website can't load http://, except Xtream servers, which the relay passes on
+    if (kind === 'xtream' ? !canUseServer(url) : httpsOnly && isInsecureUrl(url)) throw new Error(insecureUrlMessage(URL_NAMES[kind]));
     if (kind === 'xtream') {
         try {
             await loginXtream(url, user, pass);

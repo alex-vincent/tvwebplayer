@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { gzipSync } from 'node:zlib';
 
 const ORIGIN = 'https://app.example';
 const FILE = Buffer.from(Array.from({ length: 300000 }, (_, i) => i % 251));
@@ -29,10 +30,46 @@ const startRelay = async (env) => {
     return base;
 };
 
+const GUIDE = '<?xml version="1.0"?><tv><channel id="one"/></tv>';
+const LIVE = ['#EXTM3U', '#EXT-X-TARGETDURATION:10', '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"', '#EXTINF:10,', 'seg-1.ts?t=1', '#EXTINF:10,', 'SECOND'].join('\r\n');
+
+/** The provider's API, guide and live channels. Hangs up on logins it doesn't know, as some panels do. */
+const answerXtream = (req, res) => {
+    const url = new URL(req.url, 'http://provider');
+    if (/\.php$/.test(url.pathname)) {
+        if (url.searchParams.get('username') !== 'us er' || url.searchParams.get('password') !== 'p&ss') { req.socket.destroy(); return true; }
+        if (url.pathname === '/xmltv.php') {
+            res.writeHead(200, { 'Content-Type': 'text/html', ...(/gzip/.test(req.headers['accept-encoding']) ? { 'Content-Encoding': 'gzip' } : {}) });
+            res.end(/gzip/.test(req.headers['accept-encoding']) ? gzipSync(GUIDE) : GUIDE);
+            return true;
+        }
+        res.setHeader('Content-Type', 'text/html');
+        res.end(JSON.stringify({ user_info: { auth: 1 }, action: url.searchParams.get('action') }));
+        return true;
+    }
+    if (url.pathname === '/live/us%20er/p%26ss/5.m3u8' || /^\/timeshift\/us%20er\/p%26ss\/60\/2026-12-14:20-00\/5\.m3u8$/.test(url.pathname)) {
+        res.writeHead(302, { Location: '/hls/node/index.m3u8' }).end();
+        return true;
+    }
+    if (url.pathname === '/live/us%20er/p%26ss/6.m3u8') { res.setHeader('Content-Type', 'text/html'); res.end('<html>'); return true; }
+    if (url.pathname === '/hls/node/index.m3u8') {
+        res.setHeader('Content-Type', 'application/x-mpegURL');
+        res.end(LIVE.replace('SECOND', `http://127.0.0.1:${providerPort}/other/seg-2.ts`));
+        return true;
+    }
+    if (url.pathname.startsWith('/hls/node/') || url.pathname.startsWith('/other/')) {
+        res.setHeader('Content-Type', 'video/mp2t');
+        res.end(`piece ${req.url}`);
+        return true;
+    }
+    return false;
+};
+
 before(async () => {
     provider = http.createServer((req, res) => {
         hits.push({ url: req.url, agent: req.headers['user-agent'] });
         const name = req.url.split('/').pop();
+        if (answerXtream(req, res)) return;
         if (req.url.startsWith('/movie/')) {
             if (name === 'page.mp4') { res.setHeader('Content-Type', 'text/html'); res.end('<html>'); return; }
             if (name === 'gone.mp4') { res.writeHead(404).end(); return; }
@@ -166,4 +203,79 @@ test('refuses private addresses, by number or by name', async () => {
         assert.match((await response.json()).error, /not allowed/);
         assert.equal(hits.length, 0);
     }
+});
+
+/* ---------- Providers without https:// ---------- */
+
+const signIn = async ({ base = relay, origin = ORIGIN, ...login } = {}) => fetch(`${base}/account`, {
+    method: 'POST', headers: origin ? { Origin: origin } : {},
+    body: JSON.stringify({ url: `http://127.0.0.1:${providerPort}/`, user: 'us er', pass: 'p&ss', ...login }),
+});
+const accountAt = async (login) => relay + (await (await signIn(login)).json()).path;
+const page = (url) => fetch(url, { headers: { Origin: ORIGIN } });
+
+test('passes on the Xtream API and guide, with the login filled in by the relay', async () => {
+    const account = await accountAt();
+    assert.ok(!/us.{1,3}er|p&ss/.test(decodeURIComponent(account)));
+    const login = await page(`${account}/player_api.php`);
+    assert.equal(login.status, 200);
+    assert.equal(login.headers.get('access-control-allow-origin'), ORIGIN);
+    assert.equal(login.headers.get('content-type'), 'application/json; charset=utf-8'); // never the page it claims to be
+    assert.equal((await login.json()).user_info.auth, 1);
+    // A login in the address doesn't replace the token's
+    const list = await page(`${account}/player_api.php?action=get_live_streams&username=other&password=other`);
+    assert.equal((await list.json()).action, 'get_live_streams');
+    const guide = await page(`${account}/xmltv.php`);
+    assert.equal(await guide.text(), GUIDE);
+});
+
+test('says so when the provider hangs up on a wrong login, after asking only once', async () => {
+    const account = await accountAt({ pass: 'wrong' });
+    hits = [];
+    const answer = await page(`${account}/player_api.php`);
+    assert.equal(answer.status, 502);
+    assert.match((await answer.json()).error, /login is wrong or has expired/);
+    assert.equal(hits.length, 1);
+});
+
+test('plays a live channel: every address in its playlist goes through the relay', async () => {
+    const account = await accountAt();
+    const response = await page(`${account}/live/5.m3u8`);
+    assert.equal(response.headers.get('content-type'), 'application/vnd.apple.mpegurl');
+    const text = await response.text();
+    assert.ok(!text.includes('127.0.0.1') && !text.includes('p&ss'));
+    const pieces = text.split('\n').filter((l) => l && !l.startsWith('#'));
+    assert.equal(pieces.length, 2);
+    // Relative addresses are the redirect's, not the first link's
+    assert.equal(await (await page(relay + pieces[0])).text(), 'piece /hls/node/seg-1.ts?t=1');
+    assert.equal(await (await page(relay + pieces[1])).text(), 'piece /other/seg-2.ts');
+    const key = text.match(/URI="([^"]+)"/)[1];
+    assert.equal(await (await page(relay + key)).text(), 'piece /hls/node/key.bin');
+    // Read again, the pieces keep their addresses, and the provider isn't asked where the channel is again
+    hits = [];
+    assert.equal(await (await page(`${account}/live/5.m3u8`)).text(), text);
+    assert.deepEqual(hits.map((h) => h.url), ['/hls/node/index.m3u8']);
+});
+
+test('plays catch-up', async () => {
+    const response = await page(`${await accountAt()}/timeshift/60/2026-12-14:20-00/5.m3u8`);
+    assert.match(await response.text(), /^#EXTM3U/);
+});
+
+test('refuses accounts from other sites or providers, other paths, and tokens used for something else', async () => {
+    assert.equal((await signIn({ origin: 'https://other.example' })).status, 403);
+    assert.equal((await signIn({ url: 'http://elsewhere.test' })).status, 403);
+    assert.equal((await signIn({ url: 'file:///etc/passwd' })).status, 400);
+    assert.equal((await signIn({ pass: { $: 1 } })).status, 400);
+    const account = await accountAt();
+    for (const path of ['admin.php', 'live/../admin.php', 'live/5.ts', 'constructor', 'get.php']) {
+        assert.equal((await page(`${account}/${path}`)).status, 404, path);
+    }
+    const token = account.split('/').pop();
+    assert.equal((await page(`${relay}/h/${token}/x.ts`)).status, 403);
+    assert.equal((await page(`${relay}/v/${token}/video.mp4`)).status, 403);
+    assert.equal((await page(`${account}/live/6.m3u8`)).status, 502); // a web page instead of a playlist
+    // As deployed, private addresses are refused here too
+    const path = (await (await signIn({ base: strict })).json()).path;
+    assert.equal((await page(`${strict}${path}/player_api.php`)).status, 403);
 });

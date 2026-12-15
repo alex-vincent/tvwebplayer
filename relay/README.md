@@ -5,6 +5,9 @@ those on an `https://` page, so this small server on your VPS fetches the file a
 `https://`. The site still tries the provider directly first and uses the relay only when the browser
 refuses the link. The desktop app never uses it.
 
+Providers with no `https://` at all go through it for everything: signing in, the channel lists, the guide,
+live channels and catch-up. Without the relay the website can't use those.
+
 ```
 browser ──https──> Caddy ──> server.mjs ──http──> provider's video server
                    (your VPS)
@@ -50,7 +53,12 @@ it does nothing until a new deployment.
 - **The provider sees the VPS's address**, not the viewer's. Some block data centres, or count the VPS as a
   second connection on accounts that allow one.
 - **Traffic:** a film passes through the VPS once per viewing, in and out. A 4K film can need 80 Mbit/s.
-- **Not covered:** live channels, VOD sent as HLS playlists, and formats the browser can't decode.
+- **Live TV** from an `http://`-only provider passes through the VPS for as long as it's on: about 2–4 GB an hour
+  per viewer in HD, in and out. Channels of providers with `https://` never do.
+- **Logins:** for those providers the website sends the login to the relay over `https://`, to sign in with. The
+  relay doesn't keep or log it: it goes back to the browser encrypted, inside the links.
+- **Not covered:** VOD sent as HLS playlists, casting `http://`-only live channels to a TV, live channels of an
+  `https://` provider that redirect to `http://`, M3U playlists on `http://`, and formats the browser can't decode.
 - **Other site addresses** (a Vercel preview, say) need adding:
   `sudo ALLOWED_ORIGINS=https://tvwebplayer.com,https://preview.example.com bash relay/setup.sh …`
 
