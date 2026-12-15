@@ -36,7 +36,8 @@ ssh ubuntu@YOUR_VPS_IP
 sudo bash relay/setup.sh relay.tvwebplayer.com provider.com
 ```
 
-Separate several providers with commas and no spaces: `provider.com,other.com`.
+Separate several providers with commas and no spaces: `provider.com,other.com`. For every provider, so it
+works for any visitor, put `'*'` there, quotes included.
 
 **4. Tell the website.** On Vercel, under Settings → Environment Variables, add
 `VITE_VOD_RELAY_URL` = `https://relay.tvwebplayer.com`, then redeploy. The value is built into the site, so

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Sets up (or updates) the VOD relay on an Ubuntu or Debian VPS. Safe to run again.
 #   sudo bash setup.sh relay.example.com provider.com[,other-provider.com]
+#   sudo bash setup.sh relay.example.com '*'      (every provider)
 set -euo pipefail
+set -f # a provider of * means every provider, not the files here
 cd "$(dirname "$0")"
 
 domain="${1:-}"
@@ -11,6 +13,7 @@ origins="${ALLOWED_ORIGINS:-https://tvwebplayer.com,https://www.tvwebplayer.com}
 if [ -z "$domain" ] || [ -z "$providers" ]; then
     echo "Usage: sudo bash setup.sh <relay address> <provider address>[,<another>]"
     echo "   e.g. sudo bash setup.sh relay.tvwebplayer.com provider.com"
+    echo "   or, for every provider: sudo bash setup.sh relay.tvwebplayer.com '*'"
     exit 1
 fi
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }

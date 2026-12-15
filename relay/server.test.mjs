@@ -124,6 +124,18 @@ test('refuses other sites, other providers, other links and made-up tokens', asy
     assert.equal((await fetch(url.replace(/\/v\/(.)/, (_, c) => `/v/${c === 'A' ? 'B' : 'A'}`))).status, 403);
 });
 
+test('set to *, takes any provider but still no other links or private addresses', async () => {
+    const any = await startRelay({ PROVIDER_HOSTS: '*', ALLOW_PRIVATE: 'true' });
+    const opened = await open(link('1.mp4'), { base: any });
+    assert.equal(opened.status, 200);
+    const file = await fetch(any + (await opened.json()).path);
+    assert.match(file.headers.get('content-security-policy'), /sandbox/);
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), FILE);
+    assert.equal((await open(`http://127.0.0.1:${providerPort}/admin`, { base: any })).status, 400);
+    const anyStrict = await startRelay({ PROVIDER_HOSTS: '*' });
+    assert.equal((await open(link('1.mp4'), { base: anyStrict })).status, 403);
+});
+
 test('refuses private addresses, by number or by name', async () => {
     for (const host of ['127.0.0.1', 'localhost', '2130706433']) {
         hits = [];

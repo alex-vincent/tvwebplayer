@@ -10,7 +10,7 @@
  *   GET  /v/<token>/video.mkv   ->  the file, byte ranges included (seeking)
  *
  * Not an open proxy:
- *  - only Xtream movie/series links on PROVIDER_HOSTS are accepted (their redirects may lead anywhere
+ *  - only Xtream movie/series links on PROVIDER_HOSTS (* for any) are accepted (their redirects may lead anywhere
  *    public), and /open only answers pages from ALLOWED_ORIGINS
  *  - the token is the link encrypted with RELAY_SECRET, good for 12 hours: nobody can make one for
  *    another address, and the login inside the link never shows in URLs or logs
@@ -261,7 +261,13 @@ const handleFile = async (request, response, token, signal) => {
     try {
         const { range, 'if-range': ifRange, 'user-agent': userAgent } = request.headers;
         const file = await openFile(link, { range, ifRange, userAgent }, signal);
-        const headers = { ...corsHeaders(request), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+        const headers = {
+            ...corsHeaders(request),
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+            // Whatever a server sends as a "movie", opened as a page it can't run anything on this domain
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+        };
         PASSED_ON.forEach((name) => { if (file.headers[name]) headers[name] = file.headers[name]; });
         headers['content-type'] ||= 'application/octet-stream';
         response.writeHead(file.statusCode, headers);
