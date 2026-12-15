@@ -1,11 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
-import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
+import { Monitor, List, Star, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
 import { useVodStore, useVodAvailable, useFromSourcesOn } from '../../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
 import { rowsFor, useTmdbReady } from '../../utils/discovery';
-import { focusSearchInput } from './SearchScreen';
 import { usePlaylists } from './PlaylistMenu';
 import { playlistName } from '../../store/playlists';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
@@ -268,8 +267,6 @@ const Sidebar = () => {
         closeOnSmallScreen();
     };
 
-    const openAndSearch = () => { useStore.getState().openSearch(); focusSearchInput(); };
-
     const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
     // Channel count per group, computed in one pass
@@ -452,9 +449,6 @@ const Sidebar = () => {
             ) : (
                 /* Collapsed rail (desktop only) */
                 <nav aria-label="Sidebar shortcuts" className="glass relative hidden lg:flex flex-col items-center w-12 p-1 gap-1 rounded-full standard:rounded-none standard:mx-auto standard:pt-3">
-                    <RailButton label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'} onClick={openAndSearch}>
-                        <Search size={20} />
-                    </RailButton>
                     {inVod ? (
                         <>
                             <RailButton label="Home" onClick={() => handlePickVodCategory(null)}><Home size={20} /></RailButton>
