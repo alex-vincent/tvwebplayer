@@ -209,7 +209,7 @@
  * instead) and what's at the bottom (--dock-h, see Dock). Nothing floats over a fullscreen video.
  */
 :root { --top-h: 0px; }
-@media (min-width: 640px) {
+@media (min-width: theme('screens.sm')) {
   :root { --top-h: 3.75rem; }
 }
 :root[data-look="standard"] { --top-h: 0px; }

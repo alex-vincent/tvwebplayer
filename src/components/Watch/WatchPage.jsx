@@ -3,6 +3,7 @@ import { VideoSlot } from '../Player/videoHost';
 import { usePlayback } from '../../store/usePlaybackStore';
 import EPGGrid from '../Dashboard/EPGGrid';
 import ChannelInfo from './ChannelInfo';
+import { useSwipeScroll } from '../Shared/useSwipeScroll';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
 import { Tv, X as XIcon } from 'lucide-react';
 
@@ -312,6 +313,10 @@ const WatchPage = ({ channel }) => {
         return () => Object.entries(handlers).forEach(([type, fn]) => box.removeEventListener(type, fn));
     }, []);
 
+    // Held upright, the guide only gets what's left under the channel info: swiping there scrolls it too
+    const getGuide = useCallback(() => pageRef.current?.querySelector('[data-guide]'), []);
+    useSwipeScroll(infoRef, getGuide, portrait);
+
     // The shared player takes its settings from this page while it's here
     useLayoutEffect(() => {
         usePlayback.setState({
@@ -377,7 +382,7 @@ const WatchPage = ({ channel }) => {
                             </div>
                         )}
                     </div>
-                    <div ref={infoRef} className={portrait ? 'min-w-0' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
+                    <div ref={infoRef} className={portrait ? 'min-w-0 touch-pinch-zoom' : 'flex-1 min-w-0 h-full'} style={{ opacity: 0 }}>
                         {hasVideo
                             // Close only on phones: on desktop the player has Full video and Esc closes it
                             ? <ChannelInfo channel={channel} onClose={portrait ? () => setSelectedChannel(null) : undefined} width={portrait ? size.width : size.width - mini.w} />
