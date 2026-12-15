@@ -37,9 +37,9 @@ const RailButton = ({ label, shortcut, active, onClick, children, badge }) => (
         onClick={onClick}
         aria-label={label}
         aria-current={active ? 'true' : undefined}
-        className={`relative group/rail w-10 h-10 flex items-center justify-center rounded-lg transition ${active
-            ? 'bg-tv-hover text-tv-text'
-            : 'text-tv-subtle hover:text-tv-text hover:bg-tv-hover'}`}
+        className={`relative group/rail w-10 h-10 flex items-center justify-center rounded-full standard:rounded-lg transition ${active
+            ? 'bg-tv-text/10 text-tv-text'
+            : 'text-tv-subtle hover:text-tv-text hover:bg-tv-text/10'}`}
     >
         {children}
         {badge > 0 && (
@@ -72,7 +72,7 @@ const useSidebarPill = (ids) => {
     return {
         hovered,
         // Quicker than the top bar's 420ms: rows sit close together and the mouse crosses many of them
-        pill: <span ref={pillRef} aria-hidden="true" className={`${SIDEBAR_PILL_CLASS} rounded-lg bg-tv-hover`} />,
+        pill: <span ref={pillRef} aria-hidden="true" className={`${SIDEBAR_PILL_CLASS} rounded-lg bg-tv-text/10`} />,
         // Left on the whole list, not each row, so crossing the gap between two rows doesn't hide the pill
         listProps: { ref: navRef, onPointerLeave: () => setHover({ key, id: null }) },
         rowProps: (id) => ({
@@ -88,7 +88,7 @@ const NavItem = ({ active, hovered, label, onClick, count, rowProps }) => (
         onClick={onClick}
         aria-current={active ? 'true' : undefined}
         className={`relative w-full text-left px-2.5 py-2 rounded-lg transition-colors duration-150 text-sm flex items-center justify-between gap-2 group ${active
-            ? 'bg-tv-hover text-tv-text font-medium'
+            ? 'bg-tv-text/10 text-tv-text font-medium'
             : hovered ? 'text-tv-text' : 'text-tv-muted'}`}
     >
         <span className="truncate min-w-0" title={label}>{label}</span>
@@ -200,7 +200,7 @@ const Sidebar = () => {
         setForceShowPlaylistManager: s.setForceShowPlaylistManager,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
-    const asideRef = useRef(null);
+    const panelRef = useRef(null);
     const [width, setWidth] = useState(savedWidth);
     const [resizing, setResizing] = useState(false);
     const dragging = useRef(false);
@@ -220,14 +220,14 @@ const Sidebar = () => {
     };
     const onResizeMove = (e) => {
         if (!dragging.current) return;
-        setWidth(clampWidth(e.clientX - asideRef.current.getBoundingClientRect().left));
+        setWidth(clampWidth(e.clientX - panelRef.current.getBoundingClientRect().left));
     };
     const onResizeEnd = (e) => {
         if (!dragging.current) return;
         dragging.current = false;
         e.currentTarget.releasePointerCapture?.(e.pointerId);
         setResizing(false);
-        saveWidth(e.clientX - asideRef.current.getBoundingClientRect().left);
+        saveWidth(e.clientX - panelRef.current.getBoundingClientRect().left);
     };
     const onResizeKey = (e) => {
         const step = e.shiftKey ? 40 : 10;
@@ -312,21 +312,24 @@ const Sidebar = () => {
     // over when it went away is dropped and the pill starts fresh when it appears (the hook lives here, not with the list)
     const groupPill = useSidebarPill([isSidebarOpen && !inVod ? 'shown' : 'gone', ...sidebarGroups]);
     const sizeClasses = isSidebarOpen
-        ? 'max-w-[85vw] translate-x-0 overflow-hidden'
+        ? 'max-w-[85vw] translate-x-0 lg:pl-[10px]'
         : inPlayer
-            ? 'w-[15rem] -translate-x-full invisible lg:w-0 overflow-hidden'
-            : 'w-[15rem] -translate-x-full invisible lg:visible lg:translate-x-0 lg:w-16';
+            ? 'w-[15rem] -translate-x-[115%] invisible lg:w-0 overflow-hidden'
+            : 'w-[15rem] -translate-x-[115%] invisible lg:visible lg:translate-x-0 lg:w-[4.5rem] lg:pl-[10px]';
 
     return (
         <aside
-            ref={asideRef}
             aria-label="Channel navigation"
-            style={isSidebarOpen ? { width } : undefined}
-            className={`lg:h-full bg-tv-bg border-r border-tv-border lg:border-transparent flex flex-col flex-shrink-0 ${resizing ? '' : 'transition-[width,transform] duration-300'}
-                fixed top-[calc(3rem+env(safe-area-inset-top))] bottom-0 left-[env(safe-area-inset-left)] z-50 lg:relative lg:top-auto lg:bottom-auto lg:left-auto ${sizeClasses}`}
+            style={isSidebarOpen ? { width: `calc(${width}px + var(--side-pad))` } : undefined}
+            // A glass panel set in from the edges: over the page on phones and tablets, beside it on wider screens
+            // (there it starts under the top bar's button that hides it, so it stacks below the top bar)
+            className={`flex flex-col flex-shrink-0 ${resizing ? '' : 'transition-[width,transform] duration-300'}
+                fixed top-[calc(3.25rem+env(safe-area-inset-top))] sm:top-[calc(var(--top-h)+env(safe-area-inset-top))] bottom-[calc(0.625rem+env(safe-area-inset-bottom))] left-[calc(0.625rem+env(safe-area-inset-left))] z-50 [--side-pad:0px]
+                lg:[--side-pad:10px] lg:relative lg:z-20 lg:top-auto lg:bottom-auto lg:left-auto lg:h-full lg:pt-[var(--top-h)] lg:pb-[calc(var(--dock-h,0px)+0.625rem)]
+                standard:[--side-pad:0px] standard:lg:pl-0 standard:lg:pb-[var(--dock-h,0px)] standard:max-lg:top-[calc(3rem+env(safe-area-inset-top))] standard:max-lg:bottom-0 standard:max-lg:left-[env(safe-area-inset-left)] standard:max-lg:border-r standard:max-lg:border-tv-border standard:bg-tv-bg ${sizeClasses}`}
         >
             {isSidebarOpen ? (
-                <div className="relative flex flex-col h-full w-full">
+                <div ref={panelRef} className="glass max-lg:[--glass:var(--glass-thick)] relative flex flex-col h-full w-full rounded-[1.35rem] standard:rounded-none">
                     {/* Resize handle on the right edge */}
                     <div
                         role="separator"
@@ -343,12 +346,12 @@ const Sidebar = () => {
                         onPointerCancel={onResizeEnd}
                         onDoubleClick={() => saveWidth(DEFAULT_WIDTH)}
                         onKeyDown={onResizeKey}
-                        className="group/resize absolute top-0 right-0 h-full w-1.5 z-20 cursor-col-resize touch-none focus-visible:outline-none"
+                        className="group/resize absolute inset-y-5 right-0 w-1.5 z-20 cursor-col-resize touch-none focus-visible:outline-none"
                     >
                         <span className={`absolute top-0 right-0 h-full w-0.5 transition-colors ${resizing ? 'bg-tv-accent' : 'bg-transparent group-hover/resize:bg-tv-accent/70 group-focus-visible/resize:bg-tv-accent/70'}`} aria-hidden="true" />
                     </div>
                     {/* mr-1.5 matches the handle's width, so the scrollbar sits beside it rather than under it */}
-                    <div className="flex-1 overflow-y-auto pl-1 pr-0.5 mr-1.5 pt-3 space-y-4 pb-4 thin-scrollbar">
+                    <div className="flex-1 overflow-y-auto pl-2 pr-1 my-1.5 mr-1.5 pt-2.5 space-y-4 pb-3 thin-scrollbar">
                         <PlaylistNav onSwitched={closeOnSmallScreen} />
                         {inVod && <VodCategoryNav key={section} type={section} onPick={handlePickVodCategory} />}
 
@@ -365,7 +368,7 @@ const Sidebar = () => {
                                             key={group}
                                             {...groupPill.rowProps(group)}
                                             className={`relative flex items-center rounded-lg transition-colors duration-150 group ${active
-                                                ? 'bg-tv-hover text-tv-text font-medium'
+                                                ? 'bg-tv-text/10 text-tv-text font-medium'
                                                 : groupPill.hovered === group ? 'text-tv-text' : 'text-tv-muted'}`}
                                         >
                                             <button
@@ -404,13 +407,13 @@ const Sidebar = () => {
                                     const isFav = favoriteSet.has(channel.name);
                                     const playing = selectedChannel?.url === channel.url;
                                     return (
-                                        <li key={`${channel.id || channel.name}-${idx}`} className={`flex items-center rounded-lg transition group ${playing ? 'bg-tv-hover' : 'hover:bg-tv-hover'}`}>
+                                        <li key={`${channel.id || channel.name}-${idx}`} className={`flex items-center rounded-lg transition group ${playing ? 'bg-tv-text/10' : 'hover:bg-tv-text/10'}`}>
                                             <button
                                                 onClick={() => handleSelectChannel(channel)}
                                                 aria-current={playing ? 'true' : undefined}
                                                 className={`flex-1 min-w-0 flex items-center gap-2.5 px-1.5 py-1 rounded-lg text-sm text-left ${playing ? 'text-tv-text font-medium' : 'text-tv-muted group-hover:text-tv-text'}`}
                                             >
-                                                <span className="w-7 h-7 bg-tv-field rounded flex items-center justify-center flex-shrink-0">
+                                                <span className="w-7 h-7 bg-tv-text/10 rounded flex items-center justify-center flex-shrink-0">
                                                     {channel.logo ? (
                                                         <img src={channel.logo} alt="" loading="lazy" decoding="async" className="w-5 h-5 object-contain rounded" />
                                                     ) : (
@@ -448,7 +451,7 @@ const Sidebar = () => {
                 </div>
             ) : (
                 /* Collapsed rail (desktop only) */
-                <nav aria-label="Sidebar shortcuts" className="hidden lg:flex flex-col items-center h-full w-16 pt-3 pb-3 gap-1">
+                <nav aria-label="Sidebar shortcuts" className="glass relative hidden lg:flex flex-col items-center w-12 p-1 gap-1 rounded-full standard:rounded-none standard:mx-auto standard:pt-3">
                     <RailButton label={inVod ? `Search ${section === 'movie' ? 'movies' : 'series'}` : 'Search channels'} onClick={openAndSearch}>
                         <Search size={20} />
                     </RailButton>

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
-import { usePublishPlayback } from '../../store/usePlaybackStore';
+import { usePublishPlayback, usePublishControls } from '../../store/usePlaybackStore';
 import { useGameStreams } from '../../store/useSportsStore';
 import { insecureUrlMessage } from '../../utils/urlPolicy';
 import { needsRelay, canLoad, loadableUrl } from '../../utils/providerRelay';
@@ -613,6 +613,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     // Docked too: this is the only place to switch between a game's channels
     const showStreams = !!streams && streams.channels.length > 1;
     const controlsVisible = showControls || !playingNow || !!error || casting || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
+    usePublishControls(controlsVisible, mini);
 
     return (
         <div
@@ -691,7 +692,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
 
             {/* First-time Dolby decoder download */}
             {dolbyStatus === 'loading' && !error && !mini && !casting && (
-                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
+                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-[calc(6rem+var(--top-h,0px))]'} left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading Dolby audio decoder (first time only)…
                 </div>
@@ -699,7 +700,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
 
             {/* Unplayable audio notice (doesn't block the picture) */}
             {audioIssue && !error && !mini && !casting && (
-                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-24 sm:top-28'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
+                <div role="status" className={`absolute ${docked ? 'top-2' : 'top-[calc(6rem+var(--top-h,0px))]'} left-1/2 -translate-x-1/2 z-20 w-[min(36rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur`}>
                     <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="flex-1 space-y-2">
                         <p>
@@ -724,21 +725,21 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             <div
                 className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare || mini ? 'hidden' : ''}`}
             >
-                {!docked && <div className="absolute top-0 inset-x-0 h-28 sm:h-32 bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />}
+                {!docked && <div className="absolute top-0 inset-x-0 h-[calc(7.5rem+var(--top-h,0px))] bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />}
                 <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
                 {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
-                {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:px-6 sm:pt-[calc(0.5rem+var(--top-h,0px))] standard:sm:pt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <div className="flex justify-start items-center gap-1 min-w-0">
                         <button
                             onClick={(e) => { e.stopPropagation(); backToGuide(); }}
                             title={onShowGuide ? 'Back to guide, video keeps playing (Esc)' : 'Back to guide (Esc)'}
-                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition"
+                            className="glass glass-media relative flex items-center gap-2 px-3.5 h-10 rounded-full text-white/85 hover:text-white transition active:scale-95"
                         >
                             <ArrowLeft size={20} aria-hidden="true" />
                             <span className="font-medium hidden md:inline">Back to guide</span>
                         </button>
                     </div>
-                    <div className="flex flex-col items-center min-w-0 max-w-[60vw] text-center">
+                    <div className="flex flex-col items-center min-w-0 max-w-[60vw] text-center [text-shadow:0_1px_10px_rgb(0_0_0/0.7)]">
                         <div className="flex items-center gap-3 min-w-0 max-w-full">
                             {logo && <img src={logo} alt="" className="w-9 h-9 object-contain rounded flex-shrink-0 hidden sm:block" />}
                             <h2 className="text-lg sm:text-2xl font-bold text-white truncate">{title}</h2>
@@ -825,7 +826,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         </div>
                     )}
                     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
-                    <div className={`flex items-center ${docked ? 'gap-1' : 'gap-3 sm:gap-6'}`}>
+                    <div className={`glass glass-media relative justify-self-start flex items-center rounded-full ${docked ? 'gap-1 p-0.5 pr-3' : 'gap-3 sm:gap-5 p-1.5 pr-4'}`}>
                         <button
                             onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                             aria-label={playingNow ? 'Pause' : 'Play'}
@@ -872,7 +873,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         <button
                             onClick={(e) => { e.stopPropagation(); onShowGuide(); }}
                             title="TV guide (G)"
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium text-white/80 hover:text-white bg-white/10 hover:bg-white/20 backdrop-blur transition"
+                            className="glass glass-media relative flex items-center gap-1.5 px-4 h-10 rounded-full text-sm font-medium text-white/85 hover:text-white transition active:scale-95 standard:bg-white/10 standard:hover:bg-white/20"
                         >
                             <span className="hidden sm:inline">TV guide</span>
                             <ChevronDown size={18} aria-hidden="true" className="sm:-mr-1" />
@@ -880,7 +881,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                         </button>
                     ) : <span />}
 
-                    <div className={`flex items-center justify-end ${docked ? 'gap-0' : 'gap-1 sm:gap-3'}`}>
+                    <div className={`glass glass-media relative justify-self-end flex items-center justify-end rounded-full ${docked ? 'gap-0 p-0.5' : 'gap-0.5 sm:gap-1.5 p-1.5'}`}>
                         {showStreams && (
                             <div className="relative">
                                 <button
@@ -898,7 +899,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 {streamsMenuOpen && (
                                     <div
                                         onClick={(e) => e.stopPropagation()}
-                                        className={`menu-in origin-bottom-right absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur`}
+                                        className={`menu-in origin-bottom-right absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(20rem,85vw)] py-1.5 rounded-2xl glass-media glass-menu text-white text-sm`}
                                     >
                                         <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Channels showing {streams.title}</p>
                                         <ul role="menu" aria-label={`Channels showing ${streams.title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
@@ -930,7 +931,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                             {infoOpen && (
                                 <div
                                     onClick={(e) => e.stopPropagation()}
-                                    className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] p-4 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur space-y-2.5"
+                                    className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] p-4 rounded-2xl glass-media glass-menu text-white text-sm space-y-2.5"
                                 >
                                     <h3 className="font-semibold">Stream info</h3>
                                     <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-[0.8125rem]">
@@ -992,7 +993,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                         role="menu"
                                         aria-label="Audio track"
                                         onClick={(e) => e.stopPropagation()}
-                                        className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[17rem] max-w-[80vw] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                        className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[17rem] max-w-[80vw] py-1.5 rounded-2xl glass-media glass-menu text-white text-sm"
                                     >
                                         {audioTracks.map((t) => (
                                             <li key={t.id} role="none">

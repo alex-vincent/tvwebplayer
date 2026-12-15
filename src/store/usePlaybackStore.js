@@ -7,13 +7,21 @@ import { create } from 'zustand';
  *
  * status: { playing, buffering, error, muted, volume, current?, duration? } from the player
  * controls: { togglePlay, toggleMute, setVolume, retry, togglePip, seekTo } that work on the player
+ * controlsShown: whether the full-size player's controls are showing (the top bar comes and goes with them)
  * liveSlot: the watch page's props for the Live TV player while that page is on screen
  */
 export const usePlayback = create(() => ({
     status: null,
     controls: null,
     liveSlot: null,
+    controlsShown: true,
 }));
+
+/** Called by a video player: says whether its controls are showing. mini: it's in the bar, where they don't count. */
+export const usePublishControls = (shown, mini) => {
+    useEffect(() => { usePlayback.setState({ controlsShown: !!shown || !!mini }); }, [shown, mini]);
+    useEffect(() => () => usePlayback.setState({ controlsShown: true }), []);
+};
 
 const CONTROL_NAMES = ['togglePlay', 'toggleMute', 'setVolume', 'retry', 'togglePip', 'seekTo'];
 

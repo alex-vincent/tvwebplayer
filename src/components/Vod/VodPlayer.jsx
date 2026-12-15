@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
-import { usePublishPlayback } from '../../store/usePlaybackStore';
+import { usePublishPlayback, usePublishControls } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
 import { reachableLink } from '../../utils/vodRelay';
@@ -1176,6 +1176,7 @@ const VodPlayer = ({ item, mini = false }) => {
 
     const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const controlsVisible = showControls || !playingNow || !!error || countdown != null || subMenuOpen || sourcesOpen || casting;
+    usePublishControls(controlsVisible, mini);
     const playedPct = duration ? (Math.min(position, duration) / duration) * 100 : 0;
     const bufferedPct = duration && !casting ? (time.buffered / duration) * 100 : 0;
     const nearEnd = duration && position / duration >= WATCHED_AT;
@@ -1267,7 +1268,7 @@ const VodPlayer = ({ item, mini = false }) => {
 
             {/* First-time audio converter download */}
             {converter?.state === 'loading' && !error && !mini && (
-                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                <div role="status" className="absolute top-[calc(5.5rem+var(--top-h,0px))] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
                     Loading the {converter.name} audio converter (first time only)…
                 </div>
@@ -1275,7 +1276,7 @@ const VodPlayer = ({ item, mini = false }) => {
 
             {/* Switched to another copy */}
             {switchNote && !error && !mini && !casting && (
-                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-2rem)] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
+                <div role="status" className="absolute top-[calc(5.5rem+var(--top-h,0px))] left-1/2 -translate-x-1/2 z-20 w-max max-w-[calc(100%-2rem)] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/75 border border-white/15 text-white text-sm backdrop-blur">
                     <Layers size={16} className="flex-shrink-0" aria-hidden="true" />
                     {switchNote}
                 </div>
@@ -1283,7 +1284,7 @@ const VodPlayer = ({ item, mini = false }) => {
 
             {/* No sound / no picture */}
             {notice && !error && !mini && !casting && (
-                <div role="status" className="absolute top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-[min(38rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/80 border border-white/15 text-white text-sm backdrop-blur">
+                <div role="status" className="absolute top-[calc(5.5rem+var(--top-h,0px))] left-1/2 -translate-x-1/2 z-20 w-[min(38rem,calc(100%-2rem))] flex items-start gap-3 p-3.5 rounded-xl bg-black/80 border border-white/15 text-white text-sm backdrop-blur">
                     {notice === 'audio'
                         ? <VolumeX size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                         : <AlertTriangle size={20} className="text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />}
@@ -1306,7 +1307,7 @@ const VodPlayer = ({ item, mini = false }) => {
 
             {/* Up next */}
             {countdown != null && next && !mini && (
-                <div className="absolute right-4 sm:right-8 bottom-28 sm:bottom-32 z-30 w-[min(22rem,calc(100%-2rem))] p-4 rounded-xl bg-black/85 border border-white/15 text-white backdrop-blur shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="absolute right-4 sm:right-8 bottom-28 sm:bottom-32 z-30 w-[min(22rem,calc(100%-2rem))] p-4 rounded-2xl glass-media glass-menu text-white" onClick={(e) => e.stopPropagation()}>
                     <p className="text-xs font-medium text-white/70">Up next in {countdown}s</p>
                     <p className="mt-1 font-semibold truncate">{next.subtitle} · {next.title}</p>
                     <div className="flex gap-2 mt-3">
@@ -1321,17 +1322,17 @@ const VodPlayer = ({ item, mini = false }) => {
             {/* Controls. Shaded only behind the top bar and the bottom controls, so the picture
                 itself isn't dimmed while they show (e.g. paused) */}
             <div className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${mini ? 'hidden' : ''}`}>
-                <div className="absolute top-0 inset-x-0 h-28 sm:h-32 bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />
+                <div className="absolute top-0 inset-x-0 h-[calc(7.5rem+var(--top-h,0px))] bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />
                 <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
-                <div className={`absolute top-0 left-0 right-0 p-4 sm:p-6 flex items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
+                <div className={`absolute top-0 left-0 right-0 p-4 sm:px-6 sm:pt-[calc(0.5rem+var(--top-h,0px))] standard:sm:pt-6 flex items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <button
                         onClick={(e) => { e.stopPropagation(); leave(); }}
-                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition flex-shrink-0"
+                        className="glass glass-media relative flex items-center gap-2 px-3.5 h-10 rounded-full text-white/85 hover:text-white transition active:scale-95 flex-shrink-0"
                     >
                         <ArrowLeft size={20} aria-hidden="true" />
                         <span className="font-medium hidden md:inline">Back</span>
                     </button>
-                    <div className="min-w-0">
+                    <div className="min-w-0 [text-shadow:0_1px_10px_rgb(0_0_0/0.7)]">
                         <h2 className="text-lg sm:text-xl font-bold text-white truncate">{title}</h2>
                         {(heading2 || converter) && (
                             <p className="text-xs sm:text-sm text-white/60 truncate">
@@ -1380,7 +1381,7 @@ const VodPlayer = ({ item, mini = false }) => {
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-1 sm:gap-3">
+                        <div className="glass glass-media relative flex items-center gap-0.5 sm:gap-2 p-1.5 sm:pr-4 rounded-full">
                             <button
                                 onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                                 aria-label={playingNow ? 'Pause' : 'Play'}
@@ -1406,7 +1407,7 @@ const VodPlayer = ({ item, mini = false }) => {
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-1 sm:gap-3">
+                        <div className="glass glass-media relative flex items-center gap-0.5 sm:gap-1.5 p-1.5 rounded-full">
                             {next && (
                                 <button
                                     onClick={(e) => { e.stopPropagation(); playNext(); }}
@@ -1433,7 +1434,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                     {sourcesOpen && (
                                         <div
                                             onClick={(e) => e.stopPropagation()}
-                                            className="menu-in origin-bottom-right absolute right-0 bottom-full mb-2 w-[min(22rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                            className="menu-in origin-bottom-right absolute right-0 bottom-full mb-2 w-[min(22rem,85vw)] py-1.5 rounded-2xl glass-media glass-menu text-white text-sm"
                                         >
                                             <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Sources for {title}</p>
                                             <ul role="menu" aria-label={`Sources for ${title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
@@ -1482,7 +1483,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                             role="menu"
                                             aria-label="Subtitles"
                                             onClick={(e) => e.stopPropagation()}
-                                            className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur custom-scrollbar"
+                                            className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-2xl glass-media glass-menu text-white text-sm custom-scrollbar"
                                         >
                                             {[{ number: null, label: 'Off' }, ...allTracks].map((t) => (
                                                 <li key={t.number ?? 'off'} role="none">

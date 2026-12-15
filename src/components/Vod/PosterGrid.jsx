@@ -198,7 +198,7 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
     }, [onRange, firstIndex, lastIndex, columns, width, height]);
 
     return (
-        <div ref={scrollRef} data-page-scroll onScroll={onScroll} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
+        <div ref={scrollRef} data-page-scroll onScroll={onScroll} className="page-room h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
             <div ref={headerRef}>{header}</div>
             <div className="relative pb-8" style={{ height: rowCount * rowHeight + 32 }}>
                 <div

@@ -2,7 +2,8 @@ import React from 'react'
 import WatchPage from './components/Watch/WatchPage'
 import Sidebar from './components/Layout/Sidebar'
 import TopBar from './components/Layout/TopBar'
-import TabBar from './components/Layout/TabBar'
+import GlassTabs from './components/Layout/GlassTabs'
+import Dock from './components/Layout/Dock'
 import SearchScreen, { focusSearchInput } from './components/Layout/SearchScreen'
 import { ToastHost } from './components/Shared/Toast'
 import PlaylistManager from './components/Playlist/PlaylistManager'
@@ -140,13 +141,13 @@ function App() {
     // Padded for the notch and status bar where the page draws behind them (viewport-fit=cover).
     return (
         <div className="fixed inset-0 flex flex-col bg-tv-bg overflow-hidden overflow-clip text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-            <TopBar />
+            <TopBar vodOnScreen={vodOnScreen} liveOnScreen={liveOnScreen} />
             <SearchScreen />
             <div className="flex flex-1 min-h-0">
             {/* Backdrop for the overlay sidebar on small screens (below the top bar, so it stays usable) */}
             {isSidebarOpen && (
                 <div
-                    className="fixed inset-x-0 bottom-0 top-[calc(3rem+env(safe-area-inset-top))] z-40 bg-black/50 lg:hidden"
+                    className="fixed inset-x-0 bottom-0 top-[calc(3rem+env(safe-area-inset-top))] z-40 sm:top-0 sm:z-[29] standard:top-[calc(3rem+env(safe-area-inset-top))] standard:z-40 bg-black/35 standard:bg-black/50 lg:hidden"
                     onClick={toggleSidebar}
                     aria-hidden="true"
                 />
@@ -172,11 +173,13 @@ function App() {
                 </div>
             </main>
             </div>
-            {/* Keep playing while you browse the other tabs */}
-            <RadioBar />
-            {videoBar && <VideoBar kind={videoBar} />}
-            {/* Phones: the sections, along the bottom. A movie gets the whole screen */}
-            {!vodOnScreen && <TabBar />}
+            <Dock>
+                {/* Keep playing while you browse the other tabs */}
+                <RadioBar />
+                {videoBar && <VideoBar kind={videoBar} />}
+                {/* Phones: the sections, along the bottom. A movie gets the whole screen */}
+                {!vodOnScreen && <GlassTabs variant="bottom" />}
+            </Dock>
             <PlaybackHost mini={!!videoBar} />
             <ToastHost />
         </div>

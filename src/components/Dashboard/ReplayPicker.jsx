@@ -74,7 +74,7 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
             <div className="overflow-y-auto thin-scrollbar py-1">
                 {days.length > 0 ? days.map((day, d) => (
                     <section key={day.label} aria-label={day.label}>
-                        <h3 className="sticky top-0 bg-tv-surface px-3 pt-2 pb-1 text-xs font-medium text-tv-subtle">{day.label}</h3>
+                        <h3 className="sticky top-0 bg-tv-surface/95 px-3 pt-2 pb-1 text-xs font-medium text-tv-subtle">{day.label}</h3>
                         <ul>
                             {day.items.map((p, i) => {
                                 const playing = replayingMs === p.startMs;

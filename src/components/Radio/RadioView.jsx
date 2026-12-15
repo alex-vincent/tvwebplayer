@@ -266,8 +266,8 @@ const RadioView = () => {
     useScrollMemory(scrollRef, showingAll && !term ? 'radio' : null);
 
     return (
-        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto thin-scrollbar">
-            <div className="sticky top-0 z-10 bg-tv-bg/95 backdrop-blur border-b border-tv-border">
+        <div ref={scrollRef} data-page-scroll className="dock-room h-full overflow-y-auto thin-scrollbar">
+            <div className="sticky top-0 z-10 bg-tv-bg/95 backdrop-blur border-b border-tv-border pt-[var(--top-h)]">
                 <div className="max-w-[1600px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2.5 flex flex-col gap-2.5">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0">
                         <Radio size={20} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />

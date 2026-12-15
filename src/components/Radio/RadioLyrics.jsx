@@ -222,7 +222,7 @@ const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
         <section
             ref={panelRef}
             aria-label="Song and lyrics"
-            className="absolute bottom-full inset-x-3 max-sm:[@media(pointer:fine)]:right-[calc(0.75rem+6px)] sm:left-auto sm:w-[25rem] mb-0 sm:mb-2 h-[min(34rem,calc(100dvh-9rem))] max-sm:h-[min(34rem,calc(100dvh-9rem-52px))] flex flex-col bg-tv-surface border border-tv-border rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
+            className="absolute bottom-full inset-x-0 sm:left-auto sm:w-[25rem] mb-2 h-[min(34rem,calc(100dvh-var(--dock-h,0px)-5rem-env(safe-area-inset-top)))] flex flex-col glass-menu rounded-2xl overflow-hidden"
         >
             {/* Grab handle: a hint, on touch screens, that the panel can be swiped down */}
             <div className="hidden [@media(pointer:coarse)]:flex justify-center pt-2 -mb-1.5" aria-hidden="true">

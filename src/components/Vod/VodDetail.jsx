@@ -158,7 +158,7 @@ const Hero = ({ detail, info, facts = [], badges = [], actions, notice, extra })
                 <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-tv-bg to-transparent" />
             </div>
 
-            <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-20">
+            <div className="px-4 sm:px-8 pt-4 sm:pt-[calc(1rem+var(--top-h))] pb-20">
                 <div className="flex items-center gap-1 mb-6">
                     <button onClick={() => closeToPoster(closeDetail)} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
                         <ArrowLeft size={20} aria-hidden="true" />
@@ -456,7 +456,7 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
                     : <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
             </button>
             {open && !busy && (
-                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-2xl glass-menu text-tv-text text-sm thin-scrollbar">
                     {options.map((o, i) => {
                         const selected = isSelected(o.value);
                         return (
@@ -732,7 +732,7 @@ const SubtitlePicker = ({ subtitles, value, onChange, pending = false }) => {
                 <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
-                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-72 max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-72 max-h-80 overflow-y-auto py-1.5 rounded-2xl glass-menu text-tv-text text-sm thin-scrollbar">
                     {[null, ...subtitles].map((s, i) => {
                         const selected = s ? current === s : !current;
                         return (
@@ -889,7 +889,7 @@ const MovieDetail = ({ detail }) => {
 
     const title = displayName(look?.name || detail.name);
     return (
-        <div className="h-full overflow-y-auto custom-scrollbar">
+        <div className="dock-room h-full overflow-y-auto custom-scrollbar">
             <Hero
                 detail={detail}
                 info={look}
@@ -1073,7 +1073,7 @@ const SeriesDetail = ({ detail }) => {
     const epLabel = focusEp && `S${focusEp.season}:E${focusEp.episode}`;
 
     return (
-        <div ref={scroller} className="h-full overflow-y-auto custom-scrollbar">
+        <div ref={scroller} className="dock-room h-full overflow-y-auto custom-scrollbar">
             <Hero
                 detail={detail}
                 info={look}

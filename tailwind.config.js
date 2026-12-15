@@ -37,5 +37,7 @@ export default {
     plugins: [
         // no-hover: touch screens, where nothing can wait for the mouse to point at it
         plugin(({ addVariant }) => addVariant('no-hover', '@media (hover: none)')),
+        // standard: the Standard style picked in Appearance, in place of the floating glass (see LOOKS in theme.js)
+        plugin(({ addVariant }) => addVariant('standard', ':root[data-look="standard"] &')),
     ],
 }

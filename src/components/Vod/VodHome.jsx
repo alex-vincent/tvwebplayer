@@ -298,7 +298,7 @@ const VodHome = ({ type, onOpen }) => {
     const rowErrors = [...new Set(reported.map((r) => results[r.id].error).filter(Boolean))];
 
     return (
-        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
+        <div ref={scrollRef} data-page-scroll className="page-room h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
             <Header type={type} title={LABELS[type].plural} subtitle={index?.size ? `${index.size.toLocaleString()} in your library` : null} />
 
             <div className="flex flex-wrap items-center gap-2 -mt-1 mb-6">

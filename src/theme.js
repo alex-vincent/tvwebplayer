@@ -1,5 +1,5 @@
 /**
- * Appearance: theme, accent color and interface size.
+ * Appearance: style, theme, accent color and interface size.
  * The chosen values are applied as attributes on <html> (see index.css) and mirrored
  * to localStorage so index.html can apply them before the app loads (no flash).
  */
@@ -13,6 +13,13 @@ export const THEMES = [
     { id: 'light', label: 'Light', description: 'Warm off-white' },
     { id: 'slate', label: 'Slate', description: 'Blue-tinted dark' },
     { id: 'oled', label: 'OLED Black', description: 'True black' },
+];
+
+// How bars, menus and player controls are drawn: solid and attached to the edges, or floating glass
+// (data-look on <html>: see the glass rules in index.css, and the standard: variant in tailwind.config.js)
+export const LOOKS = [
+    { id: 'standard', label: 'Standard', description: 'Solid bars and menus' },
+    { id: 'apple', label: 'Liquid Glass', description: 'Floating, see-through bars' },
 ];
 
 // Preview colors for the theme picker (match index.css)
@@ -41,7 +48,7 @@ export const UI_SCALES = [
     { id: 'xl', label: 'Extra large', size: 20 },
 ];
 
-export const DEFAULT_APPEARANCE = { theme: 'system', accent: 'neutral', uiScale: 'compact' };
+export const DEFAULT_APPEARANCE = { look: 'apple', theme: 'system', accent: 'neutral', uiScale: 'compact' };
 
 const STORAGE_KEY = 'iptv-appearance';
 
@@ -53,8 +60,9 @@ const resolveTheme = (theme) => {
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 };
 
-export const applyAppearance = ({ theme, accent, uiScale }) => {
+export const applyAppearance = ({ look, theme, accent, uiScale }) => {
     const root = document.documentElement;
+    root.dataset.look = look;
     root.dataset.theme = resolveTheme(theme);
     root.dataset.accent = accent;
     root.style.fontSize = `${uiScaleFactor(uiScale) * 16}px`;
@@ -63,7 +71,7 @@ export const applyAppearance = ({ theme, accent, uiScale }) => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', `rgb(${bg})`);
 
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme, accent, uiScale }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ look, theme, accent, uiScale }));
     } catch {
         // Storage unavailable (private mode): appearance still applies for this session
     }
@@ -71,7 +79,8 @@ export const applyAppearance = ({ theme, accent, uiScale }) => {
 
 /** Applies the saved appearance and follows OS light/dark changes when set to System. */
 export const useAppearance = (enabled) => {
-    const { theme, accent, uiScale } = useStore(useShallow((s) => ({
+    const { look, theme, accent, uiScale } = useStore(useShallow((s) => ({
+        look: s.look,
         theme: s.theme,
         accent: s.accent,
         uiScale: s.uiScale,
@@ -79,7 +88,7 @@ export const useAppearance = (enabled) => {
 
     useEffect(() => {
         if (!enabled) return;
-        const appearance = { theme, accent, uiScale };
+        const appearance = { look, theme, accent, uiScale };
         applyAppearance(appearance);
         if (theme !== 'system') return;
 
@@ -87,5 +96,5 @@ export const useAppearance = (enabled) => {
         const onChange = () => applyAppearance(appearance);
         query.addEventListener('change', onChange);
         return () => query.removeEventListener('change', onChange);
-    }, [enabled, theme, accent, uiScale]);
+    }, [enabled, look, theme, accent, uiScale]);
 };

@@ -518,7 +518,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                 onMouseDown={(e) => { if (!e.target.closest('button')) e.preventDefault(); }}
                 onFocus={(e) => setFocused(e.target === e.currentTarget)}
                 onBlur={() => setFocused(false)}
-                className="flex-1 overflow-auto epg-grid-container custom-scrollbar focus-visible:ring-0 focus-visible:ring-offset-0"
+                className="dock-room flex-1 overflow-auto epg-grid-container custom-scrollbar focus-visible:ring-0 focus-visible:ring-offset-0"
             >
                 <div className="relative" style={{ width: layout.channelWidth + layout.timelineWidth }}>
                     {/* Timeline header - sticky to the top, scrolls sideways with the grid */}

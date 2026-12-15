@@ -124,7 +124,7 @@ const SeekBar = ({ current, duration, onSeek }) => {
             onPointerCancel={(e) => finish(e, false)}
             onPointerLeave={() => setHover(null)}
             onKeyDown={onKeyDown}
-            className="group absolute inset-x-0 -top-2 h-4 z-20 cursor-pointer touch-none outline-none"
+            className="group absolute inset-x-5 standard:inset-x-0 -top-2 h-4 z-20 cursor-pointer touch-none outline-none"
         >
             {/* The visible line sits on the bar's top edge; it thickens on hover, drag or focus */}
             <div className={`absolute inset-x-0 top-1/2 -translate-y-1/2 bg-tv-border transition-[height] ${active ? 'h-1.5' : 'h-0.5 group-hover:h-1.5 group-focus-visible:h-1.5'}`}>
@@ -231,9 +231,8 @@ const VideoBar = ({ kind }) => {
         <div
             role="region"
             aria-label="Video player"
-            // Wide screens: above the sidebar (z-50), so the seek bar's handle and time, which rise
-            // above the bar's top edge, aren't covered by it. Phones keep it under the sliding sidebar.
-            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface sm:pb-[env(safe-area-inset-bottom)] z-30 lg:z-[51]"
+            // A glass card floating over the page (see Dock).
+            className="glass relative flex-shrink-0 mx-2.5 rounded-[1.35rem] standard:rounded-none z-30 standard:mx-0 standard:border-t standard:border-tv-border standard:bg-tv-surface"
         >
             {/* How far through the movie or episode: click or drag it to jump */}
             {(kind === 'vod' || replay) && duration > 0 && (
