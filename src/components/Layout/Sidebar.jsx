@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, selectVisibleChannels } from '../../store/useStore';
+import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
 import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
 import { useVodStore, useVodAvailable, useFromSourcesOn } from '../../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
@@ -281,21 +281,7 @@ const Sidebar = () => {
 
     const filteredChannels = useMemo(() => {
         if (!isSidebarOpen) return [];
-        let base = channels;
-        if (currentGroup === 'Favorites') {
-            base = channels.filter(c => favoriteSet.has(c.name));
-        } else if (currentGroup !== 'All') {
-            base = channels.filter(c => c.group === currentGroup);
-        }
-
-        if (searchQuery) {
-            const q = searchQuery.toLowerCase();
-            base = base.filter(c =>
-                c.name.toLowerCase().includes(q) ||
-                (c.group && c.group.toLowerCase().includes(q))
-            );
-        }
-        return base;
+        return filterGuideChannels(channels, currentGroup, favoriteSet, searchQuery);
     }, [isSidebarOpen, channels, currentGroup, favoriteSet, searchQuery]);
 
     const hiddenSet = useMemo(() => new Set(hiddenGroups), [hiddenGroups]);

@@ -3,7 +3,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useVodStore, useFromSourcesOn } from '../../store/useVodStore';
 import { sortItems } from '../../utils/xtreamVod';
 import { useVodSources, useAddonItem, searchAll } from '../../utils/vodSources';
-import { mergeVersions } from '../../utils/vodTitles';
 import { findRow, rowEntries } from '../../utils/discovery';
 import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
 import PosterGrid from './PosterGrid';
@@ -92,9 +91,8 @@ const VodBrowser = ({ type }) => {
     const { items, loading, error, retry } = useSearch(sources, type, searching ? search : '');
 
     const shown = useMemo(() => {
-        // Copies of one title (HD, 4K, a media server's) show as one poster with versions.
-        // Search results keep the search's own order; only My list can be sorted.
-        if (searching) return mergeVersions(items);
+        // Search results come best match first (see searchAll); only My list can be sorted.
+        if (searching) return items;
         return sortItems(myList.filter((x) => x.type === type && isOn(x)), sort);
     }, [items, myList, searching, sort, type, isOn]);
 

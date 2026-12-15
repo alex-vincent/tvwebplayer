@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { idbPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
+import { matcher } from '../utils/searchMatch';
 
 const OLD_EPG_KEY = 'iptv-epg'; // before there could be several playlists
 /** Where a playlist's guide is saved. */
@@ -275,7 +276,7 @@ export const selectRadioStations = (s) => {
     return result;
 };
 
-/** The channels the TV guide lists for a category and search, in guide order. */
+/** The channels the TV guide and sidebar list for a category and search, in guide order. */
 export const filterGuideChannels = (channels, currentGroup, favoriteSet, searchQuery) => {
     let base = channels;
     if (currentGroup === 'Favorites') {
@@ -284,11 +285,8 @@ export const filterGuideChannels = (channels, currentGroup, favoriteSet, searchQ
         base = channels.filter(c => c.group === currentGroup);
     }
     if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        base = base.filter(c =>
-            c.name.toLowerCase().includes(q) ||
-            (c.group && c.group.toLowerCase().includes(q))
-        );
+        const matches = matcher(searchQuery);
+        base = base.filter((c) => matches(c.name, c.group));
     }
     return base;
 };

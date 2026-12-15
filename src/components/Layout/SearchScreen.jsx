@@ -3,7 +3,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { useVodSources, searchAll } from '../../utils/vodSources';
-import { displayName, mergeVersions } from '../../utils/vodTitles';
+import { displayName } from '../../utils/vodTitles';
+import { matcher, rankChannels } from '../../utils/searchMatch';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
 import { Poster, RatingBadge, posterThumb } from '../Vod/PosterGrid';
 import { useSearchTerm, tooShort } from '../../utils/useSearchTerm';
@@ -44,8 +45,6 @@ const saveRecent = (query) => {
     const list = [q, ...loadRecent().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* private mode */ }
 };
-
-const normalize = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const SCOPES = [
     { id: 'live', label: 'Live TV', icon: Tv },
@@ -162,17 +161,8 @@ const SearchScreen = () => {
     const shownTerm = short ? '' : term;
     const liveResults = useMemo(() => {
         if (scope !== 'live' || !term) return [];
-        const words = normalize(term).split(/\s+/).filter(Boolean);
-        const first = normalize(words[0]);
-        const hits = [];
-        for (const c of channels) {
-            const name = normalize(c.name);
-            if (words.every((w) => name.includes(w) || normalize(c.group).includes(w))) hits.push(c);
-            if (hits.length >= 400) break;
-        }
-        // Names that start with the search come first
-        hits.sort((a, b) => Number(!normalize(a.name).startsWith(first)) - Number(!normalize(b.name).startsWith(first)));
-        return hits.slice(0, LIVE_LIMIT);
+        const matches = matcher(term);
+        return rankChannels(channels.filter((c) => matches(c.name, c.group)), term).slice(0, LIVE_LIMIT);
     }, [scope, term, channels]);
 
     // Movies & series: search every source, a moment after typing stops. A slower, older search
@@ -186,8 +176,7 @@ const SearchScreen = () => {
         setVod((v) => ({ ...v, loading: true, error: null }));
         searchAll(sources, scope, term).then(({ items, errors }) => {
             if (cancelled) return;
-            // Copies of one title (HD, 4K, a media server's) are one result
-            setVod({ items: mergeVersions(items).slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: term });
+            setVod({ items: items.slice(0, 150), loading: false, error: !items.length && errors.length ? errors.join('; ') : null, for: term });
         });
         return () => { cancelled = true; };
     }, [scope, term, sources]);
@@ -215,8 +204,8 @@ const SearchScreen = () => {
     const groups = useStore((s) => s.groups);
     const matchingGroups = useMemo(() => {
         if (scope !== 'live' || !term) return [];
-        const nq = normalize(term);
-        return groups.filter((g) => g !== 'All' && normalize(g).includes(nq)).slice(0, 6);
+        const matches = matcher(term);
+        return groups.filter((g) => g !== 'All' && matches(g)).slice(0, 6);
     }, [scope, term, groups]);
 
     const pickGroup = (group) => {

@@ -5,6 +5,7 @@ import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
 import ScrollRow from '../Shared/ScrollRow';
 import { useSearchTerm } from '../../utils/useSearchTerm';
+import { matcher } from '../../utils/searchMatch';
 import {
     stationLogos, rememberSiriusXmLogo, looksLikeSiriusXm, loadSiriusXmChannels, siriusXmChannelFor,
     subscribeSiriusXm, siriusXmVersion, genreLabel,
@@ -230,12 +231,11 @@ const RadioView = () => {
         let base = activeGroup === 'Favorites' ? favoriteStations : stations;
         if (activeSource !== 'All') base = base.filter((s) => s.group === activeSource);
         if (activeGenre) base = base.filter((s) => details.get(s.url)?.genres.includes(activeGenre));
-        const q = term.toLowerCase();
-        if (q) {
+        if (term) {
+            const matches = matcher(term);
             base = base.filter((s) => {
                 const song = songOf(s);
-                return s.name.toLowerCase().includes(q) || s.group?.toLowerCase().includes(q)
-                    || song?.title.toLowerCase().includes(q) || (song?.artist || '').toLowerCase().includes(q);
+                return matches(s.name, s.group, song?.title, song?.artist);
             });
         }
         // Numbered SiriusXM channels first, by number; the rest after them, in playlist order
