@@ -25,6 +25,24 @@ const withAddonCopy = (item, addons) => {
         year: item.year, rating: item.rating, tmdb: item.tmdb || null, imdb: item.imdb || null,
     }];
 };
+
+/**
+ * Watch history and My list entries from the IPTV provider. Its ids only mean something on that
+ * provider (movie 12 is another film on the next one), so they go with the playlist; those from
+ * media servers and addons are the same whichever playlist is in use.
+ */
+const fromProvider = (x) => (x.series?.source || x.source || 'xtream') === 'xtream';
+
+/** The playlist in use's part of the movies & series state, to keep while another is in use. */
+export const providerVodData = (s) => ({
+    progress: Object.fromEntries(Object.entries(s.progress).filter(([, e]) => fromProvider(e))),
+    // Groups are "series:<source>:<id>", or a movie's progress key (see resumeGroup)
+    hiddenResume: Object.fromEntries(Object.entries(s.hiddenResume).filter(([group]) => (group.startsWith('series:')
+        ? group.startsWith('series:xtream:')
+        : !s.progress[group] || fromProvider(s.progress[group])))),
+    myList: s.myList, // whole, to put its titles back where they were
+});
+
 /** Past this share of the runtime a title counts as watched. */
 export const WATCHED_AT = 0.92;
 
@@ -46,6 +64,7 @@ export const useVodStore = create(
             detail: null, // { type, id, name, poster } of the open movie/series page
             playing: null, // what the VOD player is playing, see playVod
             vodMinimized: false, // playing in the bar at the bottom while you browse
+            playlistId: null, // the playlist that the provider's entries below belong to
             progress: {}, // { 'movie:1' | 'episode:9': { pos, dur, updated, ...title info } }
             myList: [], // [{ type, id, source, name, poster, year, rating }]
             hiddenResume: {}, // { 'series:12' | 'movie:3': time } taken off Continue watching (until watched again)
@@ -159,6 +178,24 @@ export const useVodStore = create(
                 delete progress[key];
                 return { progress };
             }),
+            /** Swaps the provider's history and My list titles for another playlist's (saved: its providerVodData, if any). */
+            setPlaylist: (playlistId, saved) => set((s) => {
+                if (!s.playlistId) return { playlistId }; // none was in use: it takes on the history from before signing out
+                const mine = providerVodData(s);
+                const without = (all, some) => Object.fromEntries(Object.entries(all).filter(([k]) => !(k in some)));
+                const key = (x) => `${x.source || 'xtream'}|${vodKey(x.type, x.id)}`;
+                const others = s.myList.filter((x) => !fromProvider(x));
+                const keep = new Set(others.map(key));
+                const list = (saved?.myList || []).filter((x) => fromProvider(x) || keep.has(key(x)));
+                const listed = new Set(list.map(key));
+                return {
+                    playlistId,
+                    progress: { ...without(s.progress, mine.progress), ...saved?.progress },
+                    hiddenResume: { ...without(s.hiddenResume, mine.hiddenResume), ...saved?.hiddenResume },
+                    myList: [...others.filter((x) => !listed.has(key(x))), ...list],
+                    detail: null,
+                };
+            }),
             clearProgress: () => set({ progress: {}, hiddenResume: {} }),
 
             /** Marks titles watched: entries are play items (see playVod), saved as played to the end. */
@@ -210,6 +247,7 @@ export const useVodStore = create(
                 section: s.section,
                 category: s.category,
                 sort: s.sort,
+                playlistId: s.playlistId,
                 progress: s.progress,
                 myList: s.myList,
                 hiddenResume: s.hiddenResume,

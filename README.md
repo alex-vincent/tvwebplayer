@@ -9,6 +9,7 @@ A premium, web-based IPTV player with a "10-foot UI" experience, designed for bo
 ## ✨ Features
 
 - **📡 M3U & Xtream Support**: Full support for standard M3U playlists and Xtream Codes API (Server/User/Pass).
+- **🔀 Several Playlists**: Save as many Xtream, M3U and Stalker playlists as you like and switch between them from the top bar (from the sidebar on phones and tablets) or in Settings. Each keeps its own favorites, categories, guide and watch history.
 - **🧩 Stremio Addons**: Add Stremio addons by their manifest link (Settings → Stremio addons) for extra movie and episode streams and for subtitles. Titles on your rows that your library doesn't have play from them too. Only direct links play in a browser, so torrent results are hidden: use addons set up with a debrid service. To ship addons with the app, list their manifest links in `VITE_STREMIO_ADDONS` (see `.env.example`). That value is built into the public JavaScript, so don't put private keys in it for a public site.
 - **⭐ Local Favorites**: Save your favorite channels locally in your browser.
 - **🔍 Unified Search**: Tivimate-style search bar to filter channels across all categories in real-time.
@@ -54,7 +55,7 @@ A premium, web-based IPTV player with a "10-foot UI" experience, designed for bo
 
 ## 📖 Usage
 
-1. **Load Playlist**: Click "Settings & Playlist" in the sidebar to add your M3U URL or Xtream Codes credentials.
+1. **Load Playlist**: Open Settings (the gear in the top bar) to add your M3U URL or Xtream Codes credentials. Add more there too, and switch from the playlist name in the top bar.
 2. **Browse Channels**: Use the sidebar to filter by category or search for specific channels.
 3. **Watch**: Click on any channel to start streaming.
 4. **EPG**: The EPG grid automatically loads program guide data from your Xtream provider's XMLTV feed and refreshes every 8 hours.

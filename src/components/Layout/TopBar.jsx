@@ -3,8 +3,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { useVodStore, useVodAvailable } from '../../store/useVodStore';
 import { focusSearchInput } from './SearchScreen';
+import PlaylistMenu from './PlaylistMenu';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
-import { Monitor, PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Server, Globe, Trophy, Radio } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Trophy, Radio } from 'lucide-react';
 
 const SECTIONS = [
     { id: 'live', label: 'Live TV', icon: Tv, needs: 'channels' },
@@ -28,18 +29,9 @@ const IconButton = ({ label, onClick, active, children }) => (
     </button>
 );
 
-/** Which playlist source is in use, for the account chip. */
-const useSource = () => useStore(useShallow((s) => {
-    const host = (url) => { try { return new URL(url).host; } catch { return url || ''; } };
-    if (s.xtreamCredentials?.url) return { kind: 'Xtream Codes', name: host(s.xtreamCredentials.url), icon: Server };
-    if (s.stalkerCredentials?.url) return { kind: 'Stalker portal', name: host(s.stalkerCredentials.url), icon: Monitor };
-    if (s.channels.length) return { kind: 'M3U playlist', name: `${s.channels.length.toLocaleString()} channels`, icon: Globe };
-    return null;
-}));
-
 /**
  * Always-visible bar across the top: sidebar toggle and name; Live TV / Sports / Radio / Movies / Series;
- * the account in use, search and settings.
+ * the playlist in use (and switching to another), search and settings.
  */
 const TopBar = () => {
     const { isSidebarOpen, toggleSidebar, forceShowPlaylistManager } = useStore(useShallow((s) => ({
@@ -56,7 +48,6 @@ const TopBar = () => {
     const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable
         : s.needs === 'radio' ? hasRadio
             : hasChannels && (s.id !== 'sports' || sportsEnabled)));
-    const source = useSource();
     const activeSection = forceShowPlaylistManager ? null : section;
     // The pill follows the mouse: it leaves the selected tab for the one pointed at and slides back on the way out.
     // Mouse only, so a tap on a phone doesn't leave the pill stuck on a tab.
@@ -123,19 +114,7 @@ const TopBar = () => {
 
             {/* Right: account, search, settings */}
             <div className="flex items-center justify-end gap-1 min-w-0 flex-1">
-                {source && (
-                    <button
-                        onClick={openSettings}
-                        title={`${source.kind}: ${source.name}. Open settings`}
-                        className="hidden lg:flex items-center gap-2 min-w-0 max-w-[14rem] px-2.5 py-1 mr-1 rounded-lg hover:bg-tv-hover transition text-left"
-                    >
-                        <source.icon size={15} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 leading-tight">
-                            <span className="block text-[0.8125rem] font-medium text-tv-text truncate">{source.name}</span>
-                            <span className="block text-[0.6875rem] text-tv-subtle truncate">{source.kind}</span>
-                        </span>
-                    </button>
-                )}
+                <PlaylistMenu onManage={openSettings} />
                 <IconButton
                     label="Search ( / )"
                     onClick={() => {

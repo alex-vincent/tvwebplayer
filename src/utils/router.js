@@ -105,15 +105,15 @@ const routeFor = (view) => {
     if (view === 'live') {
         const channel = s.selectedChannel;
         const query = s.currentGroup && s.currentGroup !== 'All' ? `?group=${enc(s.currentGroup)}` : '';
-        return { url: `/live${channel ? `/${enc(channelKey(channel))}` : ''}${query}`, state: channel ? { channel } : null };
+        return { url: `/live${channel ? `/${enc(channelKey(channel))}` : ''}${query}`, state: channel ? { channel, playlist: s.activePlaylistId } : null };
     }
     if (v.playing && !v.vodMinimized) {
         const title = playedTitle(v.playing);
-        return { url: `/${SEGMENT[title.type]}/${enc(title.source)}/${enc(title.id)}/watch`, state: { playing: v.playing, detail: savedDetail(v.detail) } };
+        return { url: `/${SEGMENT[title.type]}/${enc(title.source)}/${enc(title.id)}/watch`, state: { playing: v.playing, detail: savedDetail(v.detail), playlist: s.activePlaylistId } };
     }
     if (v.detail) {
         const type = isVod(v.detail.type) ? v.detail.type : view;
-        return { url: `/${SEGMENT[type]}/${enc(v.detail.source || 'xtream')}/${enc(v.detail.id)}`, state: { detail: savedDetail(v.detail) } };
+        return { url: `/${SEGMENT[type]}/${enc(v.detail.source || 'xtream')}/${enc(v.detail.id)}`, state: { detail: savedDetail(v.detail), playlist: s.activePlaylistId } };
     }
     const base = `/${SEGMENT[view]}`;
     const search = v.search.trim();
@@ -150,9 +150,20 @@ export const parseRoute = (url) => {
     }
 };
 
+/**
+ * A page of the playlist in use before you switched (Back goes there): its channel and title ids
+ * mean something else on this one, so show the guide, or the Movies or Series home, instead.
+ */
+const withoutOtherPlaylist = (route, state) => {
+    if (!state?.playlist || state.playlist === useStore.getState().activePlaylistId) return route;
+    if (route.view === 'live') return { ...route, channel: null };
+    return route.detail?.source === 'xtream' ? { view: route.view, category: null } : route;
+};
+
 /** Shows the page an address asks for. state: the history entry's (see routeFor), if any. */
-const applyRoute = (route, state) => {
-    if (!route) return;
+const applyRoute = (asked, state) => {
+    if (!asked) return;
+    const route = withoutOtherPlaylist(asked, state);
     const store = useStore.getState();
     const vod = useVodStore.getState();
 

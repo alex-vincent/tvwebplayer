@@ -152,7 +152,7 @@ const xtreamSource = (creds) => ({
     // small range request each). Also whether this page can load the link at all (blocked: an
     // http:// server the relay can't help with, on the web version), and read the file (engine:
     // false when it may not, so Dolby/DTS audio in an MKV can't be converted here).
-    fileInfo: (type, id, ext) => cached(`xtream|file|${type}|${id}|${ext}`, async () => {
+    fileInfo: (type, id, ext) => cached(`xtream|file|${creds.url}|${creds.user}|${type}|${id}|${ext}`, async () => {
         const direct = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
         const media = type === 'movie' ? (await xtream.fetchMovieInfo(creds, id).catch(() => null))?.media : xtream.episodeMediaOf(id);
         const provided = fromXtream(media, ext);
@@ -160,7 +160,7 @@ const xtreamSource = (creds) => ({
         const { url, blocked, reason } = await reachableLink(direct);
         if (blocked) {
             // The relay said no: it may be busy only for now, so ask again next time
-            if (reason) cache.delete(`xtream|file|${type}|${id}|${ext}`);
+            if (reason) cache.delete(`xtream|file|${creds.url}|${creds.user}|${type}|${id}|${ext}`);
             return { ...described(null), blocked: true, blockedReason: reason };
         }
         const size = await probeSize(url);

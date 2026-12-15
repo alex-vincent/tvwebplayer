@@ -54,6 +54,7 @@ const WatchPage = ({ channel }) => {
     const searchQuery = useStore((s) => s.searchQuery);
     const visibleChannels = useStore(selectVisibleChannels);
     const favorites = useStore((s) => s.favorites);
+    const playlistId = useStore((s) => s.activePlaylistId);
     const [minimized, setMinimized] = useState(false); // phone mini player (bottom right)
     const swipe = useRef(null);
     const hasVideo = !!channel;
@@ -396,7 +397,8 @@ const WatchPage = ({ channel }) => {
                 style={portrait ? undefined : { height: size.height ? size.height - mini.h : '100%' }}
                 aria-label="TV guide"
             >
-                <EPGGrid activeChannel={channel} onSelect={playChannel} />
+                {/* key: another playlist starts its own guide (scroll, loading, errors) */}
+                <EPGGrid key={playlistId} activeChannel={channel} onSelect={playChannel} />
             </section>
         </div>
     );
