@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
-import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useVodStore, useVodAvailable, useFromSourcesOn } from '../../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
 import { rowsFor, useTmdbReady } from '../../utils/discovery';
 import { focusSearchInput } from './SearchScreen';
@@ -107,9 +107,10 @@ const NavItem = ({ active, hovered, label, onClick, count, rowProps }) => (
  */
 const HOME_ID = '\u0000home'; // Home has no category id; this stands in for it in the pill
 const VodCategoryNav = ({ type, onPick }) => {
+    const isOn = useFromSourcesOn();
     const { categoryId, myListCount, onBrowse, settings } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type],
-        myListCount: s.myList.filter((x) => x.type === type).length,
+        myListCount: s.myList.filter((x) => x.type === type && isOn(x)).length,
         onBrowse: !s.detail && (!s.playing || s.vodMinimized) && !s.search,
         settings: s.discover,
     })));

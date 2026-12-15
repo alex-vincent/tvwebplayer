@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchXtreamAccount } from '../../utils/xtreamClient';
-import { RefreshCw } from 'lucide-react';
-
-const STATUS_STYLES = {
-    active: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
-    expired: 'bg-red-500/15 text-tv-danger border-red-500/30',
-    other: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
-};
+import { StatusBadge, CheckAgainButton } from './formParts';
 
 const formatDate = (ms) => new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 
@@ -41,7 +35,7 @@ export const useXtreamAccount = (credentials) => {
     return { ...state, reload: load };
 };
 
-const accountStatusKey = (account) => (/^active$/i.test(account.status) ? 'active' : /expired/i.test(account.status) ? 'expired' : 'other');
+const accountTone = (account) => (/^active$/i.test(account.status) ? 'good' : /expired/i.test(account.status) ? 'bad' : 'warn');
 
 /** "Active", "Expired"…, with a refresh button that checks the account again. */
 export const AccountBadge = ({ state }) => {
@@ -49,20 +43,9 @@ export const AccountBadge = ({ state }) => {
     return (
         <span className="inline-flex items-center gap-1">
             {account && (
-                <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[0.6875rem] font-semibold ${STATUS_STYLES[accountStatusKey(account)]}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
-                    {account.status}{account.isTrial ? ' · Trial' : ''}
-                </span>
+                <StatusBadge tone={accountTone(account)}>{account.status}{account.isTrial ? ' · Trial' : ''}</StatusBadge>
             )}
-            <button
-                onClick={reload}
-                disabled={loading}
-                aria-label="Check account again"
-                title={checkedAt ? `Account checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Click to check again.` : 'Check account'}
-                className="p-1 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-60"
-            >
-                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            </button>
+            <CheckAgainButton label="Check account again" what="Account" checkedAt={checkedAt} loading={loading} onClick={reload} />
         </span>
     );
 };

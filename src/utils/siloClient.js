@@ -112,9 +112,16 @@ const call = async (session, path, { method = 'GET', params, body, profile = tru
     return text ? JSON.parse(text) : null;
 };
 
-const refresh = async (session) => {
-    const data = await call({ url: session.url }, '/auth/refresh', { method: 'POST', body: { refresh_token: session.refreshToken }, profile: false, retried: true });
-    return { accessToken: data.access_token, refreshToken: data.refresh_token || session.refreshToken };
+// One refresh at a time per token: requests that find it expired together share the new one
+const refreshing = new Map(); // refresh token -> Promise
+const refresh = (session) => {
+    const token = session.refreshToken;
+    if (!refreshing.has(token)) {
+        refreshing.set(token, call({ url: session.url }, '/auth/refresh', { method: 'POST', body: { refresh_token: token }, profile: false, retried: true })
+            .then((data) => ({ accessToken: data.access_token, refreshToken: data.refresh_token || token }))
+            .finally(() => refreshing.delete(token)));
+    }
+    return refreshing.get(token);
 };
 
 /**
@@ -428,6 +435,8 @@ export const siloApi = (server, sourceId, onSession) => {
 
     return {
         libraries,
+        /** Asks for one title: fails when the server is down or the sign-in is no longer good. */
+        ping: () => get('/catalog', { limit: 1, skip_total: 'true' }),
 
         items: async (type, libraryId) => (await catalog({ library_id: libraryId, type, sort: 'title' })).map(card),
 

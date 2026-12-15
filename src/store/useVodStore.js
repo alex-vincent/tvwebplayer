@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { idbPersistStorage } from '../utils/idbStorage';
@@ -43,6 +44,12 @@ export const providerVodData = (s) => ({
     myList: s.myList, // whole, to put its titles back where they were
 });
 
+/** The media servers in use: those not turned off in Settings. */
+export const serversOn = (servers) => (servers || []).filter((x) => !x.off);
+
+/** Whether a title, play item or watch history entry comes from one of these sources. */
+const isFrom = (x, sourceIds) => sourceIds.includes(x?.series?.source || x?.source || 'xtream');
+
 /** Past this share of the runtime a title counts as watched. */
 export const WATCHED_AT = 0.92;
 
@@ -73,7 +80,7 @@ export const useVodStore = create(
             discover: { tmdbKey: '', region: '', showMissing: false, showRecent: false, rows: { movie: null, series: null }, customLists: [] },
             stremioAddons: [], // Stremio addons, in the order they're asked: see utils/stremio.js (toAddon)
             stremioPresetsAdded: [], // manifest links from VITE_STREMIO_ADDONS already added once (see stremioPresets.js)
-            mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }
+            mediaServers: [], // Jellyfin: { id, kind: 'jellyfin', name, url, userId, userName, token }; Silo: { id, kind: 'silo', name, url, userName, profileId, profileName, profileToken (PIN-locked profiles), accessToken, refreshToken }; off: true while turned off
 
             addMediaServer: (server) => set((s) => ({
                 mediaServers: [...s.mediaServers.filter((x) => !(x.url === server.url && x.userId === server.userId)), server],
@@ -98,6 +105,16 @@ export const useVodStore = create(
                 return { stremioAddons: list };
             }),
             removeMediaServer: (id) => set((s) => ({ mediaServers: s.mediaServers.filter((x) => x.id !== id) })),
+            // Off: kept, with its sign-in, but its titles are hidden. What's open or playing from it closes.
+            setMediaServerOn: (id, on) => set((s) => {
+                const from = [`server:${id}`];
+                const open = s.detail && [s.detail, ...(s.detail.versions || [])].some((x) => isFrom(x, from));
+                return {
+                    mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, off: !on } : x)),
+                    ...(!on && open ? { detail: null } : {}),
+                    ...(!on && s.playing && isFrom(s.playing, from) ? { playing: null, vodMinimized: false } : {}),
+                };
+            }),
             // Silo refreshes its tokens; keep the new ones without changing anything else
             updateMediaServer: (id, patch) => set((s) => ({ mediaServers: s.mediaServers.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
 
@@ -295,10 +312,19 @@ export const continueWatching = (progress, hidden = {}) => {
         .filter((e) => (e.finished ? !!e.series : e.pos > 30));
 };
 
+/**
+ * A filter for saved titles (My list, watch history) that leaves out those from media servers
+ * turned off; they're back when the server is.
+ */
+export const useFromSourcesOn = () => {
+    const off = useVodStore((s) => s.mediaServers.filter((x) => x.off).map((x) => `server:${x.id}`).join('|'));
+    return useCallback((x) => !off || !isFrom(x, off.split('|')), [off]);
+};
+
 /** Whether Movies & Series can be shown: enabled in settings, with an Xtream login, a media server or a Stremio addon with streams. */
 export const useVodAvailable = () => {
     const enabled = useVodStore((s) => s.vodEnabled);
-    const hasServers = useVodStore((s) => s.mediaServers.length > 0);
+    const hasServers = useVodStore((s) => serversOn(s.mediaServers).length > 0);
     const hasAddons = useVodStore((s) => s.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream')));
     const hasXtream = useStore((s) => !!s.xtreamCredentials);
     return enabled && (hasXtream || hasServers || hasAddons);

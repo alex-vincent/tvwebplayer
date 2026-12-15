@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../store/useStore';
-import { useVodStore, WATCHED_AT } from '../store/useVodStore';
+import { useVodStore, serversOn, WATCHED_AT } from '../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../components/Vod/vodShared';
 
 /**
@@ -67,7 +67,7 @@ const playedTitle = (item) => (item.type === 'episode' && item.series
 export const appView = (s, v) => {
     const hasChannels = s.channels.length > 0;
     // Media servers, or Stremio addons with streams: movies and series without a TV playlist
-    const hasServers = v.mediaServers.length > 0 || v.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream'));
+    const hasServers = serversOn(v.mediaServers).length > 0 || v.stremioAddons.some((a) => a.resources?.some((r) => r.name === 'stream'));
     const vodAvailable = v.vodEnabled && (!!s.xtreamCredentials || hasServers);
     const hasRadio = v.radioEnabled && selectRadioStations(s).length > 0;
     if (s.forceShowPlaylistManager || (!hasChannels && !hasRadio && !(hasServers && vodAvailable))) return 'settings';

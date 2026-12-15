@@ -8,7 +8,7 @@
  */
 import { useMemo } from 'react';
 import { useStore } from '../store/useStore';
-import { useVodStore } from '../store/useVodStore';
+import { useVodStore, serversOn } from '../store/useVodStore';
 import * as xtream from './xtreamVod';
 import * as jellyfin from './jellyfinClient';
 import { siloApi } from './siloClient';
@@ -252,6 +252,34 @@ const serverSource = (server) => {
     };
 };
 
+const CHECK_TIMEOUT_MS = 15000;
+
+/**
+ * Asks a media server for one title, as browsing does, to see that it answers and still takes
+ * the saved sign-in: { status: 'ok' | 'signin' | 'down', message? }.
+ */
+export const checkServer = async (server) => {
+    const ask = server.kind === 'silo' && server.accessToken
+        ? siloApi(server, `server:${server.id}`, (tokens) => useVodStore.getState().updateMediaServer(server.id, tokens)).ping
+        : () => jellyfin.ping(server);
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`No answer after ${CHECK_TIMEOUT_MS / 1000} seconds.`)), CHECK_TIMEOUT_MS);
+    });
+    try {
+        await Promise.race([ask(), timeout]);
+        return { status: 'ok' };
+    } catch (err) {
+        if (err.problem === 'profile_verification_required') return { status: 'signin', message: err.message };
+        if (err.status === 401) return { status: 'signin', message: 'The server no longer accepts the saved sign-in. Add it again to sign back in.' };
+        // fetch says only "Failed to fetch" when nothing answers, or the answer isn't for this site
+        if (err instanceof TypeError) return { status: 'down', message: 'Couldn\'t reach the server. It may be offline, or not allow requests from this site.' };
+        return { status: 'down', message: err.message || 'The server didn\'t answer.' };
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 /* ---------- Stremio addons ---------- */
 
 const ADDON_STREAMS_TTL = 15 * 60 * 1000;
@@ -340,7 +368,7 @@ const withSoundCheck = (source) => (source.fileVersions
 
 export const buildSources = (creds, servers, addonList) => [
     ...(creds?.url ? [xtreamSource(creds)] : []),
-    ...(servers || []).map(serverSource),
+    ...serversOn(servers).map(serverSource),
     ...(streamingAddons(addonList).length ? [addonSource(addonList)] : []),
 ].map(withSoundCheck);
 

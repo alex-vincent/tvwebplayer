@@ -1,15 +1,15 @@
-import React, { useState, useEffect, useId, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo, useCallback, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import Playlists, { AddPlaylistForm } from './Playlists';
-import { Field, ErrorBox, PrimaryButton } from './formParts';
+import { Field, ErrorBox, PrimaryButton, StatusBadge, CheckAgainButton } from './formParts';
 import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
 import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
-import { SERVER_KINDS, forgetSavedCatalogs } from '../../utils/vodSources';
+import { SERVER_KINDS, forgetSavedCatalogs, checkServer } from '../../utils/vodSources';
 import { fetchAddon, configureUrl, usedResources, addonHost, manifestUrlOf } from '../../utils/stremio';
 import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
-import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useVodStore, useVodAvailable, serversOn } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
 import EpgSweep from '../Shared/EpgSweep';
@@ -191,9 +191,72 @@ const StorageStatus = () => {
 
 /* ---------- Media servers ---------- */
 
+/** Whether a media server works, checked when Settings opens and when it's turned on: { result, loading, checkedAt, reload }. */
+const useServerStatus = (id, on) => {
+    const [state, setState] = useState({ result: null, loading: on, checkedAt: null });
+    const latest = useRef(0); // only the last check asked for counts
+    const reload = useCallback(async () => {
+        const check = ++latest.current;
+        setState((s) => ({ ...s, loading: true }));
+        // As saved now: Silo's sign-in tokens change while the page is open
+        const server = useVodStore.getState().mediaServers.find((x) => x.id === id);
+        const result = server ? await checkServer(server) : null;
+        if (check === latest.current) setState({ result, loading: false, checkedAt: Date.now() });
+    }, [id]);
+    useEffect(() => {
+        if (on) reload();
+        else setState({ result: null, loading: false, checkedAt: null });
+        return () => { latest.current += 1; };
+    }, [on, reload]);
+    return { ...state, reload };
+};
+
+const SERVER_STATUS = { ok: ['good', 'Working'], signin: ['warn', 'Sign-in needed'], down: ['bad', 'Not responding'] };
+
+const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
+
+/** One media server: its status light, the switch that turns it on or off, and remove. */
+const ServerRow = ({ server, onToggle, onRemove }) => {
+    const on = !server.off;
+    const { result, loading, checkedAt, reload } = useServerStatus(server.id, on);
+    const [tone, statusName] = !on ? ['off', 'Off'] : SERVER_STATUS[result?.status] || ['off', 'Checking…'];
+    return (
+        <li className="flex items-center gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
+            <HardDrive size={18} className={`flex-shrink-0 ${on ? 'text-tv-accent-fg' : 'text-tv-subtle'}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <p className={`text-sm font-medium truncate ${on ? 'text-tv-text' : 'text-tv-muted'}`}>{server.name}</p>
+                    <span className="inline-flex items-center gap-1">
+                        <span role="status"><StatusBadge tone={tone}>{statusName}</StatusBadge></span>
+                        {on && <CheckAgainButton label={`Check ${server.name} again`} what="Server" checkedAt={checkedAt} loading={loading} onClick={reload} />}
+                    </span>
+                </div>
+                <p className="mt-0.5 text-xs text-tv-subtle truncate">
+                    {SERVER_KINDS[server.kind]} · {hostOf(server.url)} · {server.userName}{server.profileName ? ` (${server.profileName})` : ''}
+                </p>
+                {on && result?.message && <p className={`mt-1 text-xs ${tone === 'warn' ? 'text-amber-500' : 'text-tv-danger'}`}>{result.message}</p>}
+            </div>
+            <SwitchButton
+                checked={on}
+                onChange={onToggle}
+                label={`Use ${server.name}`}
+                title={on ? 'Turn off: hides its movies and series, keeps the sign-in' : 'Turn on'}
+            />
+            <button
+                onClick={onRemove}
+                aria-label={`Remove ${server.name}`}
+                title="Remove"
+                className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition"
+            >
+                <XIcon size={16} />
+            </button>
+        </li>
+    );
+};
+
 const MediaServers = () => {
-    const { servers, addMediaServer, removeMediaServer } = useVodStore(useShallow((s) => ({
-        servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer,
+    const { servers, addMediaServer, removeMediaServer, setMediaServerOn } = useVodStore(useShallow((s) => ({
+        servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer, setMediaServerOn: s.setMediaServerOn,
     })));
     const [kind, setKind] = useState('silo');
     const [form, setForm] = useState({ url: '', user: '', pass: '', pin: '' });
@@ -257,30 +320,17 @@ const MediaServers = () => {
         removeMediaServer(server.id);
     };
 
-    const host = (url) => { try { return new URL(url).host; } catch { return url; } };
-
     return (
         <div className="space-y-4">
             {servers.length > 0 && (
                 <ul className="space-y-2">
                     {servers.map((server) => (
-                        <li key={server.id} className="flex items-center gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
-                            <HardDrive size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
-                            <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium text-tv-text truncate">{server.name}</p>
-                                <p className="text-xs text-tv-subtle truncate">
-                                    {SERVER_KINDS[server.kind]} · {host(server.url)} · {server.userName}{server.profileName ? ` (${server.profileName})` : ''}
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => remove(server)}
-                                aria-label={`Remove ${server.name}`}
-                                title="Remove"
-                                className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition"
-                            >
-                                <XIcon size={16} />
-                            </button>
-                        </li>
+                        <ServerRow
+                            key={server.id}
+                            server={server}
+                            onToggle={(on) => setMediaServerOn(server.id, on)}
+                            onRemove={() => remove(server)}
+                        />
                     ))}
                 </ul>
             )}
@@ -728,14 +778,17 @@ const Switch = ({ checked, onChange, label, description, disabled }) => {
     );
 };
 
-const SwitchButton = ({ id, checked, onChange, disabled }) => (
+// label: its name, when no <label> points at it
+const SwitchButton = ({ id, checked, onChange, disabled, label, title }) => (
     <button
         id={id}
         role="switch"
+        aria-label={label}
+        title={title}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-field border border-tv-border'}`}
+        className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-hover border border-tv-border'}`}
     >
         <span className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full shadow transition-all ${checked ? 'left-6 bg-tv-on-accent' : 'left-1 bg-white'}`} />
     </button>
@@ -762,7 +815,7 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
     } = useVodStore(useShallow((s) => ({
         vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, sportsEnabled: s.sportsEnabled, setSportsEnabled: s.setSportsEnabled,
         radioEnabled: s.radioEnabled, setRadioEnabled: s.setRadioEnabled,
-        progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
+        progress: s.progress, clearProgress: s.clearProgress, serverCount: serversOn(s.mediaServers).length,
     })));
     const hasVodSource = hasXtreamLogin || serverCount > 0; // any source of movies & series
     const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
@@ -1225,7 +1278,7 @@ const PlaylistManager = () => {
                 )}
 
                 {/* Media servers */}
-                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too.">
+                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too. Turn one off to hide its titles without removing it.">
                     <MediaServers />
                 </Section>
 

@@ -425,7 +425,8 @@ const VodPlayer = ({ item, mini = false }) => {
 
     // Every copy of the title, and for the one playing each of its files when it has several
     const sourceOptions = useMemo(() => {
-        const listed = item.copies || item.series?.copies || [];
+        // Not those of a media server removed or turned off since: they can't play
+        const listed = (item.copies || item.series?.copies || []).filter((c) => getSource(c.source));
         const here = { source: sourceId || 'xtream', id: item.series ? item.series.id : item.id };
         const copies = listed.some((c) => copyKey(c.source, c.id) === currentCopy) ? listed : [here, ...listed];
         const playingFile = item.fileId || chosenFile.current?.fileId || files[0]?.fileId;

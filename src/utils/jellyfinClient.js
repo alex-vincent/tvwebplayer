@@ -46,7 +46,7 @@ const request = async (server, path, { method = 'GET', params, body, token = ser
         },
         body: body ? JSON.stringify(body) : undefined,
     });
-    if (response.status === 401) throw new Error('The server rejected the sign-in. Check the username and password.');
+    if (response.status === 401) throw Object.assign(new Error('The server rejected the sign-in. Check the username and password.'), { status: 401 });
     if (!response.ok) throw new Error(`Server returned ${response.status}`);
     const text = await response.text();
     return text ? JSON.parse(text) : null;
@@ -184,6 +184,11 @@ export const items = async (server, sourceId, type, { parentId, search } = {}) =
     });
     return (data?.Items || []).map((item) => normalizeItem(server, sourceId, item));
 };
+
+/** Asks for one title: fails when the server is down or the sign-in is no longer good. */
+export const ping = (server) => request(server, `/Users/${server.userId}/Items`, {
+    params: { IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '1', EnableTotalRecordCount: 'false' },
+});
 
 const people = (item, kind) => (item.People || []).filter((p) => p.Type === kind).map((p) => p.Name).slice(0, 8).join(', ');
 const trailer = (item) => {
