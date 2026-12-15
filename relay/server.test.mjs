@@ -8,6 +8,7 @@ import { once } from 'node:events';
 const ORIGIN = 'https://app.example';
 const FILE = Buffer.from(Array.from({ length: 300000 }, (_, i) => i % 251));
 const children = [];
+const usagePorts = new Map(); // relay -> its usage report's port
 let provider;
 let providerPort;
 let relay; // allows the provider on 127.0.0.1
@@ -18,12 +19,14 @@ let openDownloads = 0;
 
 const startRelay = async (env) => {
     const child = spawn(process.execPath, [new URL('./server.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')], {
-        env: { ...process.env, PORT: '0', RELAY_SECRET: 'x'.repeat(40), ALLOWED_ORIGINS: ORIGIN, PROVIDER_HOSTS: '127.0.0.1,localhost,evil.test', ...env },
+        env: { ...process.env, PORT: '0', USAGE_PORT: '0', RELAY_SECRET: 'x'.repeat(40), ALLOWED_ORIGINS: ORIGIN, PROVIDER_HOSTS: '127.0.0.1,localhost,evil.test', ...env },
         stdio: ['ignore', 'pipe', 'inherit'],
     });
     children.push(child);
     const [line] = await once(child.stdout, 'data');
-    return `http://127.0.0.1:${String(line).match(/port (\d+)/)[1]}`;
+    const base = `http://127.0.0.1:${String(line).match(/port (\d+)/)[1]}`;
+    usagePorts.set(base, String(line).match(/usage on (\d+)/)[1]);
+    return base;
 };
 
 before(async () => {
@@ -134,6 +137,25 @@ test('set to *, takes any provider but still no other links or private addresses
     assert.equal((await open(`http://127.0.0.1:${providerPort}/admin`, { base: any })).status, 400);
     const anyStrict = await startRelay({ PROVIDER_HOSTS: '*' });
     assert.equal((await open(link('1.mp4'), { base: anyStrict })).status, 403);
+});
+
+test('reports who used how much, only on its own port and without logins', async () => {
+    const base = await startRelay({ ALLOW_PRIVATE: 'true' });
+    const watch = async (name, ip) => {
+        const { path } = await (await open(link(name), { base })).json();
+        await (await fetch(base + path, { headers: { 'X-Forwarded-For': ip } })).arrayBuffer();
+    };
+    await watch('1.mp4', '203.0.113.5');
+    await watch('1.mp4', '203.0.113.5');
+    await watch('2.mp4', '203.0.113.5');
+    await watch('1.mp4', '203.0.113.9');
+    await open(link('1.mp4'), { base, origin: 'https://other.example' });
+    const report = await (await fetch(`http://127.0.0.1:${usagePorts.get(base)}/`)).text();
+    assert.match(report, /Right now: 0 streams/);
+    assert.match(report, /2 viewers, at most 1 stream at once, 1 refused/);
+    assert.match(report, /203\.0\.113\.5 +0\.00 GB +2 titles +127\.0\.0\.1\n +203\.0\.113\.9 +0\.00 GB +1 title /);
+    assert.ok(!report.includes('secretpass'));
+    assert.equal((await fetch(`${base}/usage`)).status, 404);
 });
 
 test('refuses private addresses, by number or by name', async () => {

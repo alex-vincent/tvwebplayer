@@ -16,7 +16,8 @@
  *    another address, and the login inside the link never shows in URLs or logs
  *  - private and local addresses are refused, whatever a name or a redirect points to
  *
- * Nothing is stored: bytes are passed on as they arrive. No dependencies, only Node.
+ * Nothing is stored: bytes are passed on as they arrive. Who used how much is counted in memory for a
+ * week, readable only on the VPS itself (usage.sh). No dependencies, only Node.
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -33,7 +34,7 @@ const hostOf = (value) => {
     try { return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`).hostname; } catch { return null; }
 };
 
-const { PORT = '8080', RELAY_SECRET = '', UPSTREAM_USER_AGENT = '' } = process.env;
+const { PORT = '8080', USAGE_PORT = '8081', RELAY_SECRET = '', UPSTREAM_USER_AGENT = '' } = process.env;
 const ORIGINS = new Set(list(process.env.ALLOWED_ORIGINS));
 const HOSTS = new Set(list(process.env.PROVIDER_HOSTS).map(hostOf).filter(Boolean));
 const MAX_STREAMS = Number(process.env.MAX_STREAMS) || 40;
@@ -211,6 +212,58 @@ const openFile = async (link, { range, ifRange, userAgent }, signal) => {
     throw problem;
 };
 
+/* ---------- Usage ---------- */
+
+const USAGE_DAYS = 7;
+const MAX_VIEWERS_A_DAY = 5000;
+const days = new Map(); // "2026-12-14" (UTC) -> { viewers: ip -> { bytes, titles, providers }, peak, busy, refused }
+let streams = 0;
+
+const today = () => {
+    const date = new Date().toISOString().slice(0, 10);
+    if (!days.has(date)) {
+        days.set(date, { viewers: new Map(), peak: 0, busy: 0, refused: 0 });
+        if (days.size > USAGE_DAYS) days.delete(days.keys().next().value);
+    }
+    return days.get(date);
+};
+
+/** The viewer's address: Caddy puts it in X-Forwarded-For, replacing whatever the viewer sent there. */
+const viewerOf = (request) => String(request.headers['x-forwarded-for'] || request.socket.remoteAddress).split(',').pop().trim();
+
+const usageOf = (ip) => {
+    const { viewers } = today();
+    const who = viewers.has(ip) || viewers.size < MAX_VIEWERS_A_DAY ? ip : 'others';
+    if (!viewers.has(who)) viewers.set(who, { bytes: 0, titles: new Set(), providers: new Set() });
+    return viewers.get(who);
+};
+
+const countTitle = (ip, link) => {
+    const usage = usageOf(ip);
+    // A short hash, so the report's memory holds no logins
+    if (usage.titles.size < 1000) usage.titles.add(crypto.createHash('sha256').update(link).digest('base64url').slice(0, 12));
+    if (usage.providers.size < 20) usage.providers.add(new URL(link).hostname);
+};
+
+const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1)} GB`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const usageReport = () => {
+    today();
+    const lines = [`Right now: ${plural(streams, 'stream')} (limit ${MAX_STREAMS}). Days are in UTC.`];
+    [...days].reverse().forEach(([date, { viewers, peak, busy, refused }]) => {
+        const top = [...viewers].sort(([, a], [, b]) => b.bytes - a.bytes);
+        const total = top.reduce((sum, [, v]) => sum + v.bytes, 0);
+        lines.push('', `${date}  ${gigabytes(total)}, ${plural(viewers.size, 'viewer')}, at most ${plural(peak, 'stream')} at once`
+            + `${busy ? `, ${busy} turned away as busy` : ''}${refused ? `, ${refused} refused` : ''}`);
+        top.slice(0, 15).forEach(([ip, v]) => {
+            lines.push(`  ${ip.padEnd(16)} ${gigabytes(v.bytes).padStart(9)}  ${plural(v.titles.size, 'title').padStart(11)}  ${[...v.providers].join(', ')}`);
+        });
+        if (top.length > 15) lines.push(`  and ${top.length - 15} more`);
+    });
+    return `${lines.join('\n')}\n`;
+};
+
 /* ---------- Server ---------- */
 
 const corsHeaders = (request) => {
@@ -252,12 +305,15 @@ const handleOpen = async (request, response, signal) => {
 };
 
 const PASSED_ON = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'];
-let streams = 0;
 
 const handleFile = async (request, response, token, signal) => {
     const link = checkEntry(readToken(token)).href; // checked again: the provider list may have changed
-    if (streams >= MAX_STREAMS) throw new RelayError('The relay is busy. Try again in a moment.', 503);
+    if (streams >= MAX_STREAMS) { today().busy++; throw new RelayError('The relay is busy. Try again in a moment.', 503); }
     streams++;
+    const viewer = viewerOf(request);
+    countTitle(viewer, link);
+    const day = today();
+    day.peak = Math.max(day.peak, streams);
     try {
         const { range, 'if-range': ifRange, 'user-agent': userAgent } = request.headers;
         const file = await openFile(link, { range, ifRange, userAgent }, signal);
@@ -271,7 +327,13 @@ const handleFile = async (request, response, token, signal) => {
         PASSED_ON.forEach((name) => { if (file.headers[name]) headers[name] = file.headers[name]; });
         headers['content-type'] ||= 'application/octet-stream';
         response.writeHead(file.statusCode, headers);
-        await pipeline(file, response); // at the viewer's pace; a closed tab closes the provider's side too
+        // At the viewer's pace; a closed tab closes the provider's side too
+        await pipeline(file, async function* count(chunks) {
+            for await (const chunk of chunks) {
+                usageOf(viewer).bytes += chunk.length;
+                yield chunk;
+            }
+        }, response);
     } finally {
         streams--;
     }
@@ -292,10 +354,15 @@ const server = http.createServer(async (request, response) => {
         if (response.destroyed || abort.signal.aborted) return; // the viewer left or seeked
         if (response.headersSent) { response.destroy(); return; } // cut off midway: the player asks again from there
         const status = err instanceof RelayError ? err.status : 500;
+        if (status === 403) today().refused++;
         if (status >= 500) console.error(`${pathname === '/open' ? 'open' : 'file'}: ${err.message}`); // never the link: it holds a login
         sendJson(request, response, status, { error: err instanceof RelayError ? err.message : 'The relay had a problem.' });
     }
 });
 
-server.listen(Number(PORT), () => console.log(`VOD relay on port ${server.address().port}, for ${[...HOSTS].join(', ')}`));
+// Only for the VPS's owner: a port of its own that Caddy doesn't pass on and nothing outside the container can reach
+const usageServer = http.createServer((request, response) => response.end(usageReport()));
+usageServer.listen(Number(USAGE_PORT), '127.0.0.1', () => {
+    server.listen(Number(PORT), () => console.log(`VOD relay on port ${server.address().port}, for ${[...HOSTS].join(', ')} (usage on ${usageServer.address().port})`));
+});
 process.on('SIGTERM', () => process.exit(0));

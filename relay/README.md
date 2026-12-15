@@ -54,6 +54,22 @@ it does nothing until a new deployment.
 - **Other site addresses** (a Vercel preview, say) need adding:
   `sudo ALLOWED_ORIGINS=https://tvwebplayer.com,https://preview.example.com bash relay/setup.sh …`
 
+## Who is using it
+
+```
+ssh -t ubuntu@YOUR_VPS_IP "sudo bash relay/usage.sh"
+```
+
+Lists each viewer's address for the last 7 days, with how much they watched, how many titles and from which
+provider. It's counted in memory, so it starts over when the relay restarts. Nobody else can open it.
+
+Signs of misuse: one address with far more data or titles than the rest, or providers that don't look like
+IPTV services. To block an address until the VPS restarts (`ufw` doesn't apply to Docker's ports):
+
+```
+sudo iptables -I DOCKER-USER -s THE_ADDRESS -j DROP
+```
+
 ## Upkeep
 
 Run on the VPS, in the `relay` folder:

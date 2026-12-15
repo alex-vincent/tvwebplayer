@@ -60,6 +60,7 @@ for _ in $(seq 1 30); do
     if curl -fsS -m 5 "https://$domain/" 2>/dev/null | grep -q '"ok":true'; then
         echo
         echo "The relay is running. On Vercel, set VITE_VOD_RELAY_URL=https://$domain and redeploy."
+        echo "To see who uses it: sudo bash $PWD/usage.sh"
         for provider in ${providers//,/ }; do
             [ "$provider" = "*" ] && continue
             provider="${provider#http*://}"; provider="${provider%%/*}"
