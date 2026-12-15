@@ -14,7 +14,7 @@ import * as jellyfin from './jellyfinClient';
 import { siloApi } from './siloClient';
 import { readMkvHeader } from './mkvMsePlayer';
 import { fromMkvHeader, fromJellyfin, fromSilo, fromXtream } from './mediaInfo';
-import { linkBlocked } from './urlPolicy';
+import { reachableLink } from './vodRelay';
 import { idbGet, idbSet, idbDel } from './idbStorage';
 import * as addons from './stremio';
 import { imdbIdFor } from './betterPosters';
@@ -150,14 +150,19 @@ const xtreamSource = (creds) => ({
     // What the provider says about the file (its codecs, when its panel probed it), and what
     // the file itself says: its size, and the track list from the header of MKV files (one
     // small range request each). Also whether this page can load the link at all (blocked: an
-    // http:// server, on the web version), and read the file (engine: false when it may not,
-    // so Dolby/DTS audio in an MKV can't be converted here).
+    // http:// server the relay can't help with, on the web version), and read the file (engine:
+    // false when it may not, so Dolby/DTS audio in an MKV can't be converted here).
     fileInfo: (type, id, ext) => cached(`xtream|file|${type}|${id}|${ext}`, async () => {
-        const url = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
+        const direct = type === 'movie' ? xtream.movieUrl(creds, id, ext) : xtream.episodeUrl(creds, id, ext);
         const media = type === 'movie' ? (await xtream.fetchMovieInfo(creds, id).catch(() => null))?.media : xtream.episodeMediaOf(id);
         const provided = fromXtream(media, ext);
         const described = (size) => (provided ? { ...provided, size } : emptyInfo(ext, size));
-        if (await linkBlocked(url)) return { ...described(null), blocked: true };
+        const { url, blocked, reason } = await reachableLink(direct);
+        if (blocked) {
+            // The relay said no: it may be busy only for now, so ask again next time
+            if (reason) cache.delete(`xtream|file|${type}|${id}|${ext}`);
+            return { ...described(null), blocked: true, blockedReason: reason };
+        }
         const size = await probeSize(url);
         if (String(ext).toLowerCase() === 'mkv') {
             try {

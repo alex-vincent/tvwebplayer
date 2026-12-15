@@ -3,7 +3,7 @@ import { useVodStore, WATCHED_AT } from '../../store/useVodStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { formatClock } from '../../utils/xtreamVod';
 import { getSource, findAddonSubtitles, STREMIO } from '../../utils/vodSources';
-import { linkBlocked } from '../../utils/urlPolicy';
+import { reachableLink } from '../../utils/vodRelay';
 import { defaultFile, fileLabel, filePlays, fileSoundless, fileCheck } from '../../utils/vodFiles';
 import { audioNeedsConversion, checkPlayability } from '../../utils/playability';
 import { markSoundBlocked } from '../../utils/soundCheck';
@@ -749,13 +749,18 @@ const VodPlayer = ({ item, mini = false }) => {
             // On the TV (the next episode follows it there): don't download it here too
             if (castingRef.current) { clearTimeout(watchdog); setIsBuffering(false); return; }
             // Provider links often redirect to an http:// server, which this page can't load:
-            // the browser refuses it at once, so go to the next copy (or say so) now instead
-            // of waiting for the start timeout
-            if (source?.kind === 'xtream' && await linkBlocked(url)) {
-                if (!cancelled) fail(`This ${kindName} is on a server the web version can't reach (http://). Copy its link for VLC, or use the desktop app.`);
-                return;
+            // the browser refuses it at once. The relay passes those on (see vodRelay.js); without
+            // it, go to the next copy (or say so) now instead of waiting for the start timeout.
+            // Copying the link for VLC and casting keep the provider's own link (setUrl above).
+            if (source?.kind === 'xtream') {
+                const link = await reachableLink(url);
+                if (cancelled) return;
+                if (link.blocked) {
+                    fail(`This ${kindName} is on a server the web version can't reach (http://). ${link.reason ? `${link.reason} ` : ''}Copy its link for VLC, or use the desktop app.`);
+                    return;
+                }
+                url = link.url;
             }
-            if (cancelled) return;
             // What the provider says about the file (its audio codec…): when it would have no
             // sound here, another copy now, else say so now rather than after it has played a while
             if (source?.kind === 'xtream' && source.fileInfo && !castingRef.current) {

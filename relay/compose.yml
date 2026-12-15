@@ -1,0 +1,34 @@
+# Started by setup.sh, which writes the settings to .env next to this file
+services:
+  relay:
+    image: node:24-alpine
+    command: node /app/server.mjs
+    user: node
+    read_only: true
+    restart: unless-stopped
+    environment:
+      RELAY_SECRET: ${RELAY_SECRET:?run setup.sh first}
+      PROVIDER_HOSTS: ${PROVIDER_HOSTS:?run setup.sh first}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?run setup.sh first}
+      # Sent to the provider instead of the viewer's browser name, for providers that only allow some players
+      UPSTREAM_USER_AGENT: ${UPSTREAM_USER_AGENT:-}
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+    logging: &small-logs
+      options: { max-size: 5m, max-file: '2' }
+
+  # https:// with a free certificate, renewed by itself
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [relay]
+    ports: ['80:80', '443:443']
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?run setup.sh first}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    logging: *small-logs
+
+volumes:
+  caddy_data:
