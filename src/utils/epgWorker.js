@@ -85,7 +85,8 @@ const readText = async (response, report, expectedBytes, arm) => {
     // the guide's size last time (expectedBytes), or the length if that's bigger (it grew); with
     // no last size, by a guess at the unzipped size, unless the file is a .gz the browser leaves
     // alone (its bytes match the length).
-    const length = Number(response.headers.get('Content-Length')) || 0;
+    // (The guide fetcher can't send Content-Length, as Cloudflare zips its answers: it names the size apart)
+    const length = Number(response.headers.get('X-Guide-Length') || response.headers.get('Content-Length')) || 0;
     let total = expectedBytes ? Math.max(length, expectedBytes) : 0;
     let buffer;
     if (response.body?.getReader) {
@@ -170,7 +171,7 @@ const WHOLE_FILE_MS = 10 * 60000;
 const TIMEOUT_MESSAGE = 'The guide server stopped sending data. Please try again.';
 
 self.onmessage = async (event) => {
-    const { url, keys, from, to, pastKeys, pastFrom, expectedBytes } = event.data;
+    const { url, keys, from, to, pastKeys, pastFrom, expectedBytes, proxyUrl, viaServer } = event.data;
     const controller = new AbortController();
     let timeout;
     const arm = (ms = STALL_MS) => {
@@ -178,17 +179,44 @@ self.onmessage = async (event) => {
         timeout = setTimeout(() => controller.abort(), ms);
     };
     arm();
+    let proxied = false;
 
     try {
         let response;
-        try {
-            response = await fetch(url, {
-                signal: controller.signal,
-                headers: { Accept: 'application/xml, text/xml, */*' },
-            });
-        } catch (err) {
-            if (err.name === 'AbortError') throw new Error(TIMEOUT_MESSAGE);
-            throw new Error(`Failed to fetch EPG: ${err.message || 'Network error'}. The EPG server may not allow requests from this site (CORS).`);
+        // Straight from the guide's server, unless it refused this site last time
+        if (!(viaServer && proxyUrl)) {
+            try {
+                response = await fetch(url, {
+                    signal: controller.signal,
+                    headers: { Accept: 'application/xml, text/xml, */*' },
+                });
+            } catch (err) {
+                if (err.name === 'AbortError') throw new Error(TIMEOUT_MESSAGE);
+                if (!proxyUrl) {
+                    throw new Error(`Failed to fetch EPG: ${err.message || 'Network error'}. The EPG server may not allow requests from this site (CORS).`);
+                }
+            }
+        }
+        // The browser refused it (usually the server doesn't allow other sites to read the guide,
+        // as many Xtream servers do for xmltv.php): the app's guide fetcher gets it (workers/epg-proxy)
+        if (!response) {
+            proxied = true;
+            try {
+                response = await fetch(proxyUrl, {
+                    method: 'POST',
+                    signal: controller.signal,
+                    // text/plain, so the browser doesn't ask the Worker's permission with a request first
+                    headers: { 'Content-Type': 'text/plain' },
+                    body: JSON.stringify({ url }),
+                });
+            } catch (err) {
+                if (err.name === 'AbortError') throw new Error(TIMEOUT_MESSAGE);
+                throw new Error(`Failed to fetch EPG: ${err.message || 'Network error'}`);
+            }
+            if (!response.ok) {
+                const message = await response.json().then((d) => d?.error).catch(() => null);
+                throw new Error(message || `EPG server returned HTTP ${response.status}`);
+            }
         }
 
         if (!response.ok) {
@@ -203,10 +231,10 @@ self.onmessage = async (event) => {
         }
 
         const { data, programmes } = parse(xml, keys, from, to, pastKeys, pastFrom, report);
-        self.postMessage({ ok: true, data, programmes, bytes });
+        self.postMessage({ ok: true, data, programmes, bytes, proxied });
     } catch (err) {
         const error = err.name === 'AbortError' ? TIMEOUT_MESSAGE : err.message || String(err);
-        self.postMessage({ ok: false, error });
+        self.postMessage({ ok: false, error, proxied });
     } finally {
         clearTimeout(timeout);
     }

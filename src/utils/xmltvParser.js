@@ -2,7 +2,7 @@
  * EPG helpers: loading XMLTV (in a worker) and looking up programmes.
  */
 import EpgWorker from './epgWorker.js?worker&inline';
-import { requireHttps } from './urlPolicy';
+import { requireHttps, isElectron } from './urlPolicy';
 import { catchupDays } from './catchup';
 
 const HOUR = 60 * 60 * 1000;
@@ -34,6 +34,24 @@ const saveSize = (url, bytes) => {
     try { localStorage.setItem(SIZE_KEY, JSON.stringify({ ...readSizes(), [urlHash(url)]: bytes })); } catch { /* private mode */ }
 };
 
+// Guides whose server doesn't let this site read them, so they're fetched by the app's server
+// (api/epg.js) straight away next time, per guide URL
+const VIA_SERVER_KEY = 'epg-via-server';
+const readViaServer = () => {
+    try { return JSON.parse(localStorage.getItem(VIA_SERVER_KEY)) || {}; } catch { return {}; }
+};
+const saveViaServer = (url, on) => {
+    const all = readViaServer();
+    if (!!all[urlHash(url)] === on) return;
+    if (on) all[urlHash(url)] = 1;
+    else delete all[urlHash(url)];
+    try { localStorage.setItem(VIA_SERVER_KEY, JSON.stringify(all)); } catch { /* private mode */ }
+};
+
+// The web app's guide fetcher, a Cloudflare Worker (workers/epg-proxy) set by VITE_EPG_PROXY_URL at
+// build time. The desktop app reads any server directly, so it never uses it.
+const proxyUrl = () => (!isElectron && import.meta.env.VITE_EPG_PROXY_URL) || null;
+
 /**
  * Download and parse an XMLTV file in a background worker.
  * Keeps only the given channels and programmes from 2h ago to 36h ahead (4 days ago for channels
@@ -56,6 +74,8 @@ export const loadEPG = (url, channels = [], onProgress) => {
                 return;
             }
             worker.terminate();
+            // Remember the route that worked; forget it when it failed, so next time tries direct again
+            saveViaServer(url, !!event.data.proxied && !!event.data.ok);
             if (event.data.ok) {
                 if (event.data.bytes) saveSize(url, event.data.bytes);
                 console.log(`EPG loaded: ${Object.keys(event.data.data).length} channels, ${event.data.programmes} programmes`);
@@ -71,6 +91,7 @@ export const loadEPG = (url, channels = [], onProgress) => {
         worker.postMessage({
             url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS,
             expectedBytes: readSizes()[urlHash(url)] || 0,
+            proxyUrl: proxyUrl(), viaServer: !!readViaServer()[urlHash(url)],
         });
     });
 };

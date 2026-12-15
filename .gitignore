@@ -15,3 +15,6 @@ yarn-error.log*
 
 release/
 build_log.txt
+
+# Cloudflare Worker local state
+.wrangler

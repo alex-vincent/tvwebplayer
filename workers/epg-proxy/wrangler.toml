@@ -1,0 +1,14 @@
+# The TV guide fetcher for the web app (see src/index.js). Deploy: npx wrangler deploy
+name = "plexify-epg"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Runs on Cloudflare's free Workers plan: 100,000 requests a day, no bandwidth charges.
+[vars]
+# The web app's addresses, comma-separated: only pages there can read the guides it fetches
+ALLOWED_ORIGINS = "https://tvwebplayer.com,https://www.tvwebplayer.com"
+ALLOW_LOCALHOST = "false"
+
+[env.dev.vars]
+ALLOWED_ORIGINS = ""
+ALLOW_LOCALHOST = "true"
