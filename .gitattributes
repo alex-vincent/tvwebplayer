@@ -1,0 +1,2 @@
+# Copied to a Linux server as they are: Windows line endings would break them
+relay/* text eol=lf

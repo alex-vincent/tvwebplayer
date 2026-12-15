@@ -12,8 +12,9 @@
  * 'silent' means picture without sound.
  *
  * Besides the tracks, `info` may say what was found reaching the file: `blocked` (the page
- * can't load the link at all: an http:// server, on the web version) and `engine: false` (the
- * page may not read the file itself, so the MKV engine can't convert its audio).
+ * can't load the link at all: an http:// server, on the web version; `blockedReason` is why the
+ * relay couldn't help, see vodRelay.js) and `engine: false` (the page may not read the file
+ * itself, so the MKV engine can't convert its audio).
  */
 
 let probe;
@@ -62,7 +63,8 @@ const ENGINE_AUDIO = new Set(['AAC', 'FLAC', 'Dolby Digital', 'Dolby Digital Plu
 export const checkPlayability = (info, ext) => {
     if (!info) return null;
     if (info.blocked) {
-        return { level: 'none', reason: 'Its server uses http://, which the web version can\'t load (the desktop app can)', blocked: true };
+        const relay = info.blockedReason ? `, and the relay couldn't help: ${info.blockedReason.replace(/\.$/, '')}` : '';
+        return { level: 'none', reason: `Its server uses http://, which the web version can't load (the desktop app can)${relay}`, blocked: true };
     }
     const container = String(ext || info.container || '').toUpperCase().replace(/^MATROSKA$/, 'MKV');
     if (NEVER_CONTAINERS.has(container) && !(container === 'TS' && window.MediaSource)) {
