@@ -3,6 +3,11 @@ name = "plexify-epg"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+# Its address on our domain (Cloudflare makes the DNS record and certificate on deploy). workers_dev keeps
+# the old workers.dev address working too, for site versions built with it.
+workers_dev = true
+routes = [{ pattern = "epg.tvwebplayer.com", custom_domain = true }]
+
 # Runs on Cloudflare's free Workers plan: 100,000 requests a day, no bandwidth charges.
 [vars]
 # The web app's addresses, comma-separated: only pages there can read the guides it fetches
