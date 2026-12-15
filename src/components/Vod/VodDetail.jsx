@@ -36,7 +36,7 @@ const useInfo = (detail) => {
         setState({ key, info: null, loading: true, error: null });
         const source = getSource(detail.source);
         const load = !source
-            ? Promise.reject(new Error('This title\'s source has been removed'))
+            ? Promise.reject(new Error('This title\'s source has been removed, or is turned off in Settings'))
             : detail.type === 'movie' ? source.movieInfo(detail.id) : source.seriesInfo(detail.id);
         load.then(
             (info) => { if (!cancelled) setState({ key, info, loading: false, error: null }); },

@@ -206,7 +206,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     }, [customEpgUrl, xtreamCredentials]);
 
     const fetchEPG = useCallback(async (force = false) => {
-        const { channels: allChannels, xmltvData: saved, xmltvLastRefresh } = useStore.getState();
+        const { channels: allChannels, xmltvData: saved, xmltvLastRefresh, activePlaylistId } = useStore.getState();
         if (!epgUrl || allChannels.length === 0 || loadingRef.current) return;
 
         // Skip if we have recent data and not forcing
@@ -218,7 +218,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         setError(null);
         try {
             const data = await loadEPG(epgUrl, allChannels, setEpgProgress);
-            setXmltvData(data, Date.now());
+            setXmltvData(data, Date.now(), activePlaylistId);
         } catch (err) {
             console.error('Failed to load EPG:', err);
             setError(`Couldn't load the guide: ${err.message || 'Unknown error'}`);
