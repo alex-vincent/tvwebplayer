@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fetchLyrics, LyricsBusyError } from '../../utils/radioTrack';
+import { fetchLyrics, songPosition, LyricsBusyError } from '../../utils/radioTrack';
 import { TrackArt, stationTitle } from './RadioView';
 import { X, Loader2, Music } from 'lucide-react';
 
@@ -31,16 +31,20 @@ const useLyrics = (track) => {
     return state;
 };
 
-/** Seconds into the song, ticking, if we know when it started. */
-const useSongPosition = (startedAt, active) => {
+/**
+ * Seconds into the song, ticking, if we know where it starts. Read from the audio element, not
+ * a clock, so it holds still while the station is paused or buffering.
+ */
+const useSongPosition = (audioRef, track, active) => {
     const [pos, setPos] = useState(null);
+    const mediaStart = track?.mediaStart;
     useEffect(() => {
-        if (!startedAt || !active) { setPos(null); return; }
-        const tick = () => setPos((Date.now() - startedAt) / 1000);
+        if (mediaStart == null || !active) { setPos(null); return; }
+        const tick = () => { if (audioRef.current) setPos(songPosition({ mediaStart }, audioRef.current.currentTime)); };
         tick();
         const t = setInterval(tick, 250);
         return () => clearInterval(t);
-    }, [startedAt, active]);
+    }, [audioRef, mediaStart, active]);
     return pos;
 };
 
@@ -162,10 +166,10 @@ const useSwipeToClose = (panelRef, scrollRef, onClose) => {
  * Panel above the radio bar: the song on now and its lyrics (timed when we know
  * where in the song we are). Close it with the X, Escape, or by swiping it down.
  */
-const RadioLyrics = ({ station, track, paused, detect, onClose }) => {
+const RadioLyrics = ({ audioRef, station, track, detect, onClose }) => {
     const lyrics = useLyrics(track);
     const synced = lyrics.lyrics?.synced?.length ? lyrics.lyrics.synced : null;
-    const pos = useSongPosition(track?.startedAt, !!synced && !paused);
+    const pos = useSongPosition(audioRef, track, !!synced);
     const closeRef = useRef(null);
     const panelRef = useRef(null);
     const scrollRef = useRef(null);

@@ -3,11 +3,13 @@
  * (Shazam, see shazam.js), plus artwork and links
  * (iTunes Search) and lyrics (LRCLIB).
  *
- * A track: { artist, title, album?, art?, durationMs?, startedAt?, source: 'stream' | 'identify' | 'feed',
+ * A track: { artist, title, album?, art?, durationMs?, mediaStart?, source: 'stream' | 'identify' | 'feed',
  *            links: { apple?, spotify?, songlink? } }
  * 'feed' is what xmplaylist says a SiriusXM channel is playing (see sxmNowPlaying.js), used
  * until the stream or Shazam says otherwise.
- * startedAt is when the song started, in Date.now() terms, if known; lyrics follow it.
+ * mediaStart is where the song starts on the audio element's own timeline (its currentTime, in
+ * seconds; negative if it began before you tuned in), if known. Lyrics follow the element from
+ * there, so they stop when the sound does and skip when it skips.
  */
 
 import { signatureFromPcm, shazamTagUrl, shazamTagBody, trackFromShazam } from './shazam';
@@ -45,6 +47,9 @@ export const trackFromId3 = (frames, stationName) => {
 export const sameSong = (a, b) => !!a && !!b &&
     clean(a.artist).toLowerCase() === clean(b.artist).toLowerCase() &&
     clean(a.title).toLowerCase() === clean(b.title).toLowerCase();
+
+/** Seconds into the song at currentTime of the audio element, or null if we don't know where it starts. */
+export const songPosition = (track, currentTime) => (track?.mediaStart == null ? null : currentTime - track.mediaStart);
 
 /* ---------- Artwork and links (iTunes Search) ---------- */
 
@@ -173,7 +178,7 @@ export const IDENTIFY_SECONDS = 12; // what Shazam fingerprints (ShazamIO's defa
  * Records what's playing for a few seconds as raw mono samples, for stations whose downloaded
  * audio can't be read (see streamAudio.js). Only where the browser can copy an element's sound
  * (Chrome, Edge, Android, the desktop app); nothing here changes what you hear.
- * Resolves { pcm: Float32Array, sampleRate, startedAt }.
+ * Resolves { pcm: Float32Array, sampleRate, mediaStart }.
  */
 export const recordClip = (audio, seconds = IDENTIFY_SECONDS) => new Promise((resolve, reject) => {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -192,7 +197,7 @@ export const recordClip = (audio, seconds = IDENTIFY_SECONDS) => new Promise((re
     const recorder = ctx.createScriptProcessor(4096, 1, 1); // one input channel mixes down to mono
     const chunks = [];
     let length = 0;
-    const startedAt = Date.now();
+    const mediaStart = audio.currentTime;
     recorder.onaudioprocess = (e) => {
         const data = e.inputBuffer.getChannelData(0);
         chunks.push(new Float32Array(data));
@@ -211,7 +216,7 @@ export const recordClip = (audio, seconds = IDENTIFY_SECONDS) => new Promise((re
         for (const c of chunks) { pcm.set(c, offset); offset += c.length; }
         for (let i = 0; i < pcm.length; i += 7) peak = Math.max(peak, Math.abs(pcm[i]));
         if (length < sampleRate * 3 || peak < 1e-4) reject(new Error("Couldn't hear anything to identify."));
-        else resolve({ pcm, sampleRate, startedAt });
+        else resolve({ pcm, sampleRate, mediaStart });
     }, seconds * 1000);
 });
 
@@ -237,7 +242,7 @@ const askShazam = async (signature) => {
 };
 
 /** Identifies a clip with Shazam. Resolves a track, or null if nothing matched. */
-const identifyWithShazam = async ({ pcm, sampleRate, startedAt }) => {
+const identifyWithShazam = async ({ pcm, sampleRate, mediaStart }) => {
     const signature = signatureFromPcm(pcm, sampleRate);
     const found = trackFromShazam(await askShazam(signature));
     if (!found) return null;
@@ -245,13 +250,13 @@ const identifyWithShazam = async ({ pcm, sampleRate, startedAt }) => {
     return {
         ...track,
         // Shazam says where in the song the fingerprinted part starts
-        startedAt: startedAt + (signature.segmentStartSeconds || 0) * 1000 - offsetSeconds * 1000,
+        mediaStart: mediaStart + (signature.segmentStartSeconds || 0) - offsetSeconds,
         source: 'identify',
     };
 };
 
 /**
- * Identifies mono samples ({ pcm, sampleRate, startedAt: when they were heard }) with Shazam
- * (free, no key). Resolves a track, or null if nothing matched.
+ * Identifies mono samples ({ pcm, sampleRate, mediaStart: where they are on the audio element's
+ * timeline }) with Shazam (free, no key). Resolves a track, or null if nothing matched.
  */
 export const identifyClip = identifyWithShazam;
