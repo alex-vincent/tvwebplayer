@@ -13,6 +13,11 @@ export default {
     ],
     theme: {
         extend: {
+            screens: {
+                // Rather than 640px, so a closed iPhone Duo on its side (594px wide, 368px tall) gets the tabs
+                // at the top: it has no height to spare for the phones' tab bar
+                sm: '590px',
+            },
             fontFamily: {
                 sans: ['"Geist Variable"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
             },

@@ -139,6 +139,7 @@ const GlassTabs = ({ variant }) => {
         <nav
             ref={navRef}
             aria-label="Section"
+            style={{ '--tabs': count }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
@@ -165,10 +166,12 @@ const GlassTabs = ({ variant }) => {
                         onClick={(e) => { if (e.timeStamp - pressedAt.current > 600) goToSection(id); }}
                         aria-current={active === id ? 'page' : undefined}
                         className={`relative min-w-0 flex items-center justify-center rounded-full font-semibold transition-colors duration-200 ${top
-                            ? 'w-[5.75rem] lg:w-[6.75rem] gap-1.5 text-[0.8125rem]'
+                            // Narrower where the buttons either side (13rem with their margins) leave less room,
+                            // and without its icon once the name would no longer fit beside it
+                            ? '[container-type:inline-size] w-[min(5.75rem,calc((100vw-13rem)/var(--tabs)))] lg:w-[6.75rem] gap-1.5 text-[0.8125rem]'
                             : 'flex-1 flex-col gap-[3px] text-[10.5px]'} ${on ? 'text-tv-text' : 'text-tv-text/75'}`}
                     >
-                        <Icon size={top ? 15 : 21} aria-hidden="true" className={`tab-icon flex-shrink-0 ${on ? 'scale-110' : ''}`} />
+                        <Icon size={top ? 15 : 21} aria-hidden="true" className={`tab-icon flex-shrink-0 ${top ? '[@container(max-width:4.5rem)]:hidden' : ''} ${on ? 'scale-110' : ''}`} />
                         <span className="truncate max-w-full leading-tight">{label}</span>
                     </button>
                 );

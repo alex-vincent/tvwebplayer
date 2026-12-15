@@ -17,6 +17,7 @@ import { useXtreamCatchup } from './store/useXtreamCatchup'
 import { useVodStore, loadVodState } from './store/useVodStore'
 import { alignVodToPlaylist } from './store/playlists'
 import { useStore, loadSavedState } from './store/useStore'
+import { usePlayback } from './store/usePlaybackStore'
 import { useAppView, useUrlSync, restoreRoute } from './utils/router'
 import { requestPersistentStorage } from './utils/idbStorage'
 import { addPresetAddons } from './utils/stremioPresets'
@@ -57,6 +58,8 @@ function App() {
     const vodMinimized = useVodStore((s) => s.vodMinimized);
     const vodOnScreen = !showPlaylistManager && showVod && !!vodPlaying && !vodMinimized;
     const liveOnScreen = showLive && !!selectedChannel;
+    // A channel at full size (not docked above the guide), which phones only show held sideways
+    const liveFullSize = usePlayback((s) => liveOnScreen && !!s.liveSlot && !s.liveSlot.docked);
     const videoBar = vodPlaying ? (vodOnScreen ? null : 'vod') : selectedChannel && !liveOnScreen ? 'live' : null;
 
     // Name what's playing in the browser tab, like YouTube does
@@ -177,8 +180,9 @@ function App() {
                 {/* Keep playing while you browse the other tabs */}
                 <RadioBar />
                 {videoBar && <VideoBar kind={videoBar} />}
-                {/* Phones: the sections, along the bottom. A movie gets the whole screen */}
-                {!vodOnScreen && <GlassTabs variant="bottom" />}
+                {/* Phones: the sections, along the bottom. A movie or a full-size channel gets the whole
+                    screen: they'd cover its controls */}
+                {!vodOnScreen && !liveFullSize && <GlassTabs variant="bottom" />}
             </Dock>
             <PlaybackHost mini={!!videoBar} />
             <ToastHost />
