@@ -4,6 +4,7 @@ import { useStore, selectRadioStations } from '../../store/useStore';
 import { Radio, Search, X, Star, Play, Pause } from 'lucide-react';
 import { useSiriusXmLogo } from './useSiriusXmLogo';
 import ScrollRow from '../Shared/ScrollRow';
+import { useScrollMemory } from '../Shared/useScrollMemory';
 import { useSearchTerm } from '../../utils/useSearchTerm';
 import { matcher } from '../../utils/searchMatch';
 import {
@@ -262,9 +263,10 @@ const RadioView = () => {
         activeGenre && genreLabel(activeGenre),
     ].filter(Boolean).join(' · ') || 'All stations';
     const showingAll = activeGroup === 'All' && activeSource === 'All' && !activeGenre;
+    useScrollMemory(scrollRef, showingAll && !term ? 'radio' : null);
 
     return (
-        <div ref={scrollRef} className="h-full overflow-y-auto thin-scrollbar">
+        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto thin-scrollbar">
             <div className="sticky top-0 z-10 bg-tv-bg/95 backdrop-blur border-b border-tv-border">
                 <div className="max-w-[1600px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-2.5 flex flex-col gap-2.5">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0">

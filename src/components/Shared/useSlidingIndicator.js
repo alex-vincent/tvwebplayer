@@ -12,6 +12,8 @@ export const useSlidingIndicator = (activeId, ids) => {
     const tabRefs = useRef({});
     const shown = useRef(false);
     const active = useRef(activeId);
+    const placedAt = useRef(''); // the tab's place and size when the pill was put on it
+    const spotOf = (tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth, tab.offsetHeight].join();
     active.current = activeId;
 
     const place = (animate) => {
@@ -33,17 +35,20 @@ export const useSlidingIndicator = (activeId, ids) => {
             pill.style.transition = '';
         }
         shown.current = true;
+        placedAt.current = spotOf(tab);
     };
 
     useLayoutEffect(() => place(shown.current), [activeId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Labels change width (hidden on narrow screens, counts, a font that loads late): follow without sliding.
-    // An observer reports once as soon as it starts watching; that first report is skipped.
+    // An observer reports once as soon as it starts watching: that first report only counts if the tab has
+    // already moved since (the interface size being applied, say), so it doesn't cut a slide short.
     useLayoutEffect(() => {
         if (!navRef.current) return undefined;
         let started = false;
         const observer = new ResizeObserver(() => {
-            if (started) place(false);
+            const tab = active.current && tabRefs.current[active.current];
+            if (started || (tab && spotOf(tab) !== placedAt.current)) place(false);
             started = true;
         });
         observer.observe(navRef.current);

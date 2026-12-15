@@ -1,19 +1,12 @@
 import React, { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore, selectRadioStations } from '../../store/useStore';
-import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useStore } from '../../store/useStore';
+import { useVodAvailable } from '../../store/useVodStore';
+import { useSections, goToSection } from './sections';
 import { focusSearchInput } from './SearchScreen';
 import PlaylistMenu from './PlaylistMenu';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
-import { PanelLeftClose, PanelLeftOpen, Search, Settings, Tv, Film, Clapperboard, Trophy, Radio } from 'lucide-react';
-
-const SECTIONS = [
-    { id: 'live', label: 'Live TV', icon: Tv, needs: 'channels' },
-    { id: 'sports', label: 'Sports', icon: Trophy, needs: 'channels' },
-    { id: 'radio', label: 'Radio', icon: Radio, needs: 'radio' },
-    { id: 'movie', label: 'Movies', icon: Film, needs: 'vod' },
-    { id: 'series', label: 'Series', icon: Clapperboard, needs: 'vod' },
-];
+import { PanelLeftClose, PanelLeftOpen, Search, Settings } from 'lucide-react';
 
 const IconButton = ({ label, onClick, active, children }) => (
     <button
@@ -30,7 +23,8 @@ const IconButton = ({ label, onClick, active, children }) => (
 );
 
 /**
- * Always-visible bar across the top: sidebar toggle and name; Live TV / Sports / Radio / Movies / Series;
+ * Always-visible bar across the top: sidebar toggle and name; Live TV / Sports / Radio / Movies / Series
+ * (on phones they're along the bottom instead, see TabBar);
  * the playlist in use (and switching to another), search and settings.
  */
 const TopBar = () => {
@@ -39,16 +33,8 @@ const TopBar = () => {
         toggleSidebar: s.toggleSidebar,
         forceShowPlaylistManager: s.forceShowPlaylistManager,
     })));
-    const { section, setSection } = useVodStore(useShallow((s) => ({ section: s.section, setSection: s.setSection })));
     const vodAvailable = useVodAvailable();
-    const hasChannels = useStore((s) => s.channels.length > 0);
-    const sportsEnabled = useVodStore((s) => s.sportsEnabled);
-    const radioEnabled = useVodStore((s) => s.radioEnabled);
-    const hasRadio = useStore((s) => selectRadioStations(s).length > 0) && radioEnabled;
-    const sections = SECTIONS.filter((s) => (s.needs === 'vod' ? vodAvailable
-        : s.needs === 'radio' ? hasRadio
-            : hasChannels && (s.id !== 'sports' || sportsEnabled)));
-    const activeSection = forceShowPlaylistManager ? null : section;
+    const { sections, active: activeSection } = useSections();
     // The pill follows the mouse: it leaves the selected tab for the one pointed at and slides back on the way out.
     // Mouse only, so a tap on a phone doesn't leave the pill stuck on a tab.
     const [hovered, setHovered] = useState(null);
@@ -68,7 +54,7 @@ const TopBar = () => {
                 <IconButton label={`${isSidebarOpen ? 'Hide' : 'Show'} ${sidebarWhat} ( [ )`} onClick={toggleSidebar} active={isSidebarOpen}>
                     {isSidebarOpen ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}
                 </IconButton>
-                <span className="hidden sm:block px-1.5 text-base font-semibold text-tv-text whitespace-nowrap">
+                <span className="px-1.5 text-base font-semibold text-tv-text whitespace-nowrap">
                     Plexify
                 </span>
             </div>
@@ -81,7 +67,7 @@ const TopBar = () => {
                     aria-label="Section"
                     // Left on the row, not each tab, so crossing the gap between two tabs doesn't send the pill home
                     onPointerLeave={() => setHovered(null)}
-                    className="relative flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
+                    className="relative hidden sm:flex items-center gap-0.5 p-0.5 bg-tv-field border border-tv-border rounded-lg flex-shrink-0">
                     <span
                         ref={pillRef}
                         aria-hidden="true"
@@ -97,15 +83,15 @@ const TopBar = () => {
                                 aria-selected={active}
                                 aria-label={label}
                                 title={label}
-                                onClick={() => setSection(id)}
+                                onClick={() => goToSection(id)}
                                 onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHovered(id); }}
-                                className={`relative flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-md text-xs sm:text-[0.8125rem] font-semibold transition-colors duration-300 ${lit === id
+                                className={`relative flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md text-[0.8125rem] font-semibold transition-colors duration-300 ${lit === id
                                     ? 'text-tv-text'
                                     : 'text-tv-muted'}`}
                             >
                                 {/* Up 1px: Geist's letters sit a little high in their line, so a centred icon looks low */}
                                 <Icon size={15} className="flex-shrink-0 relative -top-px" aria-hidden="true" />
-                                <span className="hidden sm:inline">{label}</span>
+                                <span>{label}</span>
                             </button>
                         );
                     })}

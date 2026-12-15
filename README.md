@@ -15,6 +15,7 @@ A premium, web-based IPTV player with a "10-foot UI" experience, designed for bo
 - **🔍 Unified Search**: Tivimate-style search bar to filter channels across all categories in real-time.
 - **💬 Closed Captions on Live TV**: Channels that carry captions in their stream get a CC button (or press C) that turns them on and off, in large, high-contrast text. Captions stay on as you switch channels. Channels without captions show no button.
 - **📅 EPG Grid**: A TV-style Electronic Program Guide with XMLTV support, automatic 8-hour refresh, and manual refresh option.
+- **⌨️ Keyboard & TV Remote**: Move around the guide with the arrow keys and Enter, change channel with Page Up and Page Down, go back to the last channel with R, and open search with /.
 - **🖱️ Draggable Navigation**: An interactive, draggable sidebar toggle for flexible UI control.
 - **📱 Responsive Design**: Fully optimized for large screens, desktops, and mobile/touch devices.
 - **💾 Local Storage**: All data (playlists, favorites, credentials) stored locally in your browser.

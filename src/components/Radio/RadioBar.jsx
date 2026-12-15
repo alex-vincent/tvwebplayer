@@ -238,7 +238,7 @@ const RadioBar = () => {
         <div
             role="region"
             aria-label="Radio player"
-            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30"
+            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface sm:pb-[env(safe-area-inset-bottom)] z-30"
         >
             {lyricsOpen && (
                 <RadioLyrics station={station} track={track} paused={isPaused} detect={detect} onClose={() => setLyricsOpen(false)} />

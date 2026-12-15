@@ -85,7 +85,7 @@ const PlaylistMenu = ({ onManage }) => {
                 <ChevronDown size={14} className={`text-tv-subtle flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
-                <div role="menu" aria-label="Playlists" className="absolute z-30 right-0 top-full mt-1 w-72 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
+                <div role="menu" aria-label="Playlists" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-1 w-72 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
                     <div role="none" className="max-h-[60vh] overflow-y-auto thin-scrollbar">
                         {playlists.map((p) => {
                             const Icon = KIND_ICONS[p.kind];

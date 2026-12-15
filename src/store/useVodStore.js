@@ -234,6 +234,10 @@ export const useVodStore = create(
             }),
             /** Takes a movie or series off Continue watching until it's watched again. */
             hideResume: (group) => set((s) => ({ hiddenResume: { ...s.hiddenResume, [group]: Date.now() } })),
+            unhideResume: (group) => set((s) => {
+                const { [group]: _, ...hiddenResume } = s.hiddenResume;
+                return { hiddenResume };
+            }),
 
             toggleMyList: (item) => set((s) => {
                 const key = vodKey(item.type, item.id);

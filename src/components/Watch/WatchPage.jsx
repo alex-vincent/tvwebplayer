@@ -81,7 +81,8 @@ const WatchPage = ({ channel }) => {
             dockRef.current.style.height = '';
             const w = minimized ? Math.min(Math.round(size.width * 0.5), 260) : size.width;
             videoBoxRef.current.style.width = minimized ? `${w}px` : '100%';
-            videoBoxRef.current.style.height = `${Math.round((w * 9) / 16)}px`;
+            // Nothing playing: no empty picture, so the guide gets its room (the channel info has a Watch button)
+            videoBoxRef.current.style.height = hasVideo ? `${Math.round((w * 9) / 16)}px` : '0px';
             infoRef.current.style.opacity = '1';
             infoRef.current.style.pointerEvents = 'auto';
             infoRef.current.style.display = minimized ? 'none' : '';
@@ -109,6 +110,12 @@ const WatchPage = ({ channel }) => {
         if (resizing && pageRef.current) pageRef.current.scrollTop = maxScroll;
         applyDock();
     }, [applyDock, resizing, maxScroll]);
+
+    // Back to the full-size video, however that happened: the arrows are the player's, not the guide's
+    useEffect(() => {
+        const guide = pageRef.current?.querySelector('[data-guide]');
+        if (!docked && guide && guide === document.activeElement) guide.blur();
+    }, [docked]);
 
     /* ---------- Resizing the docked video ---------- */
 
@@ -182,8 +189,13 @@ const WatchPage = ({ channel }) => {
 
     const toggleGuide = useCallback(() => {
         const page = pageRef.current;
-        if (page && page.scrollTop > maxScroll / 2) scrollToVideo();
-        else scrollToGuide();
+        const guide = page?.querySelector('[data-guide]');
+        if (page && page.scrollTop > maxScroll / 2) {
+            scrollToVideo();
+        } else {
+            scrollToGuide();
+            guide?.focus({ preventScroll: true }); // and here they move around the guide
+        }
     }, [maxScroll, scrollToVideo, scrollToGuide]);
 
     // Browsing to another category (or searching the guide) keeps the video playing, docked so
@@ -328,8 +340,8 @@ const WatchPage = ({ channel }) => {
                 <div ref={dockRef} className={`relative flex bg-tv-bg border-b border-tv-border ${portrait ? 'flex-col' : ''}`}>
                     <div
                         ref={videoBoxRef}
-                        className={`h-full flex-shrink-0 bg-black ${portrait ? 'touch-none' : ''} ${miniMode
-                            ? 'fixed right-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
+                        className={`h-full flex-shrink-0 bg-black ${portrait ? `touch-none ${hasVideo ? '' : 'overflow-hidden'}` : ''} ${miniMode
+                            ? 'fixed right-3 bottom-[calc(0.75rem+52px+env(safe-area-inset-bottom))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
                             : 'relative'}`}
                     >
                         {hasVideo ? (

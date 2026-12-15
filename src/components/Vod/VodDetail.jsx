@@ -15,6 +15,7 @@ import { languageLabel } from '../../utils/mkvSubtitles';
 import { checkPlayability } from '../../utils/playability';
 import { defaultFile, episodeFile, fileLabel, fileCheck, fileSoundless } from '../../utils/vodFiles';
 import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
+import { closeToPoster } from '../../utils/viewTransition';
 
 /*
  * One page per title: switching to another copy of it (another source, or the provider's 4K)
@@ -159,14 +160,16 @@ const Hero = ({ detail, info, facts = [], badges = [], actions, notice, extra })
 
             <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-20">
                 <div className="flex items-center gap-1 mb-6">
-                    <button onClick={closeDetail} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
+                    <button onClick={() => closeToPoster(closeDetail)} className="flex items-center gap-2 px-3 py-2 -ml-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
                         <ArrowLeft size={20} aria-hidden="true" />
                         <span className="font-medium">Back</span>
                     </button>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 items-start">
-                    <Poster src={posterThumb(poster, 'w342')} item={detail} alt="" className="w-28 sm:w-52 aspect-[2/3] rounded-xl shadow-2xl ring-1 ring-white/10 flex-shrink-0" />
+                    <div data-title-poster className="w-28 sm:w-52 aspect-[2/3] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 flex-shrink-0">
+                        <Poster src={posterThumb(poster, 'w342')} item={detail} alt="" className="w-full h-full" />
+                    </div>
                     <div className="min-w-0 flex-1 text-white">
                         <h1 className="text-2xl sm:text-4xl font-bold leading-tight">{displayName(info?.name || detail.name)}</h1>
                         {(shownFacts.length > 0 || badges.length > 0) && (
@@ -453,7 +456,7 @@ const MenuButton = ({ icon: Icon, label, logo, logoName, options, isSelected, on
                     : <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
             </button>
             {open && !busy && (
-                <ul role="menu" className="absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-max min-w-[18rem] max-w-[min(26rem,90vw)] max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
                     {options.map((o, i) => {
                         const selected = isSelected(o.value);
                         return (
@@ -729,7 +732,7 @@ const SubtitlePicker = ({ subtitles, value, onChange, pending = false }) => {
                 <ChevronDown size={16} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {open && (
-                <ul role="menu" className="absolute z-30 left-0 top-full mt-2 w-72 max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
+                <ul role="menu" className="menu-in origin-top-left absolute z-30 left-0 top-full mt-2 w-72 max-h-80 overflow-y-auto py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl thin-scrollbar">
                     {[null, ...subtitles].map((s, i) => {
                         const selected = s ? current === s : !current;
                         return (

@@ -423,7 +423,7 @@ const Sidebar = () => {
                                                 onClick={() => toggleFavorite(channel.name)}
                                                 aria-label={isFav ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
                                                 aria-pressed={isFav}
-                                                className={`p-1.5 mr-0.5 rounded-md transition focus-visible:opacity-100 ${isFav ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100 hover:text-amber-500'}`}
+                                                className={`p-1.5 mr-0.5 rounded-md transition focus-visible:opacity-100 ${isFav ? 'text-amber-500' : 'text-tv-subtle opacity-0 group-hover:opacity-100 no-hover:opacity-100 hover:text-amber-500'}`}
                                             >
                                                 <Star size={14} fill={isFav ? 'currentColor' : 'none'} />
                                             </button>

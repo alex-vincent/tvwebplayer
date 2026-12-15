@@ -2,7 +2,9 @@ import React from 'react'
 import WatchPage from './components/Watch/WatchPage'
 import Sidebar from './components/Layout/Sidebar'
 import TopBar from './components/Layout/TopBar'
-import SearchScreen from './components/Layout/SearchScreen'
+import TabBar from './components/Layout/TabBar'
+import SearchScreen, { focusSearchInput } from './components/Layout/SearchScreen'
+import { ToastHost } from './components/Shared/Toast'
 import PlaylistManager from './components/Playlist/PlaylistManager'
 import VodView from './components/Vod/VodView'
 import SportsView from './components/Sports/SportsView'
@@ -80,6 +82,7 @@ function App() {
             if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
                 useStore.getState().openSearch();
+                focusSearchInput(); // now, so the first letters typed aren't lost
                 return;
             }
             const bracket = e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -133,9 +136,10 @@ function App() {
     // Pinned to the visible screen (fixed inset-0), not h-screen: on iPhones 100vh is the height
     // with Safari's toolbar hidden, which pushed the radio bar under the toolbar. Being a fixed,
     // solid box over the top edge also gives Safari a steady colour for the status bar strip.
+    // Clipped, not just hidden: scrolling something into view could still push a hidden box up.
     // Padded for the notch and status bar where the page draws behind them (viewport-fit=cover).
     return (
-        <div className="fixed inset-0 flex flex-col bg-tv-bg overflow-hidden text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        <div className="fixed inset-0 flex flex-col bg-tv-bg overflow-hidden overflow-clip text-tv-text pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
             <TopBar />
             <SearchScreen />
             <div className="flex flex-1 min-h-0">
@@ -151,6 +155,8 @@ function App() {
             <Sidebar />
             {/* isolate: nothing inside (e.g. the docked video) can stack above the sidebar overlay */}
             <main className="flex-1 h-full min-w-0 relative isolate">
+                {/* key: each section fades in as it takes over */}
+                <div key={view} className="page-in h-full">
                 {showPlaylistManager ? (
                     <PlaylistManager />
                 ) : showVod ? (
@@ -163,12 +169,16 @@ function App() {
                     // Live TV: the docked video above the guide, empty until a channel is picked
                     <WatchPage channel={selectedChannel} />
                 )}
+                </div>
             </main>
             </div>
             {/* Keep playing while you browse the other tabs */}
             <RadioBar />
             {videoBar && <VideoBar kind={videoBar} />}
+            {/* Phones: the sections, along the bottom. A movie gets the whole screen */}
+            {!vodOnScreen && <TabBar />}
             <PlaybackHost mini={!!videoBar} />
+            <ToastHost />
         </div>
     );
 }

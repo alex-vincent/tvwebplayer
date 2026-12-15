@@ -27,6 +27,9 @@ import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
 
 const CONTROLS_HIDE_DELAY = 1500;
+const TOUCH_HIDE_DELAY = 3500; // longer after a tap: a finger has to travel to the button
+const DOUBLE_TAP_MS = 300;
+const TAP_SIDE = 0.35; // the share of the picture, on each side, where a double tap skips
 const SAVE_EVERY_SECS = 10;
 const SKIP_SECS = 10;
 const NEXT_COUNTDOWN = 10;
@@ -941,10 +944,12 @@ const VodPlayer = ({ item, mini = false }) => {
 
     /* ---------- Controls ---------- */
 
+    // The last press on the player: a finger or the mouse, and whether the controls were showing then
+    const press = useRef({ touch: false, controls: true });
     const revealControls = useCallback(() => {
         setShowControls(true);
         clearTimeout(controlsTimeout.current);
-        controlsTimeout.current = setTimeout(() => setShowControls(false), CONTROLS_HIDE_DELAY);
+        controlsTimeout.current = setTimeout(() => setShowControls(false), press.current.touch ? TOUCH_HIDE_DELAY : CONTROLS_HIDE_DELAY);
     }, []);
     useEffect(() => {
         revealControls();
@@ -981,6 +986,30 @@ const VodPlayer = ({ item, mini = false }) => {
         setTime((t) => ({ ...t, current: secs }));
     }, []);
 
+    /* ---------- Touch: a tap shows or hides the controls, a double tap on a side skips ---------- */
+
+    const lastTap = useRef(null); // { side, at }
+    const [skip, setSkip] = useState(null); // { side, secs, id }: the flash that says so
+    const onTap = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width;
+        const side = x < TAP_SIDE ? -1 : x > 1 - TAP_SIDE ? 1 : 0;
+        const before = lastTap.current;
+        const again = side !== 0 && before?.side === side && e.timeStamp - before.at < DOUBLE_TAP_MS;
+        lastTap.current = { side, at: e.timeStamp };
+        if (again) {
+            seekBy(side * SKIP_SECS);
+            // More taps keep skipping, and add up
+            setSkip((s) => ({ side, id: e.timeStamp, secs: (s?.side === side && before.skipped ? s.secs : 0) + SKIP_SECS }));
+            lastTap.current.skipped = true;
+            return;
+        }
+        if (press.current.controls) {
+            clearTimeout(controlsTimeout.current);
+            setShowControls(false);
+        } else revealControls();
+    };
+
     const toggleMute = useCallback(() => {
         if (castingRef.current) { castControls.toggleMute(); return; }
         const video = videoRef.current;
@@ -996,8 +1025,20 @@ const VodPlayer = ({ item, mini = false }) => {
     }, []);
 
     const toggleFullscreen = useCallback(() => {
-        if (!document.fullscreenElement) containerRef.current?.requestFullscreen?.();
-        else document.exitFullscreen();
+        if (document.fullscreenElement) {
+            screen.orientation?.unlock?.();
+            document.exitFullscreen();
+            return;
+        }
+        const target = containerRef.current;
+        if (target?.requestFullscreen) {
+            target.requestFullscreen().then(() => {
+                // Phones: turn sideways for a full-screen picture (where the browser allows it)
+                if (window.matchMedia('(pointer: coarse)').matches) screen.orientation?.lock?.('landscape').catch(() => {});
+            }).catch(() => {});
+        } else {
+            videoRef.current?.webkitEnterFullscreen?.(); // iPhone Safari: only the video itself can go fullscreen
+        }
     }, []);
 
     const togglePip = useCallback(async () => {
@@ -1142,10 +1183,11 @@ const VodPlayer = ({ item, mini = false }) => {
     return (
         <div
             ref={containerRef}
-            className={`relative w-full h-full bg-black select-none overflow-hidden ${controlsVisible ? '' : 'cursor-none'}`}
-            onMouseMove={revealControls}
+            className={`relative w-full h-full bg-black select-none touch-manipulation overflow-hidden ${controlsVisible ? '' : 'cursor-none'}`}
+            onPointerDownCapture={(e) => { press.current = { touch: e.pointerType !== 'mouse', controls: controlsVisible }; }}
+            onPointerMove={(e) => { if (e.pointerType === 'mouse') { press.current.touch = false; revealControls(); } }}
             onClick={revealControls}
-            onDoubleClick={toggleFullscreen}
+            onDoubleClick={() => { if (!press.current.touch) toggleFullscreen(); }}
         >
             <video
                 ref={videoRef}
@@ -1154,8 +1196,25 @@ const VodPlayer = ({ item, mini = false }) => {
                 playsInline
                 disableRemotePlayback // no Chrome cast button on the picture: the controls have one
                 poster={posterThumb(item.backdrop, 'w1280') || undefined}
-                onClick={togglePlay}
+                // A finger's tap brings up (or puts away) the controls; it doesn't pause
+                onClick={(e) => {
+                    if (!press.current.touch) { togglePlay(); return; }
+                    e.stopPropagation();
+                    onTap(e);
+                }}
             />
+
+            {skip && !mini && (
+                <div
+                    key={skip.id}
+                    onAnimationEnd={() => setSkip(null)}
+                    className={`skip-flash absolute inset-y-0 w-[35%] z-20 flex flex-col items-center justify-center gap-1.5 text-white text-sm font-semibold pointer-events-none bg-white/10 ${skip.side < 0 ? 'left-0 rounded-r-[50%]' : 'right-0 rounded-l-[50%]'}`}
+                    role="status"
+                >
+                    {skip.side < 0 ? <RotateCcw size={26} aria-hidden="true" /> : <RotateCw size={26} aria-hidden="true" />}
+                    {skip.secs} seconds
+                </div>
+            )}
 
             {hdrLift && !liftByFilter && (
                 <canvas ref={liftCanvasRef} className="absolute inset-0 w-full h-full object-contain pointer-events-none" aria-hidden="true" />
@@ -1374,7 +1433,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                     {sourcesOpen && (
                                         <div
                                             onClick={(e) => e.stopPropagation()}
-                                            className="absolute right-0 bottom-full mb-2 w-[min(22rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                            className="menu-in origin-bottom-right absolute right-0 bottom-full mb-2 w-[min(22rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
                                         >
                                             <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Sources for {title}</p>
                                             <ul role="menu" aria-label={`Sources for ${title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
@@ -1423,7 +1482,7 @@ const VodPlayer = ({ item, mini = false }) => {
                                             role="menu"
                                             aria-label="Subtitles"
                                             onClick={(e) => e.stopPropagation()}
-                                            className="absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur custom-scrollbar"
+                                            className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[16rem] max-w-[80vw] max-h-[50vh] overflow-y-auto py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur custom-scrollbar"
                                         >
                                             {[{ number: null, label: 'Off' }, ...allTracks].map((t) => (
                                                 <li key={t.number ?? 'off'} role="none">

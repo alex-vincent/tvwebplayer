@@ -60,11 +60,11 @@ const ChannelLogo = ({ src, size }) => {
         : <Monitor size={18} className="text-tv-subtle" aria-hidden="true" />;
 };
 
-const ChannelRow = ({ channel, now, xmltvData, onPick }) => {
+const ChannelRow = ({ id, picked, channel, now, xmltvData, onPick }) => {
     const { current } = getCurrentAndNextProgram(findProgrammes(xmltvData, channel), now);
     return (
         <li>
-            <button onClick={() => onPick(channel)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left active:bg-tv-hover">
+            <button id={id} onClick={() => onPick(channel)} className={`w-full flex items-center gap-3 px-4 py-2.5 text-left active:bg-tv-hover ${picked ? 'bg-tv-hover' : ''}`}>
                 <span className="w-11 h-11 rounded-lg bg-tv-field flex items-center justify-center flex-shrink-0 overflow-hidden">
                     <ChannelLogo src={channel.logo} size="w-9 h-9" />
                 </span>
@@ -79,9 +79,9 @@ const ChannelRow = ({ channel, now, xmltvData, onPick }) => {
     );
 };
 
-const TitleRow = ({ item, sourceLabel, onPick }) => (
+const TitleRow = ({ id, picked, item, sourceLabel, onPick }) => (
     <li>
-        <button onClick={() => onPick(item)} className="w-full flex items-center gap-3 px-4 py-2 text-left active:bg-tv-hover">
+        <button id={id} onClick={() => onPick(item)} className={`w-full flex items-center gap-3 px-4 py-2 text-left active:bg-tv-hover ${picked ? 'bg-tv-hover' : ''}`}>
             <Poster src={posterThumb(item.poster, 'w154')} className="w-11 h-16 rounded-md flex-shrink-0" iconSize={16} />
             <span className="min-w-0 flex-1">
                 <span className="block text-[0.9375rem] font-medium text-tv-text line-clamp-2 leading-snug">{displayName(item.name)}</span>
@@ -235,8 +235,39 @@ const SearchScreen = () => {
         }
     };
 
+    // The result picked out with the arrow keys: its place in the list, -1 for none, or the list's
+    // length for "Search for …" under it
+    const [picked, setPicked] = useState(-1);
+    useEffect(() => setPicked(-1), [open, scope, term, vod.items]);
+    useEffect(() => {
+        if (picked >= 0) document.getElementById(`search-result-${picked}`)?.scrollIntoView({ block: 'nearest' });
+    }, [picked]);
+
+    const results = short || !q ? [] : !wide ? (scope === 'live' ? liveResults : vod.items)
+        : scope === 'live' ? liveResults.slice(0, 12) : vod.items.slice(0, 15);
+    const onArrows = (e) => {
+        const count = results.length;
+        if (!count || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        const last = wide ? count : count - 1; // "Search for …" follows the list on wide screens
+        // As many as the grids below have side by side
+        const columns = !wide ? 1 : window.innerWidth >= 1024 ? (scope === 'live' ? 2 : 5) : scope === 'live' ? 1 : 3;
+        const inList = picked >= 0 && picked < count;
+        let to = picked;
+        if (e.key === 'ArrowDown') to = picked < 0 ? 0 : Math.min(last, picked + columns);
+        else if (e.key === 'ArrowUp') to = picked >= count ? count - 1 : picked - columns < 0 ? -1 : picked - columns;
+        else if (e.key === 'ArrowRight' && inList) to = Math.min(count - 1, picked + 1);
+        else if (e.key === 'ArrowLeft' && inList) to = Math.max(0, picked - 1);
+        else if (e.key === 'Enter' && inList) {
+            e.preventDefault();
+            (scope === 'live' ? pickChannel : pickTitle)(results[picked]);
+            return;
+        } else return; // typing, moving in the text, or Enter for every result
+        e.preventDefault();
+        setPicked(to);
+    };
+    const ringed = (i) => (picked === i ? 'ring-2 ring-inset ring-tv-accent bg-tv-hover' : '');
+
     if (wide) {
-        const vodResults = vod.items.slice(0, 15);
         const label = scope === 'live' ? 'Channels' : scope === 'movie' ? 'Movies' : 'Series';
         const total = scope === 'live' ? liveResults.length : vod.items.length;
         return (
@@ -266,6 +297,11 @@ const SearchScreen = () => {
                             type="search"
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
+                            onKeyDown={onArrows}
+                            role="combobox"
+                            aria-expanded={results.length > 0}
+                            aria-controls="search-results"
+                            aria-activedescendant={picked >= 0 ? `search-result-${picked}` : undefined}
                             tabIndex={open ? 0 : -1}
                             placeholder={scope === 'live' ? 'Search channels and categories' : scope === 'movie' ? 'Search movies' : 'Search series'}
                             aria-label="Search"
@@ -348,7 +384,7 @@ const SearchScreen = () => {
                         </aside>
 
                         {/* Right: results */}
-                        <div className="flex-1 min-w-0 overflow-y-auto thin-scrollbar p-5">
+                        <div id="search-results" className="flex-1 min-w-0 overflow-y-auto thin-scrollbar p-5">
                             {!q ? (
                                 <p className="py-16 text-center text-sm text-tv-subtle">
                                     {scope === 'live' ? 'Search every channel and category.' : `Search all ${scope === 'movie' ? 'movies' : 'series'}${sources.length > 1 ? ' across your sources' : ''}.`}
@@ -366,11 +402,11 @@ const SearchScreen = () => {
                                     <h3 className="mb-3 text-xs font-medium text-tv-subtle">{label}</h3>
                                     {scope === 'live' ? (
                                         <ul className="grid grid-cols-1 lg:grid-cols-2 gap-x-2">
-                                            {liveResults.slice(0, 12).map((c, i) => {
+                                            {results.map((c, i) => {
                                                 const { current } = getCurrentAndNextProgram(findProgrammes(xmltvData, c), now);
                                                 return (
                                                     <li key={`${c.id || c.name}-${i}`}>
-                                                        <button onClick={() => pickChannel(c)} className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-tv-hover">
+                                                        <button id={`search-result-${i}`} onClick={() => pickChannel(c)} className={`w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-tv-hover ${ringed(i)}`}>
                                                             <span className="w-12 h-12 rounded-lg bg-tv-field flex items-center justify-center flex-shrink-0 overflow-hidden">
                                                                 <ChannelLogo src={c.logo} size="w-10 h-10" />
                                                             </span>
@@ -385,10 +421,10 @@ const SearchScreen = () => {
                                         </ul>
                                     ) : (
                                         <ul className="grid grid-cols-3 lg:grid-cols-5 gap-4">
-                                            {vodResults.map((item) => (
+                                            {results.map((item, i) => (
                                                 <li key={`${item.source}:${item.id}`}>
-                                                    <button onClick={() => pickTitle(item)} className="group w-full text-left">
-                                                        <Poster src={posterThumb(item.poster)} item={item} className="aspect-[2/3] rounded-xl ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition" />
+                                                    <button id={`search-result-${i}`} onClick={() => pickTitle(item)} className="group w-full text-left scroll-my-4">
+                                                        <Poster src={posterThumb(item.poster)} item={item} className={`aspect-[2/3] rounded-xl group-hover:ring-2 group-hover:ring-tv-accent transition ${picked === i ? 'ring-2 ring-tv-accent' : 'ring-1 ring-tv-border'}`} />
                                                         <span className="block mt-2 text-sm font-medium text-tv-text line-clamp-2 leading-snug group-hover:text-tv-accent-fg">{displayName(item.name)}</span>
                                                         <span className="flex items-center gap-2 mt-0.5 text-xs text-tv-subtle">
                                                             {item.year && <span>{item.year}</span>}
@@ -408,13 +444,17 @@ const SearchScreen = () => {
                     {/* Footer: all results */}
                     {q && !short && (
                         <button
+                            id={`search-result-${results.length}`}
                             onClick={viewAll}
-                            className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-tv-border text-sm font-medium text-tv-text hover:bg-tv-hover transition"
+                            className={`${ringed(results.length)} flex items-center justify-between gap-3 px-5 py-3.5 border-t border-tv-border text-sm font-medium text-tv-text hover:bg-tv-hover transition`}
                         >
                             <span className="truncate">
                                 Search for “{q}”{total ? <span className="text-tv-subtle font-normal"> · {total >= (scope === 'live' ? LIVE_LIMIT : 150) ? `${total}+` : total} {total === 1 ? 'result' : 'results'}</span> : null}
                             </span>
-                            <ArrowRight size={16} className="flex-shrink-0" aria-hidden="true" />
+                            <span className="flex items-center gap-3 flex-shrink-0">
+                                {results.length > 0 && <span className="text-xs font-normal text-tv-subtle no-hover:hidden" aria-hidden="true">↑ ↓ to choose, Enter to open</span>}
+                                <ArrowRight size={16} aria-hidden="true" />
+                            </span>
                         </button>
                     )}
                 </div>
@@ -452,6 +492,8 @@ const SearchScreen = () => {
                         aria-label="Search"
                         enterKeyHint="search"
                         inputMode="search"
+                        onKeyDown={onArrows}
+                        aria-activedescendant={picked >= 0 ? `search-result-${picked}` : undefined}
                         autoComplete="off"
                         autoCorrect="off"
                         autoCapitalize="none"
@@ -525,7 +567,7 @@ const SearchScreen = () => {
                 ) : scope === 'live' ? (
                     liveResults.length ? (
                         <ul className="py-1">
-                            {liveResults.map((c, i) => <ChannelRow key={`${c.id || c.name}-${i}`} channel={c} now={now} xmltvData={xmltvData} onPick={pickChannel} />)}
+                            {liveResults.map((c, i) => <ChannelRow key={`${c.id || c.name}-${i}`} id={`search-result-${i}`} picked={picked === i} channel={c} now={now} xmltvData={xmltvData} onPick={pickChannel} />)}
                         </ul>
                     ) : (
                         <p className="px-6 py-12 text-center text-sm text-tv-subtle">No channels match “{term}”.</p>
@@ -536,8 +578,8 @@ const SearchScreen = () => {
                     <p className="px-6 py-12 text-center text-sm text-tv-danger">Couldn&apos;t search: {vod.error}</p>
                 ) : vod.items.length ? (
                     <ul className="py-1">
-                        {vod.items.map((item) => (
-                            <TitleRow key={`${item.source}:${item.id}`} item={item} sourceLabel={sourceLabels?.[item.source]} onPick={pickTitle} />
+                        {vod.items.map((item, i) => (
+                            <TitleRow key={`${item.source}:${item.id}`} id={`search-result-${i}`} picked={picked === i} item={item} sourceLabel={sourceLabels?.[item.source]} onPick={pickTitle} />
                         ))}
                     </ul>
                 ) : (
