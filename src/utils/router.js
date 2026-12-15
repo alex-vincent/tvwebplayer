@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../store/useStore';
 import { useVodStore, serversOn, WATCHED_AT } from '../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../components/Vod/vodShared';
+import { closeToPoster } from './viewTransition';
 
 /**
  * The address bar follows where you are, so a refresh (or a shared link) opens the same page,
@@ -256,11 +257,20 @@ export const useUrlSync = (ready, view) => {
 
     useEffect(() => {
         if (!ready) return undefined;
-        const onPop = () => {
-            applyRoute(parseRoute(currentUrl()), window.history.state);
-            // A page that can't be shown (a channel no longer in the playlist): the address of the one that is
-            const { url, state } = routeFor(viewNow());
-            if (url !== currentUrl()) write(url, state, true);
+        const onPop = (e) => {
+            const route = parseRoute(currentUrl());
+            const go = () => {
+                applyRoute(route, window.history.state);
+                // A page that can't be shown (a channel no longer in the playlist): the address of the one that is
+                const { url, state } = routeFor(viewNow());
+                if (url !== currentUrl()) write(url, state, true);
+            };
+            // Back from a title's page to a list: its poster goes back into the row (unless the
+            // browser has animated the swipe itself)
+            const v = useVodStore.getState();
+            const leavesTitle = v.detail && (!v.playing || v.vodMinimized) && isVod(viewNow()) && route && isVod(route.view) && !route.detail;
+            if (leavesTitle && !e.hasUAVisualTransition) closeToPoster(go);
+            else go();
         };
         // The desktop app's #addresses: hashchange covers one typed or followed there
         window.addEventListener('popstate', onPop);

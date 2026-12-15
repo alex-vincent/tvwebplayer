@@ -1,13 +1,12 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useMemo, useState } from 'react';
 import { History, X } from 'lucide-react';
+import AnchoredPanel from '../Shared/AnchoredPanel';
 import { canReplay, catchupDays, replayChannel } from '../../utils/catchup';
 import { findProgrammes, formatProgramTime } from '../../utils/xmltvParser';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const WIDTH = 304; // px
-const GAP = 8; // px between the badge and the panel, and from the window's edges
 // When the guide has no past for the channel: play from this long ago up to now
 const REWINDS = [15, 30, 60, 120];
 
@@ -30,9 +29,7 @@ const rewindLabel = (minutes) => (minutes < 60 ? `${minutes} min ago` : `${minut
  * onPlay(channel): plays the replay (a channel from replayChannel).
  */
 const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose }) => {
-    const ref = useRef(null);
     const [now] = useState(() => Date.now());
-    const [pos, setPos] = useState({ left: anchor.right + GAP, top: anchor.top, maxHeight: 480 });
 
     const days = useMemo(() => {
         const past = (findProgrammes(xmltvData, channel) || [])
@@ -47,38 +44,6 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
         return groups;
     }, [xmltvData, channel, now]);
 
-    // Beside the badge, kept inside the window (under it on a phone, where there's no room beside)
-    useLayoutEffect(() => {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const height = ref.current?.offsetHeight || 0;
-        const besideFits = anchor.right + GAP + WIDTH <= vw - GAP;
-        const left = besideFits ? anchor.right + GAP : Math.max(GAP, Math.min(anchor.left, vw - WIDTH - GAP));
-        const below = besideFits ? anchor.top - 12 : anchor.bottom + GAP;
-        const maxHeight = Math.min(480, vh - 2 * GAP);
-        const top = Math.max(GAP, Math.min(below, vh - GAP - Math.min(height, maxHeight)));
-        setPos({ left, top, maxHeight });
-    }, [anchor, days.length]);
-
-    useEffect(() => {
-        ref.current?.querySelector('[data-pick]')?.focus({ preventScroll: true });
-        // (A replay badge's own click opens, switches or closes the panel)
-        const outside = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('[data-replay-badge]')) onClose(); };
-        // The guide scrolling moves the badge away from the panel
-        const scrolled = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
-        const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-        window.addEventListener('pointerdown', outside, true);
-        window.addEventListener('scroll', scrolled, true);
-        window.addEventListener('resize', onClose);
-        window.addEventListener('keydown', key, true);
-        return () => {
-            window.removeEventListener('pointerdown', outside, true);
-            window.removeEventListener('scroll', scrolled, true);
-            window.removeEventListener('resize', onClose);
-            window.removeEventListener('keydown', key, true);
-        };
-    }, [onClose]);
-
     const play = (startMs, endMs, title) => {
         const replay = replayChannel(channel, startMs, endMs, title);
         if (replay) onPlay(replay);
@@ -88,14 +53,9 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
     const keep = catchupDays(channel);
     const keepText = keep >= 1 ? `${Math.round(keep)} ${Math.round(keep) === 1 ? 'day' : 'days'} of catch-up` : 'Catch-up';
 
-    return createPortal(
-        <div
-            ref={ref}
-            role="dialog"
-            aria-label={`Replay on ${channel.name}`}
-            className="fixed z-50 flex flex-col rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl overflow-hidden"
-            style={{ left: pos.left, top: pos.top, width: WIDTH, maxHeight: pos.maxHeight }}
-        >
+    return (
+        // (A replay badge's own click opens, switches or closes the panel)
+        <AnchoredPanel anchor={anchor} width={WIDTH} ignore="[data-replay-badge]" measure={days.length} label={`Replay on ${channel.name}`} onClose={onClose}>
             <div className="flex items-center gap-2.5 px-3 py-2.5 border-b border-tv-border">
                 <History size={15} className="text-tv-muted flex-shrink-0" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
@@ -112,16 +72,16 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
             </div>
 
             <div className="overflow-y-auto thin-scrollbar py-1">
-                {days.length > 0 ? days.map((day) => (
+                {days.length > 0 ? days.map((day, d) => (
                     <section key={day.label} aria-label={day.label}>
                         <h3 className="sticky top-0 bg-tv-surface px-3 pt-2 pb-1 text-xs font-medium text-tv-subtle">{day.label}</h3>
                         <ul>
-                            {day.items.map((p) => {
+                            {day.items.map((p, i) => {
                                 const playing = replayingMs === p.startMs;
                                 return (
                                     <li key={p.startMs}>
                                         <button
-                                            data-pick
+                                            data-autofocus={(d === 0 && i === 0) || undefined}
                                             onClick={() => play(p.startMs, p.endMs, p.title)}
                                             title={[p.title, p.description].filter(Boolean).join('\n')}
                                             aria-current={playing || undefined}
@@ -139,10 +99,10 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
                     <div className="px-3 py-2">
                         <p className="text-xs text-tv-subtle pb-2">The guide has nothing earlier for this channel. Start from:</p>
                         <ul className="grid grid-cols-2 gap-1.5">
-                            {REWINDS.map((minutes) => (
+                            {REWINDS.map((minutes, i) => (
                                 <li key={minutes}>
                                     <button
-                                        data-pick
+                                        data-autofocus={i === 0 || undefined}
                                         onClick={() => play(now - minutes * MINUTE, now, `From ${rewindLabel(minutes)}`)}
                                         className="w-full px-2.5 py-1.5 rounded-lg bg-tv-field hover:bg-tv-hover text-left"
                                     >
@@ -154,8 +114,7 @@ const ReplayPicker = ({ channel, anchor, xmltvData, replayingMs, onPlay, onClose
                     </div>
                 )}
             </div>
-        </div>,
-        document.body,
+        </AnchoredPanel>
     );
 };
 

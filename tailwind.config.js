@@ -1,3 +1,5 @@
+import plugin from 'tailwindcss/plugin';
+
 /** @type {import('tailwindcss').Config} */
 
 // Theme colors come from CSS variables (see src/index.css) so the app can switch
@@ -32,5 +34,8 @@ export default {
             },
         },
     },
-    plugins: [],
+    plugins: [
+        // no-hover: touch screens, where nothing can wait for the mouse to point at it
+        plugin(({ addVariant }) => addVariant('no-hover', '@media (hover: none)')),
+    ],
 }

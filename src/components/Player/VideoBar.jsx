@@ -233,7 +233,7 @@ const VideoBar = ({ kind }) => {
             aria-label="Video player"
             // Wide screens: above the sidebar (z-50), so the seek bar's handle and time, which rise
             // above the bar's top edge, aren't covered by it. Phones keep it under the sliding sidebar.
-            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface pb-[env(safe-area-inset-bottom)] z-30 lg:z-[51]"
+            className="relative flex-shrink-0 border-t border-tv-border bg-tv-surface sm:pb-[env(safe-area-inset-bottom)] z-30 lg:z-[51]"
         >
             {/* How far through the movie or episode: click or drag it to jump */}
             {(kind === 'vod' || replay) && duration > 0 && (

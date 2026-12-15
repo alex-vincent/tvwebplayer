@@ -190,6 +190,57 @@
   to { opacity: 1; }
 }
 
+/* Menus and small panels: a quick fade and grow from the corner they open at (origin-*) */
+.menu-in {
+  animation: menu-in 0.14s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(0.95); }
+}
+
+/* A section taking over from another. Only the opacity: a transform would move the fixed mini player in it */
+.page-in {
+  animation: page-in 0.18s ease-out;
+}
+@keyframes page-in {
+  from { opacity: 0; }
+}
+
+/* The message at the bottom rises into place (and stays centred) */
+.toast-in {
+  transform: translateX(-50%);
+  animation: toast-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 0.75rem); }
+}
+
+/* Double-tap to skip: the side that was tapped lights up and fades */
+.skip-flash {
+  animation: skip-flash 0.6s ease-out both;
+}
+@keyframes skip-flash {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* A title's poster growing into its page and back (see viewTransition.js), over a quick cross-fade */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+}
+::view-transition-group(title-poster) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1);
+  z-index: 1;
+}
+::view-transition-old(title-poster),
+::view-transition-new(title-poster) {
+  height: 100%;
+  object-fit: cover;
+}
+
 /* Radio: the "now playing" bars */
 @keyframes radio-eq {
     from { transform: scaleY(0.3); }

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useVodStore } from '../../store/useVodStore';
 import { SORTS } from '../../utils/xtreamVod';
+import { useScrollMemory } from '../Shared/useScrollMemory';
 import { SEARCH_MIN, SEARCH_DELAY, searchTarget, tooShort } from '../../utils/useSearchTerm';
 import { Search, X, Loader2, AlertTriangle, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -118,9 +119,13 @@ export const RetryButton = ({ onClick }) => (
     </button>
 );
 
-/** A row that scrolls sideways, with arrow buttons on hover when there's more to see. */
-export const PosterRow = ({ title, onSeeAll, children }) => {
+/**
+ * A row that scrolls sideways, with arrow buttons on hover when there's more to see.
+ * memoryKey: remembers how far it's scrolled under this name.
+ */
+export const PosterRow = ({ title, onSeeAll, memoryKey, children }) => {
     const ref = useRef(null);
+    useScrollMemory(ref, memoryKey && `row|${memoryKey}`);
     const [edges, setEdges] = useState({ left: false, right: false });
     useEffect(() => {
         const el = ref.current;

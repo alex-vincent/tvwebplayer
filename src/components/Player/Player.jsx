@@ -15,10 +15,11 @@ import { useLiveCaptions, LiveCaptionOverlay, HLS_CAPTION_CONFIG } from './LiveC
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
+import { zapBy, zapBack, canZapBack } from '../../utils/zap';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
     ArrowLeft, PictureInPicture, Loader2, AlertTriangle, RotateCcw, RotateCw, Star, Languages, Check, X, Info, ChevronDown, Maximize2,
-    ListVideo, SkipForward, Tv, History
+    ListVideo, SkipForward, Tv, History, ChevronUp, Undo2,
 } from 'lucide-react';
 
 const CONTROLS_HIDE_DELAY = 1500;
@@ -558,6 +559,9 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 m: toggleMute, M: toggleMute,
                 f: toggleFullscreen, F: toggleFullscreen,
                 c: captions.toggle, C: captions.toggle,
+                PageDown: () => zapBy(1), ChannelDown: () => zapBy(1),
+                PageUp: () => zapBy(-1), ChannelUp: () => zapBy(-1),
+                r: zapBack, R: zapBack,
                 ...(nextStream ? { n: () => playStream(nextStream), N: () => playStream(nextStream) } : {}),
                 ...(isReplay ? {
                     ArrowLeft: () => seekBy(-SKIP_SECS), j: () => seekBy(-SKIP_SECS), J: () => seekBy(-SKIP_SECS),
@@ -853,6 +857,15 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 className={`${docked ? 'w-16' : 'w-20 sm:w-28'} h-1 cursor-pointer accent-white`}
                             />
                         </div>
+
+                        {/* The channels around this one in the guide's list. Docked, the guide itself is right there */}
+                        {!docked && (
+                            <div className="hidden sm:flex items-center gap-1 -ml-2">
+                                <IconButton label="Previous channel (Page Up)" onClick={() => zapBy(-1)}><ChevronUp size={22} /></IconButton>
+                                <IconButton label="Next channel (Page Down)" onClick={() => zapBy(1)}><ChevronDown size={22} /></IconButton>
+                                {canZapBack() && <IconButton label="Last channel (R)" onClick={zapBack}><Undo2 size={20} /></IconButton>}
+                            </div>
+                        )}
                     </div>
 
                     {docked ? <span /> : onShowGuide ? (
@@ -885,7 +898,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                 {streamsMenuOpen && (
                                     <div
                                         onClick={(e) => e.stopPropagation()}
-                                        className={`absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur`}
+                                        className={`menu-in origin-bottom-right absolute right-0 ${docked ? 'top-full mt-2' : 'bottom-full mb-2'} w-[min(20rem,85vw)] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur`}
                                     >
                                         <p className="px-3 pt-1 pb-1.5 text-xs text-white/60 truncate">Channels showing {streams.title}</p>
                                         <ul role="menu" aria-label={`Channels showing ${streams.title}`} className="max-h-[min(50vh,20rem)] overflow-y-auto thin-scrollbar">
@@ -917,7 +930,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                             {infoOpen && (
                                 <div
                                     onClick={(e) => e.stopPropagation()}
-                                    className="absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] p-4 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur space-y-2.5"
+                                    className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 w-[min(20rem,85vw)] p-4 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur space-y-2.5"
                                 >
                                     <h3 className="font-semibold">Stream info</h3>
                                     <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-[0.8125rem]">
@@ -979,7 +992,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                                         role="menu"
                                         aria-label="Audio track"
                                         onClick={(e) => e.stopPropagation()}
-                                        className="absolute bottom-full right-0 mb-2 min-w-[17rem] max-w-[80vw] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
+                                        className="menu-in origin-bottom-right absolute bottom-full right-0 mb-2 min-w-[17rem] max-w-[80vw] py-1.5 rounded-xl bg-black/90 border border-white/15 text-white text-sm shadow-xl backdrop-blur"
                                     >
                                         {audioTracks.map((t) => (
                                             <li key={t.id} role="none">

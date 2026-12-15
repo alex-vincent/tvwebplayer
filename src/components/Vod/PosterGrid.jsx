@@ -4,6 +4,8 @@ import { useVodStore, progressFraction } from '../../store/useVodStore';
 import { vodKey } from '../../utils/xtreamVod';
 import { cleanTitle, qualityTags } from '../../utils/vodTitles';
 import { useBetterPoster } from '../../utils/betterPosters';
+import { openFromPoster } from '../../utils/viewTransition';
+import { useScrollMemory } from '../Shared/useScrollMemory';
 
 /** Smaller TMDB poster sizes for grids (the API hands out 600px+ images). */
 export const posterThumb = (url, size = 'w342') =>
@@ -14,11 +16,12 @@ export const posterThumb = (url, size = 'w342') =>
  * the BetterPosters artwork when that's on, in place of `src`: the card stays empty until it has
  * loaded (the service draws a poster the first time it's asked, which can take a few seconds),
  * and `src` shows only if it doesn't load. `onBetterShown(bool)` says whether it's showing.
+ * The picture fades in once loaded, unless the browser had it ready.
  */
 export const Poster = ({ src, item = null, alt = '', className = '', iconSize = 28, onBetterShown }) => {
     const better = useBetterPoster(item);
     const [failed, setFailed] = useState(() => new Set());
-    const [loaded, setLoaded] = useState(null); // the BetterPosters address once it has loaded
+    const [loaded, setLoaded] = useState(null); // the address that has loaded
     useEffect(() => setFailed(new Set()), [src, better.src]);
     const fail = (url) => setFailed((f) => new Set(f).add(url));
     const top = better.src && !failed.has(better.src) ? better.src : null;
@@ -30,13 +33,15 @@ export const Poster = ({ src, item = null, alt = '', className = '', iconSize = 
             {shown && (
                 <img
                     key={shown}
+                    // Ready already (seen before): shown at once, without the fade
+                    ref={(el) => { if (el?.complete && el.naturalWidth && loaded !== shown) setLoaded(shown); }}
                     src={shown}
                     alt={alt}
                     loading="lazy"
                     decoding="async"
                     onLoad={() => setLoaded(shown)}
                     onError={() => fail(shown)}
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${loaded === shown ? 'opacity-100' : 'opacity-0'}`}
                 />
             )}
             {!shown && !better.waiting && (
@@ -79,11 +84,11 @@ export const PosterCard = memo(({ item, onOpen, progress = 0, subtitle }) => {
     const [betterShown, setBetterShown] = useState(false);
     return (
         <button
-            onClick={() => onOpen(item)}
+            onClick={(e) => openFromPoster(e.currentTarget.querySelector('[data-poster]'), () => onOpen(item))}
             className="group relative w-full text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tv-accent"
             title={copies > 1 ? `${title} (${copies} versions)` : title}
         >
-            <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
+            <div data-poster={`${item.source || 'xtream'}|${vodKey(item.type, item.id)}`} className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-sm ring-1 ring-tv-border group-hover:ring-2 group-hover:ring-tv-accent transition">
                 <Poster src={posterThumb(item.poster)} item={item} onBetterShown={setBetterShown} className="absolute inset-0 group-hover:scale-[1.03] transition-transform duration-300" />
                 {badges.length > 0 && (
                     <div className={`absolute ${better.topTag && betterShown ? 'top-[13%]' : 'top-1.5'} left-1.5 flex gap-1`} aria-hidden="true">
@@ -167,6 +172,8 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
         setScrollTop(0);
     }, [resetKey]);
 
+    useScrollMemory(scrollRef, resetKey && `grid|${resetKey}`);
+
     const onScroll = (e) => {
         const top = e.currentTarget.scrollTop;
         cancelAnimationFrame(frame.current);
@@ -191,7 +198,7 @@ const PosterGrid = ({ items, onOpen, header = null, resetKey, onRange }) => {
     }, [onRange, firstIndex, lastIndex, columns, width, height]);
 
     return (
-        <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
+        <div ref={scrollRef} data-page-scroll onScroll={onScroll} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
             <div ref={headerRef}>{header}</div>
             <div className="relative pb-8" style={{ height: rowCount * rowHeight + 32 }}>
                 <div

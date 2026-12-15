@@ -8,6 +8,8 @@ import { loadEPG } from '../../utils/xmltvParser';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
 import ScrollRow from '../Shared/ScrollRow';
+import { useScrollMemory } from '../Shared/useScrollMemory';
+import { showUndo } from '../Shared/Toast';
 import { Trophy, Loader2, Tv, RefreshCw, CalendarX, MoreHorizontal, Star, EyeOff, X, History } from 'lucide-react';
 
 const MINUTE = 60 * 1000;
@@ -111,8 +113,9 @@ const FollowStar = ({ size = 12 }) => (
 const GameMenu = ({ game, className = '' }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef(null);
-    const { followed, toggleFollow, hideLeague, hideGame } = useSportsStore(useShallow((s) => ({
+    const { followed, toggleFollow, hideLeague, hideGame, showLeague, showGames } = useSportsStore(useShallow((s) => ({
         followed: s.followed, toggleFollow: s.toggleFollow, hideLeague: s.hideLeague, hideGame: s.hideGame,
+        showLeague: s.showLeague, showGames: s.showGames,
     })));
 
     useEffect(() => {
@@ -147,13 +150,19 @@ const GameMenu = ({ game, className = '' }) => {
                 <MoreHorizontal size={16} aria-hidden="true" />
             </button>
             {open && (
-                <ul role="menu" className="absolute z-30 right-0 top-full mt-1 w-64 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
+                <ul role="menu" className="menu-in origin-top-right absolute z-30 right-0 top-full mt-1 w-64 py-1.5 rounded-xl bg-tv-surface border border-tv-border text-tv-text text-sm shadow-2xl">
                     {sides(game).map((t) => {
                         const on = followed.some((f) => f.key === t.key);
                         return item(t.key, Star, `${on ? 'Unfollow' : 'Follow'} ${t.name}`, () => toggleFollow(t));
                     })}
-                    {item('league', EyeOff, `Hide all ${game.league.label}`, () => hideLeague(game.league.id))}
-                    {item('game', EyeOff, 'Hide this game', () => hideGame(game.id))}
+                    {item('league', EyeOff, `Hide all ${game.league.label}`, () => {
+                        hideLeague(game.league.id);
+                        showUndo(`${game.league.label} hidden`, () => showLeague(game.league.id));
+                    })}
+                    {item('game', EyeOff, 'Hide this game', () => {
+                        hideGame(game.id);
+                        showUndo(`${gameTitle(game)} hidden`, () => showGames([game.id]));
+                    })}
                 </ul>
             )}
         </div>
@@ -567,6 +576,8 @@ const SportsView = () => {
     }, [dayStart, isToday]);
 
     useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [dayStart]);
+    // The page as it opens; a day or filter picked here isn't kept when you leave
+    useScrollMemory(scrollRef, isToday && status === 'all' && !picked.length && !showAll ? 'sports' : null);
 
     const games = data.games;
     const { matches, finding } = useMatches(games, channels, xmltvData, favorites, 'day');
@@ -625,7 +636,7 @@ const SportsView = () => {
     const tileGrid = 'grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5';
 
     return (
-        <div ref={scrollRef} className="h-full overflow-y-auto thin-scrollbar">
+        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto thin-scrollbar">
             <div className="sticky top-0 z-20 bg-tv-bg/95 backdrop-blur border-b border-tv-border">
                 <div className="max-w-[1600px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-3 flex flex-col gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">

@@ -14,6 +14,8 @@ import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
 import { matcher } from '../../utils/searchMatch';
 import EpgSweep from '../Shared/EpgSweep';
+import ScrollRow from '../Shared/ScrollRow';
+import { useSections } from '../Layout/sections';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
@@ -25,8 +27,8 @@ import {
 
 /* ---------- Small building blocks ---------- */
 
-const Section = ({ icon: Icon, title, description, compact, children }) => (
-    <section className={`bg-tv-surface border border-tv-border rounded-2xl shadow-sm ${compact ? 'px-5 py-4' : 'p-5 sm:p-6'}`}>
+const Section = ({ id, icon: Icon, title, description, compact, children }) => (
+    <section id={id} className={`scroll-mt-16 bg-tv-surface border border-tv-border rounded-2xl shadow-sm ${compact ? 'px-5 py-4' : 'p-5 sm:p-6'}`}>
         <div className={`flex items-start gap-3 ${compact ? 'mb-2' : 'mb-5'}`}>
             <div className={`${compact ? 'p-1.5' : 'p-2'} rounded-lg bg-tv-accent/15 text-tv-accent-fg flex-shrink-0`}>
                 <Icon size={compact ? 18 : 20} aria-hidden="true" />
@@ -1162,6 +1164,61 @@ const PosterSettings = () => {
 
 /* ---------- Settings page ---------- */
 
+/** Links to each section, along the top as the page scrolls; the one being read is lit. */
+const SettingsNav = ({ scrollRef, links }) => {
+    const ids = links.map(([id]) => id).join();
+    const [active, setActive] = useState(links[0][0]);
+    const navRef = useRef(null);
+    const going = useRef(0); // until when a click's own scroll is on its way: the link stays lit meanwhile
+
+    useEffect(() => {
+        const page = scrollRef.current;
+        const onScroll = () => {
+            if (Date.now() < going.current) return;
+            const line = page.getBoundingClientRect().top + 100;
+            const all = ids.split(',');
+            const atEnd = page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
+            const read = atEnd ? all[all.length - 1] : all.findLast((id) => document.getElementById(id)?.getBoundingClientRect().top <= line);
+            setActive(read || all[0]);
+        };
+        onScroll();
+        page.addEventListener('scroll', onScroll, { passive: true });
+        return () => page.removeEventListener('scroll', onScroll);
+    }, [scrollRef, ids]);
+
+    // Keep the lit link in view in the row
+    useEffect(() => {
+        const link = navRef.current?.querySelector('[aria-current]');
+        const row = link?.parentElement;
+        if (row) row.scrollTo({ left: link.offsetLeft - (row.clientWidth - link.offsetWidth) / 2, behavior: 'smooth' });
+    }, [active]);
+
+    const go = (id) => {
+        setActive(id);
+        going.current = Date.now() + 800;
+        document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
+
+    return (
+        <div ref={navRef} className="sticky top-0 z-20 -mx-4 px-4 sm:-mx-8 sm:px-8 py-2 bg-tv-bg/95 backdrop-blur">
+            <ScrollRow as="nav" aria-label="Settings sections" className="flex gap-1">
+                {links.map(([id, label]) => (
+                    <button
+                        key={id}
+                        onClick={() => go(id)}
+                        aria-current={active === id ? 'true' : undefined}
+                        className={`flex-shrink-0 px-3 py-1.5 rounded-full text-[0.8125rem] font-medium transition-colors ${active === id
+                            ? 'bg-tv-hover text-tv-text'
+                            : 'text-tv-muted hover:text-tv-text hover:bg-tv-field'}`}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </ScrollRow>
+        </div>
+    );
+};
+
 const PlaylistManager = () => {
     const {
         setForceShowPlaylistManager,
@@ -1191,6 +1248,24 @@ const PlaylistManager = () => {
     const [epgRefresh, setEpgRefresh] = useState({ playlistId: null }); // { playlistId, loading, progress, error }
     const hasChannels = channels.length > 0;
     const vodShown = useVodAvailable(); // Movies & series are on and have a source
+    const scrollRef = useRef(null);
+    // Where the Back button goes: the tab you came from
+    const { sections } = useSections();
+    const section = useVodStore((s) => s.section);
+    const backTo = (sections.find((s) => s.id === section) || sections[0])?.label;
+    const links = [
+        ['playlists', 'Playlists'],
+        hasChannels && ['hidden-categories', 'Categories'],
+        ['media-servers', 'Media servers'],
+        ['stremio-addons', 'Stremio'],
+        vodShown && ['discover-settings', 'Movie rows'],
+        vodShown && ['poster-artwork', 'Posters'],
+        ['tabs-settings', 'Tabs'],
+        ['appearance', 'Appearance'],
+        hasChannels && ['guide-settings', 'TV guide'],
+        hasChannels && ['saved-data', 'Data'],
+        ['stalker', 'Stalker'],
+    ].filter(Boolean);
     // A guide refresh belongs to the playlist it was started on
     const { loading: refreshingEpg = false, progress: epgProgress = null, error: epgError = null } =
         epgRefresh.playlistId === activePlaylistId ? epgRefresh : {};
@@ -1233,7 +1308,8 @@ const PlaylistManager = () => {
     };
 
     return (
-        <div className="h-full overflow-y-auto custom-scrollbar">
+        // relative: holds its hidden (sr-only) labels, which otherwise stretch the page behind it
+        <div ref={scrollRef} className="relative h-full overflow-y-auto custom-scrollbar">
             <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-6">
                 {/* Header */}
                 <header className="flex flex-wrap items-center justify-between gap-4">
@@ -1248,19 +1324,22 @@ const PlaylistManager = () => {
                             </p>
                         </div>
                     </div>
-                    {hasChannels && (
+                    {sections.length > 0 && (
                         <button
                             onClick={() => setForceShowPlaylistManager(false)}
                             className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-tv-field border border-tv-border hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
                         >
                             <ArrowLeft size={18} aria-hidden="true" />
-                            Back to guide
+                            Back to {backTo}
                         </button>
                     )}
                 </header>
 
+                {hasChannels && <SettingsNav scrollRef={scrollRef} links={links} />}
+
                 {/* Playlists */}
                 <Section
+                    id="playlists"
                     icon={ListVideo}
                     title="Playlists"
                     description={activePlaylistId
@@ -1272,7 +1351,7 @@ const PlaylistManager = () => {
 
                 {/* Live TV categories: show/hide and order */}
                 {hasChannels && (
-                    <div id="hidden-categories" className="scroll-mt-4">
+                    <div id="hidden-categories" className="scroll-mt-16">
                         <Section icon={EyeOff} title="Live TV categories" description="Choose which categories to show, and their order. Saved on this device.">
                             <LiveCategories />
                         </Section>
@@ -1280,12 +1359,12 @@ const PlaylistManager = () => {
                 )}
 
                 {/* Media servers */}
-                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too. Turn one off to hide its titles without removing it.">
+                <Section id="media-servers" icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too. Turn one off to hide its titles without removing it.">
                     <MediaServers />
                 </Section>
 
                 {/* Stremio addons */}
-                <div id="stremio-addons" className="scroll-mt-4">
+                <div id="stremio-addons" className="scroll-mt-16">
                     <Section icon={Puzzle} title="Stremio addons" description="Add Stremio addons by their manifest link for more streams and subtitles in Movies & Series. Saved on this device.">
                         <StremioAddons />
                     </Section>
@@ -1293,7 +1372,7 @@ const PlaylistManager = () => {
 
                 {/* Movies & series home */}
                 {vodShown && (
-                    <div id="discover-settings" className="scroll-mt-4">
+                    <div id="discover-settings" className="scroll-mt-16">
                         <Section icon={Sparkles} title="Movies & series home" description="Rows of titles from TMDB and MDBList lists, showing what's in your library. Saved on this device.">
                             <DiscoverSettings />
                         </Section>
@@ -1302,24 +1381,24 @@ const PlaylistManager = () => {
 
                 {/* Poster artwork */}
                 {vodShown && (
-                    <Section compact icon={ImageIcon} title="Poster artwork" description="Movie and series posters drawn by BetterPosters, with tags for what's trending, genre and rating. Titles it doesn't know keep their own poster.">
+                    <Section id="poster-artwork" compact icon={ImageIcon} title="Poster artwork" description="Movie and series posters drawn by BetterPosters, with tags for what's trending, genre and rating. Titles it doesn't know keep their own poster.">
                         <PosterSettings />
                     </Section>
                 )}
 
                 {/* Tabs next to Live TV */}
-                <Section compact icon={Clapperboard} title="Sports, radio, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
+                <Section id="tabs-settings" compact icon={Clapperboard} title="Sports, radio, movies & series" description="Tabs next to Live TV. Turn them off to use the app for live TV only.">
                     <SectionSettings hasXtream={!!xtreamCredentials} hasChannels={hasChannels} />
                 </Section>
 
                 {/* Appearance */}
-                <Section icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
+                <Section id="appearance" icon={Palette} title="Appearance" description="Choose a theme, accent color and text size. Saved on this device.">
                     <AppearanceSettings />
                 </Section>
 
                 {/* TV guide */}
                 {hasChannels && (
-                    <Section icon={CalendarClock} title="TV guide (EPG)" description="Programme information shown in the guide. Refreshes automatically every 8 hours.">
+                    <Section id="guide-settings" icon={CalendarClock} title="TV guide (EPG)" description="Programme information shown in the guide. Refreshes automatically every 8 hours.">
                         <div className="space-y-4">
                             <Field
                                 label="Custom guide URL (XMLTV)"
@@ -1367,7 +1446,7 @@ const PlaylistManager = () => {
 
                 {/* Data */}
                 {hasChannels && (
-                    <Section icon={Database} title="Data" description="Everything is stored only in this browser.">
+                    <Section id="saved-data" icon={Database} title="Data" description="Everything is stored only in this browser.">
                         <StorageStatus />
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <p className="text-sm text-tv-muted max-w-md">
@@ -1385,7 +1464,7 @@ const PlaylistManager = () => {
                 )}
 
                 {/* Stalker portal: rarely used, so tucked away at the very bottom */}
-                <Section icon={Monitor} title="Stalker portal" description="For portals that sign in with a MAC address. Most providers use Xtream Codes or M3U instead.">
+                <Section id="stalker" icon={Monitor} title="Stalker portal" description="For portals that sign in with a MAC address. Most providers use Xtream Codes or M3U instead.">
                     {!stalkerOpen ? (
                         <button
                             onClick={() => setStalkerOpen(true)}

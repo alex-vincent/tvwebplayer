@@ -9,6 +9,8 @@ import { rowsFor, rowEntries, tmdbPoster, useTmdbReady } from '../../utils/disco
 import { useLibraryIndex, matchEntries } from '../../utils/libraryIndex';
 import { PosterCard, Poster, posterThumb, titleProgress, RatingBadge } from './PosterGrid';
 import { episodeItem } from './VodDetail';
+import { useScrollMemory } from '../Shared/useScrollMemory';
+import { showUndo } from '../Shared/Toast';
 import { MY_LIST, DISCOVER, LABELS, Header, Message, PosterRow } from './vodShared';
 import { Loader2, Play, X, Sparkles } from 'lucide-react';
 
@@ -121,10 +123,10 @@ const ResumeCard = ({ card, onPlay, onOpen, onHide }) => {
                 </p>
             </button>
             <button
-                onClick={() => onHide(resumeGroup(entry))}
+                onClick={() => onHide(resumeGroup(entry), name)}
                 aria-label={`Remove ${name} from Continue watching`}
                 title="Remove from Continue watching"
-                className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-full bg-black/70 text-white/90 hover:text-white hover:bg-black/90 backdrop-blur-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition"
+                className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-full bg-black/70 text-white/90 hover:text-white hover:bg-black/90 backdrop-blur-sm opacity-0 group-hover:opacity-100 no-hover:opacity-100 focus-visible:opacity-100 transition"
             >
                 <X size={15} aria-hidden="true" />
             </button>
@@ -134,10 +136,15 @@ const ResumeCard = ({ card, onPlay, onOpen, onHide }) => {
 
 /* ---------- Rows ---------- */
 
-/** True once `ref` comes within a screen of the scroll area `rootRef`. */
-const useNearScreen = (ref, rootRef) => {
-    const [near, setNear] = useState(false);
+// Rows already reached on this visit: coming back, they fill in at once instead of when scrolled to,
+// so the page is as long as it was
+const reached = new Set();
+
+/** True once `ref` comes within a screen of the scroll area `rootRef`, or has before (`name`). */
+const useNearScreen = (ref, rootRef, name) => {
+    const [near, setNear] = useState(() => reached.has(name));
     useEffect(() => {
+        if (near) reached.add(name);
         if (near || !ref.current) return undefined;
         const observer = new IntersectionObserver(
             (entries) => { if (entries.some((e) => e.isIntersecting)) setNear(true); },
@@ -145,7 +152,7 @@ const useNearScreen = (ref, rootRef) => {
         );
         observer.observe(ref.current);
         return () => observer.disconnect();
-    }, [near, ref, rootRef]);
+    }, [near, ref, rootRef, name]);
     return near;
 };
 
@@ -197,7 +204,7 @@ const Skeleton = () => Array.from({ length: 8 }, (_, i) => (
  */
 const DiscoverRow = ({ row, type, settings, tmdbReady, index, indexLoading, rootRef, onOpen, onSeeAll, onResult }) => {
     const ref = useRef(null);
-    const near = useNearScreen(ref, rootRef);
+    const near = useNearScreen(ref, rootRef, `${type}|${row.id}`);
     const progress = useVodStore((s) => s.progress);
     const addonItem = useAddonItem(); // titles you haven't got, from Stremio addons
     const [state, setState] = useState({ entries: null, error: null });
@@ -225,7 +232,7 @@ const DiscoverRow = ({ row, type, settings, tmdbReady, index, indexLoading, root
     if (empty) return null;
     return (
         <div ref={ref}>
-            <PosterRow title={row.title} onSeeAll={available.length ? onSeeAll : undefined}>
+            <PosterRow title={row.title} memoryKey={`${type}|${row.id}`} onSeeAll={available.length ? onSeeAll : undefined}>
                 {cards.length ? cards.map((m) => (
                     <div key={m.item ? `${m.item.source}|${vodKey(m.item.type, m.item.id)}` : `missing|${m.entry.tmdb || m.entry.title}`} className="w-36 sm:w-40 flex-shrink-0">
                         {m.item
@@ -258,8 +265,8 @@ const openDiscoverSettings = () => {
  * The provider's and media servers' own categories aren't shown: the lists sort the library.
  */
 const VodHome = ({ type, onOpen }) => {
-    const { myList, progress, setCategory, playVod, hideResume, settings } = useVodStore(useShallow((s) => ({
-        myList: s.myList, progress: s.progress, setCategory: s.setCategory, playVod: s.playVod, hideResume: s.hideResume, settings: s.discover,
+    const { myList, progress, setCategory, playVod, hideResume, unhideResume, settings } = useVodStore(useShallow((s) => ({
+        myList: s.myList, progress: s.progress, setCategory: s.setCategory, playVod: s.playVod, hideResume: s.hideResume, unhideResume: s.unhideResume, settings: s.discover,
     })));
     const sources = useVodSources();
     const { index, loading: indexLoading, errors: indexErrors } = useLibraryIndex(sources, type);
@@ -267,6 +274,7 @@ const VodHome = ({ type, onOpen }) => {
     const isOn = useFromSourcesOn();
     const saved = myList.filter((x) => x.type === type && isOn(x));
     const scrollRef = useRef(null);
+    useScrollMemory(scrollRef, `home|${type}`);
     const tmdbReady = useTmdbReady(settings); // null while checking whether the site has a key
     const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
     const [results, setResults] = useState({}); // row id -> { count } | { error }
@@ -280,12 +288,17 @@ const VodHome = ({ type, onOpen }) => {
         return mergeVersions([...index.items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, ROW_SIZE * 3)).slice(0, ROW_SIZE);
     }, [index, showRecent]);
 
+    const takeOff = (group, name) => {
+        hideResume(group);
+        showUndo(`${name} removed from Continue watching`, () => unhideResume(group));
+    };
+
     const reported = rows.filter((r) => results[r.id]);
     const allEmpty = !indexLoading && rows.length > 0 && reported.length === rows.length && reported.every((r) => !results[r.id].count);
     const rowErrors = [...new Set(reported.map((r) => results[r.id].error).filter(Boolean))];
 
     return (
-        <div ref={scrollRef} className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
+        <div ref={scrollRef} data-page-scroll className="h-full overflow-y-auto overflow-x-hidden custom-scrollbar px-4 sm:px-8">
             <Header type={type} title={LABELS[type].plural} subtitle={index?.size ? `${index.size.toLocaleString()} in your library` : null} />
 
             <div className="flex flex-wrap items-center gap-2 -mt-1 mb-6">
@@ -308,13 +321,13 @@ const VodHome = ({ type, onOpen }) => {
             )}
 
             {resume.length > 0 && (
-                <PosterRow title="Continue watching">
-                    {resume.map((card) => <ResumeCard key={card.entry.key} card={card} onPlay={playVod} onOpen={onOpen} onHide={hideResume} />)}
+                <PosterRow title="Continue watching" memoryKey={`${type}|resume`}>
+                    {resume.map((card) => <ResumeCard key={card.entry.key} card={card} onPlay={playVod} onOpen={onOpen} onHide={takeOff} />)}
                 </PosterRow>
             )}
 
             {saved.length > 0 && (
-                <PosterRow title="My list" onSeeAll={() => setCategory(type, MY_LIST)}>
+                <PosterRow title="My list" memoryKey={`${type}|my-list`} onSeeAll={() => setCategory(type, MY_LIST)}>
                     {saved.slice(0, ROW_SIZE).map((item) => (
                         <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
                             <PosterCard item={item} onOpen={onOpen} progress={titleProgress(item, progress)} />
@@ -324,7 +337,7 @@ const VodHome = ({ type, onOpen }) => {
             )}
 
             {recent.length > 0 && (
-                <PosterRow title="Recently added">
+                <PosterRow title="Recently added" memoryKey={`${type}|recent`}>
                     {recent.map((item) => (
                         <div key={`${item.source}|${vodKey(item.type, item.id)}`} className="w-36 sm:w-40 flex-shrink-0">
                             <PosterCard item={item} onOpen={onOpen} progress={titleProgress(item, progress)} />

@@ -28,7 +28,10 @@ const contentSecurityPolicy = {
   apply: 'build',
   transformIndexHtml: {
     order: 'post',
-    handler(html) {
+    handler(source) {
+      // Browsers read Windows line endings as plain ones before checking a script against its hash, so
+      // hash it that way: on a Windows build the theme script was blocked
+      const html = source.replace(/\r\n?/g, '\n')
       // The inline scripts in index.html (the theme script), allowed by their exact content
       const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)]
         .map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`)

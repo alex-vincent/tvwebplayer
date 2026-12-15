@@ -1,11 +1,12 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels, filterGuideChannels } from '../../store/useStore';
-import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, History } from 'lucide-react';
+import { Monitor, Clock, Star, Loader2, RefreshCw, AlertTriangle, SearchX, X, History, ChevronDown } from 'lucide-react';
 import { xtreamXmltvUrl } from '../../utils/xtreamClient';
 import { loadEPG, findProgrammes, formatProgramTime, formatEpgProgress } from '../../utils/xmltvParser';
 import EpgSweep from '../Shared/EpgSweep';
 import ReplayPicker from './ReplayPicker';
+import ProgrammeDetails from './ProgrammeDetails';
 import { catchupDays } from '../../utils/catchup';
 import { uiScaleFactor } from '../../theme';
 
@@ -34,33 +35,58 @@ const makeLayout = (scale, compact, slotCount) => {
     };
 };
 
+/** A channel's programmes within the timeline. */
+const programmesIn = (programmes, windowStart, windowEnd) =>
+    (programmes ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd) : []);
+
+/** The programme a time falls in, else the one nearest before it (or the first). */
+const programmeAt = (list, at) => list.find((p) => p.startMs <= at && p.endMs > at)
+    || list.findLast((p) => p.startMs <= at) || list[0] || null;
+
+// Where the guide was when you left it (for another tab, say), to open there again:
+// { key: the list it showed, top, left, active: the channel playing then }
+let lastPlace = null;
+
+const CELL_RING = 'ring-2 ring-inset ring-tv-accent';
+
 /**
  * replaying: the channel is playing a catch-up replay, not live.
  * inFavorites: the guide is listing favorites, so every row is one and the star needn't mark it.
  * pickerOpen: this channel's replay panel is open. onOpenReplays(channel, badge): opens it.
+ * cursorAt: the keyboard's place when it's on this row: a time, 'channel' (its name), or undefined.
+ * openStart: the start of the programme whose details are open. onOpenProgramme(channel, programme, anchor).
  */
-const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, replaying, pickerOpen, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite, onOpenReplays }) => {
-    // Favorites keep their star showing, except in the Favorites list (phones still show it: no hover there)
-    const starShown = isFavorite && (!inFavorites || layout.compact);
-    const visible = programmes
-        ? programmes.filter((p) => p.endMs > windowStart && p.startMs < windowEnd)
-        : [];
+const EPGRow = memo(({ channel, index, programmes, isFavorite, inFavorites, isActive, replaying, pickerOpen, cursorAt, openStart, now, windowStart, windowEnd, layout, onSelect, onToggleFavorite, onOpenReplays, onOpenProgramme }) => {
+    // Favorites keep their star showing, except in the Favorites list. Phones have no hover to show it on,
+    // so there every channel has one.
+    const starShown = layout.compact || (isFavorite && !inFavorites);
+    const visible = programmesIn(programmes, windowStart, windowEnd);
+    const onRow = cursorAt !== undefined;
+    const cursorProgramme = typeof cursorAt === 'number' ? programmeAt(visible, cursorAt) : null;
+    // The star and replay badge are in the Tab order only on the keyboard's row: one per channel would be endless
+    const badgeTab = onRow ? 0 : -1;
+    // Text in a programme's block stays in view while the block is scrolled partly under the channel names
+    const stickyText = { left: layout.channelWidth + 12 };
 
     return (
         <div
             className="flex cursor-pointer group"
             style={{ width: layout.channelWidth + layout.timelineWidth, height: layout.rowHeight }}
             onClick={() => onSelect(channel)}
+            role="row"
+            aria-rowindex={index + 1}
             aria-current={isActive || undefined}
         >
             {/* Channel cell - sticky to the left */}
             <div
+                role="rowheader"
+                id={`guide-${index}-channel`}
                 className={`group/ch flex-shrink-0 sticky left-0 z-20 flex items-center ${layout.compact ? 'gap-2 px-2' : 'gap-3 px-3'} bg-tv-surface`}
                 style={{ width: layout.channelWidth }}
             >
                 {/* Hover/selected highlight: an inset rounded block, the same shape as the programme blocks beside it */}
                 <span
-                    className={`absolute inset-y-1 left-1 right-0.5 rounded-lg transition-colors ${isActive ? 'bg-tv-hover' : 'group-hover:bg-tv-field'}`}
+                    className={`absolute inset-y-1 left-1 right-0.5 rounded-lg transition-colors ${isActive ? 'bg-tv-hover' : 'group-hover:bg-tv-field'} ${cursorAt === 'channel' || (onRow && !cursorProgramme && visible.length > 0) ? CELL_RING : ''}`}
                     aria-hidden="true"
                 />
                 <div className={`${layout.compact ? 'w-7 h-7 rounded-md' : 'w-10 h-10 rounded-lg'} flex-shrink-0 bg-tv-field flex items-center justify-center relative`}>
@@ -71,25 +97,27 @@ const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, r
                     )}
                     {/* Favorite star: a badge on the logo's corner, so it takes no room from the name.
                         It shows while the pointer is over this cell, and always on favorites (but not
-                        in the Favorites list). Phones have no hover, so there it shows on favorites only. */}
-                    {(!layout.compact || isFavorite) && <button
+                        in the Favorites list). Phones have no hover, so there it always shows, dimmed. */}
+                    <button
+                        tabIndex={badgeTab}
                         onClick={(e) => { e.stopPropagation(); onToggleFavorite(channel.name); }}
                         aria-label={isFavorite ? `Remove ${channel.name} from favorites` : `Add ${channel.name} to favorites`}
                         aria-pressed={isFavorite}
-                        className={`absolute ${layout.compact ? '-top-1 -right-1 w-3.5 h-3.5' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem]'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute before:-inset-1.5 focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : 'text-tv-subtle hover:text-tv-text'} ${starShown ? '' : 'opacity-0 group-hover/ch:opacity-100'}`}
+                        className={`absolute ${layout.compact ? '-top-1.5 -right-1.5 w-4 h-4 before:-inset-2' : '-top-1.5 -right-1.5 w-[1.125rem] h-[1.125rem] before:-inset-1.5'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute focus-visible:opacity-100 ${isFavorite ? 'text-amber-500' : `text-tv-subtle hover:text-tv-text ${layout.compact ? 'opacity-70' : ''}`} ${starShown ? '' : 'opacity-0 group-hover/ch:opacity-100'}`}
                     >
                         <Star size={layout.compact ? 9 : 11} fill={isFavorite ? 'currentColor' : 'none'} strokeWidth={2.25} />
-                    </button>}
+                    </button>
                     {/* Replay badge, on the logo's other corner: the channel keeps a catch-up archive,
                         and this lists its earlier programmes to play. Always shown on those channels. */}
                     {catchupDays(channel) > 0 && <button
+                        tabIndex={badgeTab}
                         onClick={(e) => { e.stopPropagation(); onOpenReplays(channel, e.currentTarget); }}
                         aria-label={`Replay earlier programmes on ${channel.name}`}
                         data-replay-badge
                         aria-haspopup="dialog"
                         aria-expanded={pickerOpen}
                         title="Replay earlier programmes"
-                        className={`absolute ${layout.compact ? '-bottom-1 -right-1 w-3.5 h-3.5 before:-inset-1' : '-bottom-1.5 -right-1.5 w-[1.125rem] h-[1.125rem] before:-inset-1.5'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute ${pickerOpen || replaying ? 'text-tv-accent-fg' : 'text-tv-subtle hover:text-tv-text'}`}
+                        className={`absolute ${layout.compact ? '-bottom-1.5 -right-1.5 w-4 h-4 before:-inset-1.5' : '-bottom-1.5 -right-1.5 w-[1.125rem] h-[1.125rem] before:-inset-1.5'} flex items-center justify-center rounded-full bg-tv-surface transition before:absolute ${pickerOpen || replaying ? 'text-tv-accent-fg' : 'text-tv-subtle hover:text-tv-text'}`}
                     >
                         <History size={layout.compact ? 9 : 11} strokeWidth={2.25} />
                     </button>}
@@ -106,9 +134,16 @@ const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, r
             {/* Programmes, positioned by time */}
             <div className="relative flex-shrink-0" style={{ width: layout.timelineWidth }}>
                 {visible.length === 0 ? (
-                    <div className="absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg group-hover:bg-tv-field" style={{ left: 2, width: layout.slotWidth * 2 - 4 }}>
-                        <p className="text-[0.8125rem] text-tv-subtle truncate">No guide information</p>
-                        <p className="text-xs text-tv-subtle truncate">Select to watch live</p>
+                    <div
+                        role="gridcell"
+                        id={`guide-${index}-none`}
+                        className={`absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg group-hover:bg-tv-field ${onRow && cursorAt !== 'channel' ? CELL_RING : ''}`}
+                        style={{ left: 2, right: 0 }}
+                    >
+                        <div className="sticky self-start" style={stickyText}>
+                            <p className="text-[0.8125rem] text-tv-subtle truncate">No guide information</p>
+                            <p className="text-xs text-tv-subtle truncate">Select to watch live</p>
+                        </div>
                     </div>
                 ) : visible.map((p) => {
                     const start = Math.max(p.startMs, windowStart);
@@ -121,14 +156,26 @@ const EPGRow = memo(({ channel, programmes, isFavorite, inFavorites, isActive, r
                     return (
                         <div
                             key={p.startMs}
+                            role="gridcell"
+                            id={`guide-${index}-${p.startMs}`}
+                            data-programme={p.startMs > now ? '' : undefined}
                             title={[p.title, time, p.description].filter(Boolean).join('\n')}
-                            className={`absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg overflow-hidden transition-colors ${isCurrent
+                            // What's on later opens its details; what's on now plays, like the rest of the row
+                            onClick={p.startMs > now ? (e) => {
+                                e.stopPropagation();
+                                const { top, bottom } = e.currentTarget.getBoundingClientRect();
+                                onOpenProgramme(channel, p, { left: e.clientX, right: e.clientX, top, bottom });
+                            } : undefined}
+                            // clip, not hidden: a hidden box would be what the sticky text sticks to
+                            className={`absolute inset-y-1 px-3 flex flex-col justify-center rounded-lg overflow-hidden overflow-clip transition-colors ${isCurrent
                                 ? 'bg-tv-hover'
-                                : 'bg-tv-field group-hover:bg-tv-hover/70'} ${isPast ? 'opacity-50' : ''}`}
+                                : p.startMs === openStart ? 'bg-tv-hover' : 'bg-tv-field group-hover:bg-tv-hover/70'} ${isPast ? 'opacity-50' : ''} ${p === cursorProgramme ? CELL_RING : ''}`}
                             style={style}
                         >
-                            <p className={`text-[0.8125rem] truncate ${isCurrent ? 'font-medium text-tv-text' : 'text-tv-muted'}`}>{p.title || 'Untitled'}</p>
-                            <p className="text-xs text-tv-subtle tabular-nums truncate mt-0.5">{time}</p>
+                            <div className="sticky self-start max-w-full" style={stickyText}>
+                                <p className={`text-[0.8125rem] truncate ${isCurrent ? 'font-medium text-tv-text' : 'text-tv-muted'}`}>{p.title || 'Untitled'}</p>
+                                <p className="text-xs text-tv-subtle tabular-nums truncate mt-0.5">{time}</p>
+                            </div>
                             {isCurrent && (
                                 <div className="absolute left-0 right-0 bottom-0 h-0.5 bg-tv-text/10" aria-hidden="true">
                                     <div className="h-full bg-tv-text/60" style={{ width: `${progress}%` }} />
@@ -181,7 +228,8 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const [scrollTop, setScrollTop] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
     const [viewportHeight, setViewportHeight] = useState(800);
-    const [viewportWidth, setViewportWidth] = useState(1024);
+    const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+    const { isSidebarOpen, toggleSidebar } = useStore(useShallow((s) => ({ isSidebarOpen: s.isSidebarOpen, toggleSidebar: s.toggleSidebar })));
     const loadingRef = useRef(false);
     const scrollRef = useRef(null);
     const scrollFrame = useRef(0);
@@ -263,12 +311,28 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
         scrollRef.current?.scrollTo({ left: 0, behavior: smooth ? 'smooth' : 'auto' });
     }, []);
 
-    // Back to the top, and to now, when the list changes
+    // Opened again on the same list: back where it was left. Another list: from the top, and from now.
+    const listKey = `${currentGroup}\n${searchQuery}`;
+    const activeKey = activeChannel ? activeChannel.replay?.of ?? activeChannel.url ?? activeChannel.name : null;
+    const placeKey = useStore((s) => s.activePlaylistId) + '\n' + listKey;
+    const shownList = useRef(null);
+    const restoredFor = useRef(null); // the list and channel it was put back for: no need to look for the channel
+    const place = useRef(null);
+    place.current = { key: placeKey, active: activeKey };
+    const scrolled = useRef({ top: 0, left: 0 });
     useEffect(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = 0;
-        setScrollTop(0);
-        scrollToNow();
-    }, [currentGroup, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+        const opened = shownList.current === null;
+        if (shownList.current === placeKey) return;
+        shownList.current = placeKey;
+        const back = opened && lastPlace?.key === placeKey && lastPlace.active === activeKey ? lastPlace : null;
+        restoredFor.current = back && `${placeKey}\n${activeKey}`;
+        const { top, left } = back || { top: 0, left: 0 };
+        scrolled.current = { top, left };
+        scrollRef.current?.scrollTo({ top, left });
+        setScrollTop(top);
+        setScrollLeft(left);
+    }, [placeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => { lastPlace = { ...place.current, ...scrolled.current }; }, []);
 
     // Keep the playing channel's row in view
     // (a replay from catch-up is its channel's: replay.of is the channel's own URL)
@@ -287,17 +351,19 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const activeIndex = useMemo(() => filteredChannels.findIndex(isActiveChannel), [filteredChannels, isActiveChannel]);
     useEffect(() => {
         const el = scrollRef.current;
-        if (!el || activeIndex < 0) return;
+        if (!el || activeIndex < 0 || restoredFor.current === `${placeKey}\n${activeKey}`) return;
+        restoredFor.current = null;
         const rowTop = layout.headerHeight + activeIndex * layout.rowHeight;
         const inView = rowTop >= el.scrollTop + layout.headerHeight &&
             rowTop + layout.rowHeight <= el.scrollTop + el.clientHeight;
         if (!inView) {
             el.scrollTop = Math.max(0, rowTop - layout.headerHeight - (el.clientHeight - layout.headerHeight - layout.rowHeight) / 2);
         }
-    }, [activeIndex, layout, currentGroup, searchQuery]);
+    }, [activeIndex, layout, currentGroup, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleScroll = (e) => {
         const { scrollTop: top, scrollLeft: left } = e.currentTarget;
+        scrolled.current = { top, left };
         cancelAnimationFrame(scrollFrame.current);
         scrollFrame.current = requestAnimationFrame(() => {
             setScrollTop(top);
@@ -326,6 +392,103 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
     const visibleChannels = filteredChannels.slice(startIndex, endIndex);
     const nowOffset = layout.channelWidth + (now - windowStart) * layout.pxPerMs;
 
+    /* ---------- Details of a programme that's on later ---------- */
+
+    const [details, setDetails] = useState(null); // { channel, programme, anchor, fromKeyboard }
+    const openProgramme = useCallback((channel, programme, anchor, fromKeyboard = false) => {
+        setDetails((open) => (open?.channel === channel && open.programme.startMs === programme.startMs ? null : { channel, programme, anchor, fromKeyboard }));
+    }, []);
+    const closeDetails = () => {
+        setDetails(null);
+        if (details?.fromKeyboard) scrollRef.current?.focus({ preventScroll: true });
+    };
+
+    /* ---------- Keyboard and TV remote ---------- */
+
+    // One Tab stop for the whole guide: the arrows move this around it. { index, at }: the channel's
+    // row, and a time in its programmes or 'channel' for its name. Only drawn while the guide has the focus.
+    const [cursor, setCursor] = useState(null);
+    const [focused, setFocused] = useState(false);
+    useEffect(() => setCursor(null), [placeKey]);
+    const spot = total === 0 || !focused ? null
+        : cursor ? { ...cursor, index: Math.min(cursor.index, total - 1) }
+            : { index: activeIndex >= 0 ? activeIndex : Math.min(total - 1, Math.ceil(rowsScrollTop / layout.rowHeight)), at: now };
+    const programmesOf = (index) => programmesIn(findProgrammes(xmltvData, filteredChannels[index]), windowStart, windowEnd);
+    const spotProgramme = spot && typeof spot.at === 'number' ? programmeAt(programmesOf(spot.index), spot.at) : null;
+    const spotId = spot && `guide-${spot.index}-${spot.at === 'channel' ? 'channel' : spotProgramme ? spotProgramme.startMs : 'none'}`;
+
+    const moveTo = ({ index, at }) => {
+        const el = scrollRef.current;
+        setCursor({ index, at });
+        // Keep the row, and the start of the programme, in view
+        const rowTop = index * layout.rowHeight;
+        const roomY = el.clientHeight - layout.headerHeight;
+        let top = el.scrollTop;
+        if (rowTop < top) top = rowTop;
+        else if (rowTop + layout.rowHeight > top + roomY) top = rowTop + layout.rowHeight - roomY;
+        let left = el.scrollLeft;
+        const p = typeof at === 'number' ? programmeAt(programmesOf(index), at) : null;
+        if (p) {
+            const roomX = el.clientWidth - layout.channelWidth;
+            const from = (Math.max(p.startMs, windowStart) - windowStart) * layout.pxPerMs;
+            const to = (Math.min(p.endMs, windowEnd) - windowStart) * layout.pxPerMs;
+            if (from < left) left = from;
+            else if (Math.min(to, from + roomX) > left + roomX) left = Math.min(to, from + roomX) - roomX;
+        }
+        el.scrollTo({ top, left });
+    };
+
+    const onGridKey = (e) => {
+        if (e.target !== e.currentTarget || !spot || e.ctrlKey || e.metaKey || e.altKey) return;
+        const { index, at } = spot;
+        const list = programmesOf(index);
+        const i = spotProgramme ? list.indexOf(spotProgramme) : -1;
+        const row = (to) => moveTo({ index: Math.min(total - 1, Math.max(0, to)), at });
+        const page = Math.max(1, Math.floor((e.currentTarget.clientHeight - layout.headerHeight) / layout.rowHeight) - 1);
+        const start = (p) => Math.max(p.startMs, windowStart);
+        const actions = {
+            ArrowUp: () => row(index - 1),
+            ArrowDown: () => row(index + 1),
+            PageUp: () => row(index - page),
+            PageDown: () => row(index + page),
+            Home: () => moveTo({ index, at: now }),
+            ArrowRight: () => {
+                if (at === 'channel') moveTo({ index, at: list[0] ? start(list[0]) : now });
+                else if (list[i + 1]) moveTo({ index, at: start(list[i + 1]) });
+            },
+            ArrowLeft: () => {
+                if (at === 'channel') return;
+                moveTo({ index, at: i > 0 ? start(list[i - 1]) : 'channel' });
+            },
+            Enter: () => {
+                const channel = filteredChannels[index];
+                if (!spotProgramme || spotProgramme.startMs <= now) { select(channel); return; }
+                const rect = document.getElementById(spotId)?.getBoundingClientRect();
+                if (!rect) return;
+                const left = Math.max(rect.left, e.currentTarget.getBoundingClientRect().left + layout.channelWidth);
+                openProgramme(channel, spotProgramme, { left, right: left, top: rect.top, bottom: rect.bottom }, true);
+            },
+        };
+        if (!actions[e.key]) return;
+        e.preventDefault();
+        e.stopPropagation(); // the player behind uses the same keys (volume, play…)
+        actions[e.key]();
+    };
+
+    // With nothing playing the arrows have no other use: the first press goes to the guide, for TV
+    // remotes, which have no Tab key
+    useEffect(() => {
+        if (activeChannel) return undefined;
+        const onKey = (e) => {
+            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.defaultPrevented || (document.activeElement && document.activeElement !== document.body)) return;
+            e.preventDefault();
+            scrollRef.current?.focus({ preventScroll: true });
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [activeChannel]);
+
     // On a phone the channel column is narrow: the spinner beside it says it's updating
     const progressText = formatEpgProgress(epgProgress);
     const epgStatus = !progressText ? (compact ? 'Updating…' : 'Updating guide…')
@@ -341,7 +504,22 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                 </div>
             )}
 
-            <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto epg-grid-container custom-scrollbar">
+            <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                role="grid"
+                aria-label="TV guide. Use the arrow keys to move and Enter to watch."
+                aria-rowcount={total}
+                aria-activedescendant={spotId || undefined}
+                tabIndex={0}
+                data-guide
+                onKeyDown={onGridKey}
+                // Not with the mouse: a click plays a channel and leaves the arrows to the player's volume
+                onMouseDown={(e) => { if (!e.target.closest('button')) e.preventDefault(); }}
+                onFocus={(e) => setFocused(e.target === e.currentTarget)}
+                onBlur={() => setFocused(false)}
+                className="flex-1 overflow-auto epg-grid-container custom-scrollbar focus-visible:ring-0 focus-visible:ring-offset-0"
+            >
                 <div className="relative" style={{ width: layout.channelWidth + layout.timelineWidth }}>
                     {/* Timeline header - sticky to the top, scrolls sideways with the grid */}
                     <div className="flex sticky top-0 z-30 bg-tv-surface" style={{ height: layout.headerHeight }}>
@@ -354,12 +532,21 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                             {loadingEpg
                                 ? <Loader2 className="animate-spin text-tv-subtle" size={16} aria-hidden="true" />
                                 : <Clock size={16} className="text-tv-subtle flex-shrink-0 hidden sm:block" aria-hidden="true" />}
-                            <div className="min-w-0">
-                                <p className="font-semibold text-sm text-tv-text truncate" title={searchQuery || currentGroup}>{searchQuery ? `“${searchQuery}”` : currentGroup}</p>
-                                <p className="text-xs text-tv-subtle truncate tabular-nums">
+                            {/* The category's name opens the categories (while the sidebar with them is closed) */}
+                            <button
+                                onClick={() => { if (!isSidebarOpen) toggleSidebar(); }}
+                                disabled={isSidebarOpen}
+                                title={isSidebarOpen ? undefined : 'Choose a category'}
+                                className="min-w-0 -mx-1.5 px-1.5 py-1 rounded-md text-left enabled:hover:bg-tv-hover transition-colors"
+                            >
+                                <span className="flex items-center gap-1 font-semibold text-sm text-tv-text">
+                                    <span className="truncate" title={searchQuery || currentGroup}>{searchQuery ? `“${searchQuery}”` : currentGroup}</span>
+                                    {!isSidebarOpen && <ChevronDown size={13} className="text-tv-subtle flex-shrink-0" aria-hidden="true" />}
+                                </span>
+                                <span className="block text-xs text-tv-subtle truncate tabular-nums">
                                     {loadingEpg ? epgStatus : `${total.toLocaleString()} channels`}
-                                </p>
-                            </div>
+                                </span>
+                            </button>
                             {/* A search from the top bar filters the guide; this is where it's cleared */}
                             {searchQuery && (
                                 <button
@@ -420,12 +607,15 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                 <EPGRow
                                     key={`${channel.id || channel.name}-${startIndex + i}`}
                                     channel={channel}
+                                    index={startIndex + i}
                                     programmes={findProgrammes(xmltvData, channel)}
                                     isFavorite={favoriteSet.has(channel.name)}
                                     inFavorites={currentGroup === 'Favorites'}
                                     isActive={startIndex + i === activeIndex}
                                     replaying={startIndex + i === activeIndex && replaying}
                                     pickerOpen={picker?.channel === channel}
+                                    cursorAt={spot?.index === startIndex + i ? spot.at : undefined}
+                                    openStart={details?.channel === channel ? details.programme.startMs : undefined}
                                     now={now}
                                     windowStart={windowStart}
                                     windowEnd={windowEnd}
@@ -433,6 +623,7 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                                     onSelect={select}
                                     onToggleFavorite={toggleFavorite}
                                     onOpenReplays={openReplays}
+                                    onOpenProgramme={openProgramme}
                                 />
                             ))}
                             {/* "Now" line */}
@@ -445,6 +636,19 @@ const EPGGrid = ({ activeChannel = null, onSelect }) => {
                     )}
                 </div>
             </div>
+
+            {details && (
+                <ProgrammeDetails
+                    channel={details.channel}
+                    programme={details.programme}
+                    anchor={details.anchor}
+                    now={now}
+                    isFavorite={favoriteSet.has(details.channel.name)}
+                    onToggleFavorite={() => toggleFavorite(details.channel.name)}
+                    onWatch={() => { closeDetails(); select(details.channel); }}
+                    onClose={closeDetails}
+                />
+            )}
 
             {picker && (
                 <ReplayPicker
