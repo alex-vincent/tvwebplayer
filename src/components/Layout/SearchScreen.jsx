@@ -405,7 +405,7 @@ const SearchScreen = () => {
                                                             {item.year && <span>{item.year}</span>}
                                                             <RatingBadge rating={item.rating} />
                                                         </span>
-                                                        {sourceLabels && <span className="block text-[0.6875rem] text-tv-subtle truncate">{sourceLabels[item.source]}</span>}
+                                                        {sourceLabels && <span className="block text-[0.6875rem] text-tv-subtle truncate">{item.versions?.length > 1 ? `${item.versions.length} versions` : sourceLabels[item.source]}</span>}
                                                     </button>
                                                 </li>
                                             ))}
