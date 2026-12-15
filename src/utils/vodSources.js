@@ -17,6 +17,8 @@ import { fromMkvHeader, fromJellyfin, fromSilo, fromXtream } from './mediaInfo';
 import { reachableLink } from './vodRelay';
 import { idbGet, idbSet, idbDel } from './idbStorage';
 import * as addons from './stremio';
+import { matcher, rankTitles } from './searchMatch';
+import { mergeVersions } from './vodTitles';
 import { imdbIdFor } from './betterPosters';
 import { defaultFile } from './vodFiles';
 import { checkSound } from './soundCheck';
@@ -47,13 +49,9 @@ const serverLogo = (server) => {
 /** The logo for light surfaces (menus on the Light theme), where it differs: PenguPlay's is drawn in black. */
 const serverLogoLight = (server) => (server.kind !== 'silo' && isPengu(server) ? penguplayLogoLight : null);
 
-const normalizeText = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const matches = (query) => {
-    const words = normalizeText(query).split(/\s+/).filter(Boolean);
-    return (item) => {
-        const name = normalizeText(item.name);
-        return words.every((w) => name.includes(w));
-    };
+    const test = matcher(query);
+    return (item) => test(item.name);
 };
 
 // Cache for media-server requests (Xtream has its own in xtreamVod.js). Silo's poster links
@@ -62,10 +60,13 @@ const cache = new Map();
 const cached = (key, load, ttlMs = Infinity) => {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
-    const promise = load().catch((err) => { cache.delete(key); throw err; });
-    cache.set(key, { promise, at: Date.now() });
-    return promise;
+    const entry = { at: Date.now(), value: null };
+    entry.promise = load().then((value) => { entry.value = value; return value; }, (err) => { cache.delete(key); throw err; });
+    cache.set(key, entry);
+    return entry.promise;
 };
+/** What `cached` already has for a key (any age), or null: never loads or waits. */
+const loaded = (key) => cache.get(key)?.value || null;
 const SILO_TTL = 20 * 60 * 1000;
 
 // A Silo library runs to tens of thousands of titles and takes 10-20 s to read, so its whole
@@ -91,6 +92,23 @@ export const forgetSavedCatalogs = (server) => {
         savedCatalogs.delete(key);
         idbDel(key).catch(() => {});
     });
+};
+
+const CATALOG_WAIT_MS = 4000;
+/**
+ * A media server's search, plus the titles in its catalog that fit by this app's rules: servers
+ * take punctuation literally, so on their own "spiderman" misses "Spider-Man". `copy` gives the
+ * catalog this app already has, if any. Without one, a search the server finds nothing for
+ * waits a moment for `load`; a catalog that takes longer is there for the next search.
+ */
+const searchServer = async (query, ask, copy, load) => {
+    const [found, have] = await Promise.all([ask(), copy()]);
+    const catalog = have || (found.length ? [] : await Promise.race([
+        load().catch(() => []),
+        new Promise((resolve) => setTimeout(resolve, CATALOG_WAIT_MS, [])),
+    ]));
+    const ids = new Set(found.map((x) => x.id));
+    return [...found, ...catalog.filter(matches(query)).filter((x) => !ids.has(x.id))];
 };
 
 // Specials (season 0) go after the numbered seasons, so a series opens on (and plays on from)
@@ -179,23 +197,25 @@ const siloSource = (server) => {
     const id = `server:${server.id}`;
     const api = siloApi(server, id, (tokens) => useVodStore.getState().updateMediaServer(server.id, tokens));
     const key = (...parts) => [id, server.profileId, ...parts].join('|');
+    // The fresh catalog; a saved one younger than SILO_TTL counts as fresh
+    const all = (type) => cached(key('all', type), async () => {
+        const saved = await readSavedCatalog(catalogKey(server, type));
+        if (saved && Date.now() - saved.at < SILO_TTL) return saved.items;
+        const items = await api.all(type);
+        saveCatalog(catalogKey(server, type), items);
+        return items;
+    }, SILO_TTL);
+    // The catalog saved on an earlier visit (any age), or null: shown while `all` loads
+    const saved = (type) => readSavedCatalog(catalogKey(server, type)).then((v) => v?.items || null);
     return {
         id,
         kind: 'silo',
         label: server.name || SERVER_KINDS.silo,
         logo: serverLogo(server),
         logoLight: serverLogoLight(server),
-        search: (type, query) => api.search(type, query),
-        // The fresh catalog; a saved one younger than SILO_TTL counts as fresh
-        all: (type) => cached(key('all', type), async () => {
-            const saved = await readSavedCatalog(catalogKey(server, type));
-            if (saved && Date.now() - saved.at < SILO_TTL) return saved.items;
-            const items = await api.all(type);
-            saveCatalog(catalogKey(server, type), items);
-            return items;
-        }, SILO_TTL),
-        // The catalog saved on an earlier visit (any age), or null: shown while `all` loads
-        saved: (type) => readSavedCatalog(catalogKey(server, type)).then((v) => v?.items || null),
+        search: (type, query) => searchServer(query, () => api.search(type, query), () => saved(type), () => all(type)),
+        all,
+        saved,
         movieInfo: (itemId) => cached(key('movie', itemId), () => api.movieInfo(itemId), SILO_TTL),
         seriesInfo: (itemId) => cached(key('series', itemId), () => api.seriesInfo(itemId).then(specialsLast), SILO_TTL),
         // Short-lived links: the player asks again when one expires (streamUrlRenewable).
@@ -219,14 +239,20 @@ const serverSource = (server) => {
     if (server.kind === 'silo' && server.accessToken) return siloSource(server);
     const id = `server:${server.id}`;
     const key = (...parts) => [id, server.token, ...parts].join('|');
+    const all = (type) => cached(key('all', type), () => jellyfin.items(server, id, type));
     return {
         id,
         kind: server.kind,
         label: server.name || SERVER_KINDS[server.kind],
         logo: serverLogo(server),
         logoLight: serverLogoLight(server),
-        search: (type, query) => jellyfin.items(server, id, type, { search: query }),
-        all: (type) => cached(key('all', type), () => jellyfin.items(server, id, type)),
+        search: (type, query) => searchServer(
+            query,
+            () => jellyfin.items(server, id, type, { search: query }),
+            () => loaded(key('all', type)),
+            () => all(type),
+        ),
+        all,
         movieInfo: (itemId) => cached(key('movie', itemId), () => jellyfin.movieInfo(server, itemId)),
         seriesInfo: (itemId) => cached(key('series', itemId), () => jellyfin.seriesInfo(server, itemId).then(specialsLast)),
         // `fileId` is one of the item's media sources (see fileVersions); without it, the first
@@ -449,11 +475,14 @@ export const findAddonSubtitles = async (item) => {
     return [...attached, ...found];
 };
 
-/** Search every source; a source that fails is skipped (its error is returned). */
+/**
+ * Search every source, best matches first, with copies of one title (HD, 4K, a media server's)
+ * as one result. A source that fails is skipped (its error is returned).
+ */
 export const searchAll = async (sources, type, query) => {
     const results = await Promise.allSettled(sources.map((s) => s.search(type, query)));
     return {
-        items: results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])),
+        items: rankTitles(mergeVersions(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))), query),
         errors: results.map((r, i) => (r.status === 'rejected' ? `${sources[i].label}: ${r.reason?.message || 'failed'}` : null)).filter(Boolean),
     };
 };

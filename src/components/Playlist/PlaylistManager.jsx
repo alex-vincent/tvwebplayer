@@ -12,6 +12,7 @@ import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regi
 import { useVodStore, useVodAvailable, serversOn } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
+import { matcher } from '../../utils/searchMatch';
 import EpgSweep from '../Shared/EpgSweep';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
@@ -618,9 +619,10 @@ const LiveCategories = () => {
     }, [channels]);
     const hidden = useMemo(() => new Set(hiddenGroups), [hiddenGroups]);
     const all = groups.filter((g) => g !== 'All');
-    const q = filter.trim().toLowerCase();
+    const q = filter.trim();
+    const matches = matcher(q);
     const hiddenCount = all.filter((g) => hidden.has(g)).length;
-    const matching = all.filter((g) => (!q || g.toLowerCase().includes(q)) &&
+    const matching = all.filter((g) => matches(g) &&
         (view === 'all' || (view === 'hidden') === hidden.has(g)));
     const bulk = q || view !== 'all' ? `${matching.length} listed` : 'all';
     const canReorder = view === 'all' && !q;
