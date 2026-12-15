@@ -8,7 +8,8 @@
  */
 import { isElectron, linkBlocked } from './urlPolicy';
 
-const relay = (!isElectron && import.meta.env.VITE_VOD_RELAY_URL?.trim().replace(/\/+$/, '')) || null;
+/** The relay's address, or null without one (always in the desktop app). */
+export const relay = (!isElectron && import.meta.env.VITE_VOD_RELAY_URL?.trim().replace(/\/+$/, '')) || null;
 
 const OPEN_TIMEOUT_MS = 40 * 1000;
 const KEEP_MS = 6 * 60 * 60 * 1000; // the relay's links last 12 hours: one kept this long still has a film's time left

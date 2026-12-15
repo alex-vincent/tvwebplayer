@@ -8,6 +8,7 @@ import RadioLyrics from './RadioLyrics';
 import { useSiriusXmChannel } from './useSiriusXmLogo';
 import { stationLogos } from '../../utils/siriusxm';
 import { useStreamMetadata, useSongDetails, useAutoIdentify, useFeedTrack } from './useRadioTrack';
+import { needsRelay, canLoad, loadableUrl } from '../../utils/providerRelay';
 import { createSegmentSampler } from '../../utils/streamAudio';
 import { useWheelVolume } from '../Shared/useWheelVolume';
 import { Play, Pause, SkipBack, SkipForward, Star, X, Volume2, VolumeX, Loader2, AlertCircle, Mic2 } from 'lucide-react';
@@ -37,7 +38,7 @@ const startPlayback = (audio, station, { onStatus, onSegment }) => {
         audio.load();
     };
 
-    const attempt = (i) => {
+    const attempt = async (i) => {
         if (cancelled) return;
         stopCurrent();
         if (i >= sources.length) {
@@ -45,8 +46,18 @@ const startPlayback = (audio, station, { onStatus, onSegment }) => {
             useStore.getState().setRadioPaused(true); // so the station shows a play button to retry
             return;
         }
-        const url = sources[i];
+        let url = sources[i];
         const next = () => attempt(i + 1);
+        if (needsRelay(url) && canLoad(url)) {
+            try {
+                url = await loadableUrl(url);
+            } catch (err) {
+                console.warn('Could not play the station through the relay:', err.message);
+                next();
+                return;
+            }
+            if (cancelled) return;
+        }
         const play = () => !useStore.getState().radioPaused && audio.play().catch((err) => {
             // Autoplay blocked: wait for the user to press play
             if (err?.name === 'NotAllowedError') onStatus('paused');

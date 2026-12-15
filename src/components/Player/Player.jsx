@@ -3,7 +3,8 @@ import Hls from 'hls.js';
 import { useStore } from '../../store/useStore';
 import { usePublishPlayback } from '../../store/usePlaybackStore';
 import { useGameStreams } from '../../store/useSportsStore';
-import { httpsOnly, isInsecureUrl, insecureUrlMessage } from '../../utils/urlPolicy';
+import { insecureUrlMessage } from '../../utils/urlPolicy';
+import { needsRelay, canLoad, loadableUrl } from '../../utils/providerRelay';
 import { isAudioCodecSupported, describeAudioCodec, codecFromMimeType } from '../../utils/audioSupport';
 import { inspectTsAudio, convertDolbySegment, hideEac3FromPlayer, relabelAacMain } from '../../utils/dolbyTranscoder';
 import { findProgrammes, getCurrentAndNextProgram, formatProgramTime } from '../../utils/xmltvParser';
@@ -155,7 +156,22 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             return false;
         }
     };
-    const blocked = httpsOnly && isInsecureUrl(streamUrl);
+    const blocked = !canLoad(streamUrl);
+    // Where the video is loaded from: the channel's link, or the relay's for one on http:// (null until it's known)
+    const relayed = !blocked && needsRelay(streamUrl);
+    const [relayLink, setRelayLink] = useState(null); // { of, url }
+    const loadUrl = blocked ? null : !relayed ? streamUrl : relayLink?.of === streamUrl ? relayLink.url : null;
+    useEffect(() => {
+        if (!relayed) return;
+        let stale = false;
+        setError(null);
+        setIsBuffering(true);
+        loadableUrl(streamUrl).then(
+            (url) => { if (!stale) setRelayLink({ of: streamUrl, url }); },
+            (err) => { if (!stale) { setIsBuffering(false); setError(`${err.message}.`); } },
+        );
+        return () => { stale = true; };
+    }, [streamUrl, relayed, reloadKey]);
     const showHeldFrame = holdFrame && switching && !error && !blocked;
     // Before handing the stream to VLC: providers often allow only one stream at a time
     const stopForExternal = () => {
@@ -184,7 +200,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const minutesLeft = nowShowing ? Math.max(0, Math.round((nowShowing.endMs - now) / 60000)) : 0;
 
     // Chromecast: the TV plays the stream, this player becomes its remote
-    const cast = useCasting(blocked ? null : {
+    const cast = useCasting(blocked || relayed ? null : { // (the relay answers only this site, not a TV)
         key: `${isReplay ? 'replay' : 'live'}:${streamUrl}`,
         url: streamUrl,
         hls: true,
@@ -210,7 +226,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     useEffect(() => {
         const video = videoRef.current;
         // On the TV (it follows channel switches): don't download it here too
-        if (blocked || !video || castingRef.current) return;
+        if (!loadUrl || !video || castingRef.current) return;
         setSwitching(true);
         setHoldFrame(frameHeld.current);
         frameHeld.current = false;
@@ -315,7 +331,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
             });
             hlsRef.current = hls;
             const detachCaptions = captionSource.attachHls(hls, video);
-            hls.loadSource(streamUrl);
+            hls.loadSource(loadUrl);
             hls.attachMedia(video);
             hls.on(Hls.Events.MANIFEST_PARSED, tryPlay);
 
@@ -379,7 +395,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
 
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
             // Native HLS (Safari)
-            video.src = streamUrl;
+            video.src = loadUrl;
             const detachCaptions = captionSource.attachNative(video);
             const onError = () => {
                 setIsBuffering(false);
@@ -399,7 +415,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
 
         setIsBuffering(false);
         setError('This browser can\'t play HLS streams.');
-    }, [streamUrl, blocked, reloadKey, captionSource]);
+    }, [loadUrl, reloadKey, captionSource]);
 
     // Keep UI state in sync with the video element
     useEffect(() => {

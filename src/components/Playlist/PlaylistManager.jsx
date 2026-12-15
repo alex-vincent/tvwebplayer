@@ -15,6 +15,7 @@ import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
 import EpgSweep from '../Shared/EpgSweep';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
+import { canUseServer } from '../../utils/providerRelay';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
@@ -1377,7 +1378,7 @@ const PlaylistManager = () => {
         const credentials = { ...xtream, url: withScheme(xtream.url) };
         if (!credentials.url || !credentials.user || !credentials.pass) return;
         if (credentials.url !== xtream.url) setXtream(credentials);
-        if (httpsOnly && isInsecureUrl(credentials.url)) {
+        if (!canUseServer(credentials.url)) {
             setError(insecureUrlMessage('The Xtream server URL'));
             return;
         }

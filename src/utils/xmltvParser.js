@@ -2,7 +2,8 @@
  * EPG helpers: loading XMLTV (in a worker) and looking up programmes.
  */
 import EpgWorker from './epgWorker.js?worker&inline';
-import { requireHttps, isElectron } from './urlPolicy';
+import { isElectron } from './urlPolicy';
+import { loadableUrl } from './providerRelay';
 import { catchupDays } from './catchup';
 
 const HOUR = 60 * 60 * 1000;
@@ -59,8 +60,9 @@ const proxyUrl = () => (!isElectron && import.meta.env.VITE_EPG_PROXY_URL) || nu
  * @param {(progress: { percent: number }) => void} [onProgress] called as it downloads and reads
  * @returns {Promise<Object>} { channelKey: [{ title, description, startMs, endMs }] }
  */
-export const loadEPG = (url, channels = [], onProgress) => {
-    requireHttps(url, 'The EPG URL');
+export const loadEPG = async (url, channels = [], onProgress) => {
+    const from = await loadableUrl(url, 'The EPG URL');
+    const relayed = from !== url;
 
     const keys = [...new Set(channels.flatMap(channelKeys))];
     const pastKeys = [...new Set(channels.filter((c) => catchupDays(c) > 0).flatMap(channelKeys))];
@@ -75,7 +77,7 @@ export const loadEPG = (url, channels = [], onProgress) => {
             }
             worker.terminate();
             // Remember the route that worked; forget it when it failed, so next time tries direct again
-            saveViaServer(url, !!event.data.proxied && !!event.data.ok);
+            if (!relayed) saveViaServer(url, !!event.data.proxied && !!event.data.ok);
             if (event.data.ok) {
                 if (event.data.bytes) saveSize(url, event.data.bytes);
                 console.log(`EPG loaded: ${Object.keys(event.data.data).length} channels, ${event.data.programmes} programmes`);
@@ -89,9 +91,9 @@ export const loadEPG = (url, channels = [], onProgress) => {
             reject(new Error(event.message || 'EPG worker failed'));
         };
         worker.postMessage({
-            url, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS,
+            url: from, keys, from: now - 2 * HOUR, to: now + 36 * HOUR, pastKeys, pastFrom: now - CATCHUP_GUIDE_MS,
             expectedBytes: readSizes()[urlHash(url)] || 0,
-            proxyUrl: proxyUrl(), viaServer: !!readViaServer()[urlHash(url)],
+            proxyUrl: relayed ? null : proxyUrl(), viaServer: !!readViaServer()[urlHash(url)],
         });
     });
 };

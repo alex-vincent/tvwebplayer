@@ -1,16 +1,15 @@
 /**
  * Xtream Codes API Client
  */
-import { requireHttps } from './urlPolicy';
+import { fetchProvider } from './providerRelay';
 
 export const loginXtream = async (baseUrl, username, password) => {
-    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}`;
-        const response = await fetch(url);
+        const response = await fetchProvider(url);
         const data = await response.json();
 
-        if (data.user_info && data.user_info.auth === 1) {
+        if (Number(data.user_info?.auth) === 1) {
             return data;
         } else {
             throw new Error("Invalid Xtream credentials or authentication failed.");
@@ -35,7 +34,7 @@ export const xtreamCatchup = (stream, timeZone) => {
 /** The server's time zone, from the login endpoint ('' when it doesn't say). */
 const fetchXtreamTimeZone = async (baseUrl, username, password) => {
     const enc = encodeURIComponent;
-    const response = await fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
+    const response = await fetchProvider(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
     const data = await response.json();
     return data?.server_info?.timezone || '';
 };
@@ -45,11 +44,10 @@ const fetchXtreamTimeZone = async (baseUrl, username, password) => {
  * Returns Map(streamId -> catchup or null).
  */
 export const fetchXtreamCatchup = async (baseUrl, username, password) => {
-    requireHttps(baseUrl, 'The Xtream server URL');
     const enc = encodeURIComponent;
     const [timeZone, streams] = await Promise.all([
         fetchXtreamTimeZone(baseUrl, username, password).catch(() => ''),
-        fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}&action=get_live_streams`).then((r) => {
+        fetchProvider(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}&action=get_live_streams`).then((r) => {
             if (!r.ok) throw new Error(`Server returned ${r.status}`);
             return r.json();
         }),
@@ -58,11 +56,10 @@ export const fetchXtreamCatchup = async (baseUrl, username, password) => {
 };
 
 export const fetchXtreamChannels = async (baseUrl, username, password) => {
-    requireHttps(baseUrl, 'The Xtream server URL');
     try {
         // 1. Fetch categories first to map IDs to Names
         const catUrl = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_categories`;
-        const catResponse = await fetch(catUrl);
+        const catResponse = await fetchProvider(catUrl);
         const categories = await catResponse.json();
         const categoryMap = {};
         const categoryOrder = {};
@@ -74,7 +71,7 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
         // 2. Fetch streams, and the server's time zone, which catch-up links are in
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_streams`;
         const [data, timeZone] = await Promise.all([
-            fetch(url).then((response) => response.json()),
+            fetchProvider(url).then((response) => response.json()),
             fetchXtreamTimeZone(baseUrl, username, password).catch(() => ''),
         ]);
 
@@ -118,7 +115,7 @@ export const fetchXtreamChannels = async (baseUrl, username, password) => {
 export const fetchXtreamCategories = async (baseUrl, username, password) => {
     try {
         const url = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_live_categories`;
-        const response = await fetch(url);
+        const response = await fetchProvider(url);
         return await response.json();
     } catch (error) {
         console.error("Xtream Categories Error:", error);
@@ -130,8 +127,7 @@ export const fetchXtreamEPG = async (baseUrl, username, password, streamId) => {
     const url = `${baseUrl}/player_api.php?username=${username}&password=${password}&action=get_short_epg&stream_id=${streamId}`;
 
     try {
-        requireHttps(baseUrl, 'The Xtream server URL');
-        const response = await fetch(url);
+        const response = await fetchProvider(url);
         const data = await response.json();
         return data.epg_listings || [];
     } catch (error) {
@@ -151,9 +147,8 @@ export const xtreamXmltvUrl = (baseUrl, username, password) =>
  * Unlike loginXtream this doesn't reject expired or disabled accounts, so their status can be shown.
  */
 export const fetchXtreamAccount = async (baseUrl, username, password) => {
-    requireHttps(baseUrl, 'The Xtream server URL');
     const enc = encodeURIComponent;
-    const response = await fetch(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
+    const response = await fetchProvider(`${baseUrl}/player_api.php?username=${enc(username)}&password=${enc(password)}`);
     if (!response.ok) throw new Error(`Server returned ${response.status}`);
     const data = await response.json();
     const u = data.user_info || {};

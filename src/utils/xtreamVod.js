@@ -7,19 +7,18 @@
  * older than CATALOG_TTL, reads the provider again in the background (see useLibraryIndex).
  * Details (get_vod_info, get_series_info) are kept in memory for the session only.
  */
-import { requireHttps } from './urlPolicy';
+import { fetchProvider } from './providerRelay';
 import { idbGet, idbSet, idbDel } from './idbStorage';
 
 const enc = encodeURIComponent;
 
 const apiUrl = (creds, params) => {
-    requireHttps(creds.url, 'The Xtream server URL');
     const query = Object.entries(params).map(([k, v]) => `${k}=${enc(v)}`).join('&');
     return `${creds.url}/player_api.php?username=${enc(creds.user)}&password=${enc(creds.pass)}&${query}`;
 };
 
 const getJson = async (url) => {
-    const response = await fetch(url);
+    const response = await fetchProvider(url);
     if (!response.ok) throw new Error(`Server returned ${response.status}`);
     return response.json();
 };
