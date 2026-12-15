@@ -2,10 +2,12 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectVisibleChannels } from '../../store/useStore';
 import { Monitor, List, Star, Search, LayoutGrid, Home, Bookmark, EyeOff } from 'lucide-react';
-import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useVodStore, useVodAvailable, useFromSourcesOn } from '../../store/useVodStore';
 import { MY_LIST, DISCOVER } from '../Vod/VodBrowser';
 import { rowsFor, useTmdbReady } from '../../utils/discovery';
 import { focusSearchInput } from './SearchScreen';
+import { usePlaylists } from './PlaylistMenu';
+import { playlistName } from '../../store/playlists';
 import { useSlidingIndicator, SLIDING_PILL_CLASS } from '../Shared/useSlidingIndicator';
 
 // The shared pill's motion, sped up for the sidebar (the class is written out whole so Tailwind sees it)
@@ -105,9 +107,10 @@ const NavItem = ({ active, hovered, label, onClick, count, rowProps }) => (
  */
 const HOME_ID = '\u0000home'; // Home has no category id; this stands in for it in the pill
 const VodCategoryNav = ({ type, onPick }) => {
+    const isOn = useFromSourcesOn();
     const { categoryId, myListCount, onBrowse, settings } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type],
-        myListCount: s.myList.filter((x) => x.type === type).length,
+        myListCount: s.myList.filter((x) => x.type === type && isOn(x)).length,
         onBrowse: !s.detail && (!s.playing || s.vodMinimized) && !s.search,
         settings: s.discover,
     })));
@@ -140,6 +143,27 @@ const VodCategoryNav = ({ type, onPick }) => {
                     </nav>
                 </>
             )}
+        </section>
+    );
+};
+
+/** Switching playlists where the top bar has no room for its menu (below lg), with several to choose from. */
+const PlaylistNav = ({ onSwitched }) => {
+    const { playlists, activeId, switchingId, error, pick } = usePlaylists();
+    const { hovered, pill, listProps, rowProps } = useSidebarPill(playlists.map((p) => p.id));
+    if (playlists.length < 2) return null;
+    return (
+        <section className="lg:hidden">
+            <h2 className="text-xs font-medium text-tv-subtle mb-1 px-2.5">Playlists</h2>
+            <nav {...listProps} className="relative space-y-px">
+                {pill}
+                {playlists.map((p) => (
+                    <NavItem key={p.id} active={p.id === activeId} hovered={hovered === p.id} label={playlistName(p)}
+                        count={switchingId === p.id ? 'Switching…' : null}
+                        onClick={async () => { if (await pick(p.id)) onSwitched(); }} rowProps={rowProps(p.id)} />
+                ))}
+            </nav>
+            {error && <p role="alert" className="px-2.5 pt-1 text-xs text-tv-danger">{error}</p>}
         </section>
     );
 };
@@ -339,6 +363,7 @@ const Sidebar = () => {
                     </div>
                     {/* mr-1.5 matches the handle's width, so the scrollbar sits beside it rather than under it */}
                     <div className="flex-1 overflow-y-auto pl-1 pr-0.5 mr-1.5 pt-3 space-y-4 pb-4 thin-scrollbar">
+                        <PlaylistNav onSwitched={closeOnSmallScreen} />
                         {inVod && <VodCategoryNav key={section} type={section} onPick={handlePickVodCategory} />}
 
                         {!inVod && <>

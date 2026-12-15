@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useVodStore } from '../../store/useVodStore';
+import { useVodStore, useFromSourcesOn } from '../../store/useVodStore';
 import { sortItems } from '../../utils/xtreamVod';
 import { useVodSources, useAddonItem, searchAll } from '../../utils/vodSources';
 import { mergeVersions } from '../../utils/vodTitles';
@@ -87,6 +87,7 @@ const VodBrowser = ({ type }) => {
     const { categoryId, search, sort, openDetail, myList } = useVodStore(useShallow((s) => ({
         categoryId: s.category[type], search: s.search.trim(), sort: s.sort, openDetail: s.openDetail, myList: s.myList,
     })));
+    const isOn = useFromSourcesOn();
     const searching = search.length > 0;
     const { items, loading, error, retry } = useSearch(sources, type, searching ? search : '');
 
@@ -94,8 +95,8 @@ const VodBrowser = ({ type }) => {
         // Copies of one title (HD, 4K, a media server's) show as one poster with versions.
         // Search results keep the search's own order; only My list can be sorted.
         if (searching) return mergeVersions(items);
-        return sortItems(myList.filter((x) => x.type === type), sort);
-    }, [items, myList, searching, sort, type]);
+        return sortItems(myList.filter((x) => x.type === type && isOn(x)), sort);
+    }, [items, myList, searching, sort, type, isOn]);
 
     if (!searching && isDiscover(categoryId)) return <DiscoverGrid type={type} rowId={categoryId.slice(DISCOVER.length)} onOpen={openDetail} />;
     // Anything else (a provider category saved before they were taken out) is the home page

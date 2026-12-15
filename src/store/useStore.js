@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { idbPersistStorage, idbGet, idbSet, idbDel } from '../utils/idbStorage';
 
-const EPG_KEY = 'iptv-epg';
+const OLD_EPG_KEY = 'iptv-epg'; // before there could be several playlists
+/** Where a playlist's guide is saved. */
+export const epgKey = (playlistId) => `iptv-epg|${playlistId}`;
 const RADIO_RECENT_MAX = 12; // recently played stations kept for the Radio tab's "Jump back in" row
 
 const groupsIn = (channels) => [...new Set(channels.map((c) => c.group))];
@@ -23,9 +25,26 @@ const orderByGroups = (channels, groupOrder, providerGroups) => {
     return { channels: sorted, groups: ['All', ...ordered] };
 };
 
+/** A playlist's channels as the store keeps them: radio stations apart, the rest in the chosen category order. */
+export const sortChannels = (all, groupOrder) => {
+    const channels = all.filter((c) => !c.radio);
+    const providerGroups = groupsIn(channels);
+    return { ...orderByGroups(channels, groupOrder, providerGroups), providerGroups, radioStations: all.filter((c) => c.radio) };
+};
+
+/**
+ * What each playlist has of its own, with its empty values. The store holds the one in use; the
+ * others wait in IndexedDB and are swapped in when you switch (see playlists.js). The guide
+ * (epgKey) and the provider's watch history (useVodStore) are per playlist too.
+ */
+export const PLAYLIST_DATA = {
+    channels: [], groups: [], providerGroups: [], radioStations: [],
+    favorites: [], hiddenGroups: [], groupOrder: [], customEpgUrl: '', radioFavorites: [], radioRecent: [],
+};
+
 export const useStore = create(
     persist(
-        (set) => ({
+        (set, get) => ({
             channels: [],
             groups: [],
             favorites: [],
@@ -38,7 +57,12 @@ export const useStore = create(
             searchQuery: '',
             isSyncing: false,
             forceShowPlaylistManager: false,
-            xtreamCredentials: null,
+            // Saved playlists: { id, kind: 'xtream' | 'm3u' | 'stalker', name ('' = its server's name), url,
+            // user, pass (Xtream), mac (Stalker), channelCount }. Changed through playlists.js.
+            playlists: [],
+            activePlaylistId: null,
+            switchingPlaylist: null, // id of the playlist being switched to
+            xtreamCredentials: null, // the playlist in use's login, when it's an Xtream one
             stalkerCredentials: null,
             xmltvData: null, // Parsed EPG data: { channelKey: [{ title, description, startMs, endMs }] }
             xmltvLastRefresh: null, // Timestamp of last EPG refresh
@@ -56,23 +80,20 @@ export const useStore = create(
 
             setIsSyncing: (val) => set({ isSyncing: val }),
             setForceShowPlaylistManager: (val) => set({ forceShowPlaylistManager: val }),
-            setXtreamCredentials: (creds) => set({ xtreamCredentials: creds }),
-            setStalkerCredentials: (creds) => set({ stalkerCredentials: creds }),
-            setXmltvData: (data, timestamp) => {
-                set({ xmltvData: data, xmltvLastRefresh: timestamp });
+            // playlistId: the playlist the guide was loaded for. A guide takes a while to load, so you may
+            // have switched since: then it's only saved, for when you switch back.
+            setXmltvData: (data, timestamp, playlistId) => {
+                const { playlists, activePlaylistId } = get();
+                if (!playlists.some((p) => p.id === playlistId)) return; // removed meanwhile
+                if (playlistId === activePlaylistId) set({ xmltvData: data, xmltvLastRefresh: timestamp });
                 // Stored separately from the main state so it's only written when the EPG changes
-                idbSet(EPG_KEY, { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
+                idbSet(epgKey(playlistId), { data, timestamp }).catch((err) => console.warn('Failed to save EPG:', err));
             },
             setCustomEpgUrl: (url) => set({ customEpgUrl: url }),
             setAppearance: (changes) => set(changes), // { theme?, accent?, uiScale? }
 
             // Radio stations go to the Radio tab; everything else is Live TV
-            setChannels: (all) => set((state) => {
-                const channels = all.filter((c) => !c.radio);
-                const radioStations = all.filter((c) => c.radio);
-                const providerGroups = groupsIn(channels);
-                return { ...orderByGroups(channels, state.groupOrder, providerGroups), providerGroups, radioStations };
-            }),
+            setChannels: (all) => set((state) => sortChannels(all, state.groupOrder)),
 
             // Starts a station; queue is the list it was picked from, for next/previous
             playRadio: (station, queue) => set((state) => ({
@@ -147,13 +168,15 @@ export const useStore = create(
                     xmltvData: null,
                     xmltvLastRefresh: null
                 });
-                idbDel(EPG_KEY).catch(() => {});
+                idbDel(epgKey(get().activePlaylistId)).catch(() => {});
             },
 
-            // Forget the playlist login, channels and guide. Favorites and appearance stay, so
+            // Forget the last playlist's login, channels and guide. Favorites and appearance stay, so
             // signing back in to the same playlist brings the favorites back.
             signOutPlaylist: () => {
                 set({
+                    playlists: [],
+                    activePlaylistId: null,
                     channels: [],
                     groups: [],
                     radioStations: [],
@@ -166,7 +189,6 @@ export const useStore = create(
                     xmltvData: null,
                     xmltvLastRefresh: null,
                 });
-                idbDel(EPG_KEY).catch(() => {});
             },
 
             resetStore: () => set({
@@ -194,6 +216,8 @@ export const useStore = create(
                 groupOrder: state.groupOrder,
                 providerGroups: state.providerGroups,
                 isSidebarOpen: state.isSidebarOpen,
+                playlists: state.playlists,
+                activePlaylistId: state.activePlaylistId,
                 xtreamCredentials: state.xtreamCredentials,
                 stalkerCredentials: state.stalkerCredentials,
                 customEpgUrl: state.customEpgUrl,
@@ -269,6 +293,26 @@ export const filterGuideChannels = (channels, currentGroup, favoriteSet, searchQ
     return base;
 };
 
+export const newPlaylistId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+
+/** Lists the one playlist saved before there could be several, and keeps its guide under its own key. */
+const adoptSavedPlaylist = async () => {
+    const s = useStore.getState();
+    if (s.playlists.length) return;
+    const count = s.channels.length + (s.radioStations?.length || 0);
+    const { url, user, pass } = s.xtreamCredentials || {};
+    const source = url ? { kind: 'xtream', url, user, pass }
+        : s.stalkerCredentials?.url ? { kind: 'stalker', url: s.stalkerCredentials.url, mac: s.stalkerCredentials.mac }
+        : count ? { kind: 'm3u', url: '' } // its link wasn't saved back then
+        : null;
+    if (!source) return;
+    const id = newPlaylistId();
+    useStore.setState({ playlists: [{ id, name: '', channelCount: count, ...source }], activePlaylistId: id });
+    const epg = await idbGet(OLD_EPG_KEY);
+    if (epg) await idbSet(epgKey(id), epg);
+    await idbDel(OLD_EPG_KEY);
+};
+
 /** Resolves once saved state (channels, settings and EPG) has been loaded from IndexedDB. */
 export const loadSavedState = async () => {
     await new Promise((resolve) => {
@@ -276,7 +320,8 @@ export const loadSavedState = async () => {
         const unsub = useStore.persist.onFinishHydration(() => { unsub(); resolve(); });
     });
     try {
-        const epg = await idbGet(EPG_KEY);
+        await adoptSavedPlaylist();
+        const epg = await idbGet(epgKey(useStore.getState().activePlaylistId));
         if (epg?.data) {
             useStore.setState({ xmltvData: epg.data, xmltvLastRefresh: epg.timestamp });
         }

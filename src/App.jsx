@@ -12,6 +12,7 @@ import VideoBar, { PlaybackHost } from './components/Player/VideoBar'
 import { usePageTitle } from './components/Layout/usePageTitle'
 import { useXtreamCatchup } from './store/useXtreamCatchup'
 import { useVodStore, loadVodState } from './store/useVodStore'
+import { alignVodToPlaylist } from './store/playlists'
 import { useStore, loadSavedState } from './store/useStore'
 import { useAppView, useUrlSync, restoreRoute } from './utils/router'
 import { requestPersistentStorage } from './utils/idbStorage'
@@ -29,11 +30,13 @@ function App() {
         isSidebarOpen,
         toggleSidebar,
         hasChannels,
+        playlistId,
     } = useStore(useShallow((s) => ({
         selectedChannel: s.selectedChannel,
         isSidebarOpen: s.isSidebarOpen,
         toggleSidebar: s.toggleSidebar,
         hasChannels: s.channels.length > 0,
+        playlistId: s.activePlaylistId,
     })));
     // Which page to show: Settings, Live TV, Sports, Radio, Movies or Series (see appView)
     const view = useAppView();
@@ -103,7 +106,9 @@ function App() {
     }, []);
 
     React.useEffect(() => {
-        Promise.all([loadSavedState(), loadVodState()]).finally(() => {
+        Promise.all([loadSavedState(), loadVodState()]).then(alignVodToPlaylist).catch((err) => {
+            console.warn('Could not load all of the saved data:', err);
+        }).finally(() => {
             addPresetAddons() // Stremio addons set in VITE_STREMIO_ADDONS, in the background
                 .catch((err) => console.warn('Could not add the preset Stremio addons:', err))
             // On phones and small tablets the sidebar overlays the content, so start closed
@@ -149,7 +154,7 @@ function App() {
                 {showPlaylistManager ? (
                     <PlaylistManager />
                 ) : showVod ? (
-                    <VodView type={view} />
+                    <VodView key={playlistId} type={view} />
                 ) : showSports ? (
                     <SportsView />
                 ) : showRadio ? (

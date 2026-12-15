@@ -417,33 +417,36 @@ const Chip = ({ active, onClick, children }) => (
 
 /** Loads the TV guide if it isn't loaded yet, so games can be found on your channels. */
 const useGuide = () => {
-    const { xmltvData, customEpgUrl, xtreamCredentials } = useStore(useShallow((s) => ({
-        xmltvData: s.xmltvData, customEpgUrl: s.customEpgUrl, xtreamCredentials: s.xtreamCredentials,
+    const { playlistId, xmltvData, customEpgUrl, xtreamCredentials } = useStore(useShallow((s) => ({
+        playlistId: s.activePlaylistId, xmltvData: s.xmltvData, customEpgUrl: s.customEpgUrl, xtreamCredentials: s.xtreamCredentials,
     })));
     const epgUrl = customEpgUrl || (xtreamCredentials?.url
         ? xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass)
         : null);
     const [state, setState] = useState({ loading: false, error: null });
-    const started = useRef(false);
+    const started = useRef(null); // the playlist whose guide was asked for
 
     const load = async () => {
         const { channels, setXmltvData } = useStore.getState();
         if (!epgUrl || !channels.length) return;
+        // After switching playlists, this one's result isn't the one to report
+        const current = () => useStore.getState().activePlaylistId === playlistId;
         setState({ loading: true, error: null });
         try {
-            setXmltvData(await loadEPG(epgUrl, channels), Date.now());
-            setState({ loading: false, error: null });
+            setXmltvData(await loadEPG(epgUrl, channels), Date.now(), playlistId);
+            if (current()) setState({ loading: false, error: null });
         } catch (err) {
-            setState({ loading: false, error: err.message || 'Unknown error' });
+            if (current()) setState({ loading: false, error: err.message || 'Unknown error' });
         }
     };
 
     useEffect(() => {
-        if (!xmltvData && epgUrl && !started.current) {
-            started.current = true;
+        if (started.current !== playlistId) setState({ loading: false, error: null });
+        if (!xmltvData && epgUrl && started.current !== playlistId) {
+            started.current = playlistId;
             load();
         }
-    }, [xmltvData, epgUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [xmltvData, epgUrl, playlistId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return { hasGuide: !!xmltvData, canLoad: !!epgUrl, ...state, load };
 };

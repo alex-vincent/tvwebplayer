@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
-import { useVodStore, continueWatching, progressFraction, resumeGroup } from '../../store/useVodStore';
+import { useVodStore, useFromSourcesOn, continueWatching, progressFraction, resumeGroup } from '../../store/useVodStore';
 import { formatClock, vodKey } from '../../utils/xtreamVod';
 import { getSource, useVodSources, useAddonItem } from '../../utils/vodSources';
 import { displayName, mergeVersions } from '../../utils/vodTitles';
@@ -40,9 +40,10 @@ const findNextEpisode = async (entry) => {
  */
 const useResumeCards = (type) => {
     const { progress, hidden } = useVodStore(useShallow((s) => ({ progress: s.progress, hidden: s.hiddenResume })));
+    const isOn = useFromSourcesOn();
     const entries = useMemo(
-        () => continueWatching(progress, hidden).filter((e) => (type === 'movie' ? e.type === 'movie' : e.type === 'episode')),
-        [progress, hidden, type],
+        () => continueWatching(progress, hidden).filter((e) => isOn(e) && (type === 'movie' ? e.type === 'movie' : e.type === 'episode')),
+        [progress, hidden, type, isOn],
     );
     const [nextUp, setNextUp] = useState({}); // finished episode key -> play item | null (none)
 
@@ -263,7 +264,8 @@ const VodHome = ({ type, onOpen }) => {
     const sources = useVodSources();
     const { index, loading: indexLoading, errors: indexErrors } = useLibraryIndex(sources, type);
     const resume = useResumeCards(type);
-    const saved = myList.filter((x) => x.type === type);
+    const isOn = useFromSourcesOn();
+    const saved = myList.filter((x) => x.type === type && isOn(x));
     const scrollRef = useRef(null);
     const tmdbReady = useTmdbReady(settings); // null while checking whether the site has a key
     const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);

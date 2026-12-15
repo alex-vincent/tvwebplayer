@@ -86,6 +86,9 @@ const cached = (creds, key, load) => {
     const owner = `${creds.url}|${creds.user}`;
     if (owner !== cacheOwner) {
         cache.clear();
+        episodeMedia.clear();
+        // Other accounts' catalogs leave memory (they're large); they stay saved
+        for (const k of savedCatalogs.keys()) if (!TYPES.some((type) => k === catalogKey(creds, type))) savedCatalogs.delete(k);
         cacheOwner = owner;
     }
     if (!cache.has(key)) {
@@ -100,38 +103,51 @@ const cached = (creds, key, load) => {
 
 /* ---------- Saved catalogs ---------- */
 
-// One saved catalog per type, tagged with the account it came from: signing in to another
-// account replaces it rather than piling up copies.
+// One saved catalog per account and type, so switching between playlists doesn't read the whole
+// list again. Dropped when the playlist is removed (see clearVodCache).
 const CATALOG_TTL = 6 * 60 * 60 * 1000;
 const TYPES = ['movie', 'series'];
-const catalogKey = (type) => `xtream-catalog|${type}`;
 const ownerOf = (creds) => `${creds.url}|${creds.user}`;
+const oldCatalogKey = (type) => `xtream-catalog|${type}`; // when there was one for whichever account was in use
+const catalogKey = (creds, type) => `${oldCatalogKey(type)}|${ownerOf(creds)}`;
 const savedCatalogs = new Map(); // key -> Promise<{ at, owner, items } | null>, read once per session
 
-const readSavedCatalog = (type) => {
-    const key = catalogKey(type);
+/** The catalog saved under the old key, moved to its account's; null when it's another account's. */
+const moveOldCatalog = async (creds, type) => {
+    const old = await idbGet(oldCatalogKey(type));
+    if (!old || old.owner !== ownerOf(creds)) return null;
+    await idbSet(catalogKey(creds, type), old);
+    await idbDel(oldCatalogKey(type));
+    return old;
+};
+
+const readSavedCatalog = (creds, type) => {
+    const key = catalogKey(creds, type);
     if (!savedCatalogs.has(key)) {
-        savedCatalogs.set(key, idbGet(key).then((v) => (Array.isArray(v?.items) ? v : null), () => null));
+        savedCatalogs.set(key, idbGet(key)
+            .then((v) => v || moveOldCatalog(creds, type))
+            .then((v) => (Array.isArray(v?.items) ? v : null))
+            .catch(() => null));
     }
     return savedCatalogs.get(key);
 };
 
 const saveCatalog = (creds, type, items) => {
     const value = { at: Date.now(), owner: ownerOf(creds), items };
-    savedCatalogs.set(catalogKey(type), Promise.resolve(value));
-    idbSet(catalogKey(type), value).catch((err) => console.warn('IPTV provider: could not save the catalog for next time:', err));
+    savedCatalogs.set(catalogKey(creds, type), Promise.resolve(value));
+    idbSet(catalogKey(creds, type), value).catch((err) => console.warn('IPTV provider: could not save the catalog for next time:', err));
 };
 
 /** The catalog saved on an earlier visit for this account (any age), or null. */
-export const savedAllItems = (creds, type) => readSavedCatalog(type)
-    .then((v) => (v && v.owner === ownerOf(creds) ? v.items : null));
+export const savedAllItems = (creds, type) => readSavedCatalog(creds, type).then((v) => v?.items || null);
 
-/** Drops everything loaded so far, saved catalogs included (e.g. after signing in again). */
-export const clearVodCache = () => {
-    cache.clear();
+/** Drops everything loaded from an account, saved catalogs included (e.g. after signing in again). */
+export const clearVodCache = (creds) => {
+    if (ownerOf(creds) === cacheOwner) cache.clear();
     TYPES.forEach((type) => {
-        savedCatalogs.set(catalogKey(type), Promise.resolve(null));
-        idbDel(catalogKey(type)).catch(() => {});
+        savedCatalogs.set(catalogKey(creds, type), Promise.resolve(null));
+        idbDel(catalogKey(creds, type)).catch(() => {});
+        idbGet(oldCatalogKey(type)).then((old) => old?.owner === ownerOf(creds) && idbDel(oldCatalogKey(type))).catch(() => {});
     });
 };
 
@@ -154,8 +170,8 @@ export const fetchCategoryItems = (creds, type, categoryId) => cached(creds, `${
 
 /** Every title (large). A saved copy younger than CATALOG_TTL counts as fresh. */
 export const fetchAllItems = (creds, type) => cached(creds, `${type}:all`, async () => {
-    const saved = await readSavedCatalog(type);
-    if (saved && saved.owner === ownerOf(creds) && Date.now() - saved.at < CATALOG_TTL) return saved.items;
+    const saved = await readSavedCatalog(creds, type);
+    if (saved && Date.now() - saved.at < CATALOG_TTL) return saved.items;
     const items = normalize(type, await getJson(apiUrl(creds, { action: ACTIONS[type].list })));
     saveCatalog(creds, type, items);
     return items;

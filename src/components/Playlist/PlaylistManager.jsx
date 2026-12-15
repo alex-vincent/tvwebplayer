@@ -1,27 +1,25 @@
-import React, { useState, useEffect, useId, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo, useCallback, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, selectRadioStations } from '../../store/useStore';
-import { fetchPlaylist } from '../../utils/m3uParser';
-import { fetchXtreamChannels, loginXtream, xtreamXmltvUrl, fetchXtreamAccount } from '../../utils/xtreamClient';
-import { clearVodCache } from '../../utils/xtreamVod';
+import { xtreamXmltvUrl } from '../../utils/xtreamClient';
+import Playlists, { AddPlaylistForm } from './Playlists';
+import { Field, ErrorBox, PrimaryButton, StatusBadge, CheckAgainButton } from './formParts';
 import { signIn as signInJellyfin, signOut as signOutJellyfin } from '../../utils/jellyfinClient';
 import { signIn as signInSilo, signOut as signOutSilo } from '../../utils/siloClient';
-import { SERVER_KINDS, forgetSavedCatalogs } from '../../utils/vodSources';
+import { SERVER_KINDS, forgetSavedCatalogs, checkServer } from '../../utils/vodSources';
 import { fetchAddon, configureUrl, usedResources, addonHost, manifestUrlOf } from '../../utils/stremio';
 import { allRows, defaultRowIds, mdblistSlug, mdblistEntries, mdblistTitle, regionOf, testTmdbKey, useSiteTmdb } from '../../utils/discovery';
-import { useVodStore, useVodAvailable } from '../../store/useVodStore';
+import { useVodStore, useVodAvailable, serversOn } from '../../store/useVodStore';
 import { BETTER_POSTERS_DEFAULTS, RATING_SOURCES, betterPosterUrl } from '../../utils/betterPosters';
-import { loginStalker, fetchStalkerChannels } from '../../utils/stalkerClient';
 import { loadEPG, formatEpgProgress } from '../../utils/xmltvParser';
 import EpgSweep from '../Shared/EpgSweep';
 import { flushPersistStorage, requestPersistentStorage, isStoragePersistent } from '../../utils/idbStorage';
 import { httpsOnly, defaultScheme, isInsecureUrl, insecureUrlMessage, withScheme } from '../../utils/urlPolicy';
 import { THEMES, THEME_PREVIEW, ACCENTS, UI_SCALES } from '../../theme';
 import {
-    Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock,
-    Monitor, Check, Palette, ListVideo, CalendarClock, Database, AlertTriangle, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, LogOut,
-    Eye, EyeOff, Search, GripVertical, ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink, Image as ImageIcon,
-    Puzzle, Settings2
+    Plus, Globe, Loader2, Server, User, Lock, ArrowLeft, Trash2, RefreshCw, Clock, Monitor, Check, Palette, ListVideo,
+    CalendarClock, Database, Settings, Clapperboard, History, ShieldCheck, HardDrive, X as XIcon, Eye, EyeOff, Search, GripVertical,
+    ChevronUp, ChevronDown, ArrowUpToLine, RotateCcw, KeyRound, Sparkles, ExternalLink, Image as ImageIcon, Puzzle, Settings2
 } from 'lucide-react';
 
 /* ---------- Small building blocks ---------- */
@@ -40,53 +38,6 @@ const Section = ({ icon: Icon, title, description, compact, children }) => (
         {children}
     </section>
 );
-
-const Field = ({ label, hint, icon: Icon, mono, compact, ...inputProps }) => {
-    const id = useId();
-    // Address fields are plain text, so the browser doesn't reject "provider.com" for lacking
-    // https://; the forms add it themselves (withScheme)
-    if (inputProps.type === 'url') {
-        inputProps = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, ...inputProps, type: 'text' };
-    }
-    return (
-        <div className={compact ? 'min-w-0 space-y-1' : 'space-y-1.5'}>
-            <label htmlFor={id} className={`${compact ? 'text-xs' : 'text-sm'} font-medium text-tv-muted`}>{label}</label>
-            <div className="relative">
-                {Icon && <Icon className={`absolute ${compact ? 'left-3' : 'left-3.5'} top-1/2 -translate-y-1/2 text-tv-subtle pointer-events-none`} size={compact ? 16 : 18} aria-hidden="true" />}
-                <input
-                    id={id}
-                    className={`w-full bg-tv-field border border-tv-border rounded-lg ${compact ? `py-2 text-sm ${Icon ? 'pl-9' : 'pl-3'} pr-3` : `py-3 ${Icon ? 'pl-11' : 'pl-4'} pr-4`} text-tv-text placeholder:text-tv-subtle focus:ring-2 focus:ring-tv-accent focus:border-transparent focus:ring-offset-0 outline-none transition ${mono ? 'font-mono' : ''}`}
-                    {...inputProps}
-                />
-            </div>
-            {hint && <p className="text-xs text-tv-subtle">{hint}</p>}
-        </div>
-    );
-};
-
-const ErrorBox = ({ children }) => (
-    <div role="alert" className="flex gap-2 p-3.5 bg-red-500/10 border border-red-500/40 rounded-lg text-tv-danger text-sm">
-        <AlertTriangle size={18} className="flex-shrink-0 mt-px" aria-hidden="true" />
-        <span>{children}</span>
-    </div>
-);
-
-const PrimaryButton = ({ loading, loadingText, icon: Icon = Plus, compact, children, ...props }) => (
-    <button
-        type="submit"
-        disabled={loading}
-        className={`${compact ? 'w-full sm:w-auto px-5 py-2.5 text-sm' : 'w-full py-3.5'} bg-tv-accent hover:brightness-110 disabled:opacity-60 disabled:cursor-wait text-tv-on-accent font-semibold rounded-lg flex items-center justify-center gap-2 transition active:scale-[0.99]`}
-        {...props}
-    >
-        {loading ? <Loader2 className="animate-spin" size={compact ? 16 : 20} aria-hidden="true" /> : <Icon size={compact ? 16 : 20} aria-hidden="true" />}
-        {loading ? loadingText : children}
-    </button>
-);
-
-const SOURCE_TABS = [
-    { id: 'xtream', label: 'Xtream Codes', icon: Server },
-    { id: 'm3u', label: 'M3U URL', icon: Globe },
-]; // Stalker portals are rare: they get their own section at the bottom of Settings
 
 /* ---------- Appearance ---------- */
 
@@ -238,105 +189,74 @@ const StorageStatus = () => {
     );
 };
 
-/* ---------- Account ---------- */
+/* ---------- Media servers ---------- */
 
-const STATUS_STYLES = {
-    active: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
-    expired: 'bg-red-500/15 text-tv-danger border-red-500/30',
-    other: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
-};
-
-const formatDate = (ms) => new Date(ms).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-
-const relativeDays = (ms) => {
-    const days = Math.round((ms - Date.now()) / 86400000);
-    if (days === 0) return 'today';
-    if (days > 0) return days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`;
-    return days === -1 ? '1 day ago' : `${(-days).toLocaleString()} days ago`;
-};
-
-/** The Xtream account's status, expiry and connections (credentials null: nothing to load). */
-const useXtreamAccount = (credentials) => {
-    const [state, setState] = useState({ account: null, loading: false, error: null, checkedAt: null });
-    const { url, user, pass } = credentials || {};
-
-    const load = React.useCallback(async () => {
-        if (!url) return;
-        setState((s) => ({ ...s, loading: true, error: null }));
-        try {
-            const account = await fetchXtreamAccount(url, user, pass);
-            setState({ account, loading: false, error: null, checkedAt: Date.now() });
-        } catch (err) {
-            setState((s) => ({ ...s, loading: false, error: err.message || 'Network error' }));
-        }
-    }, [url, user, pass]);
-
+/** Whether a media server works, checked when Settings opens and when it's turned on: { result, loading, checkedAt, reload }. */
+const useServerStatus = (id, on) => {
+    const [state, setState] = useState({ result: null, loading: on, checkedAt: null });
+    const latest = useRef(0); // only the last check asked for counts
+    const reload = useCallback(async () => {
+        const check = ++latest.current;
+        setState((s) => ({ ...s, loading: true }));
+        // As saved now: Silo's sign-in tokens change while the page is open
+        const server = useVodStore.getState().mediaServers.find((x) => x.id === id);
+        const result = server ? await checkServer(server) : null;
+        if (check === latest.current) setState({ result, loading: false, checkedAt: Date.now() });
+    }, [id]);
     useEffect(() => {
-        if (url) load();
-        else setState({ account: null, loading: false, error: null, checkedAt: null });
-    }, [url, load]);
-
-    return { ...state, reload: load };
+        if (on) reload();
+        else setState({ result: null, loading: false, checkedAt: null });
+        return () => { latest.current += 1; };
+    }, [on, reload]);
+    return { ...state, reload };
 };
 
-const accountStatusKey = (account) => (/^active$/i.test(account.status) ? 'active' : /expired/i.test(account.status) ? 'expired' : 'other');
+const SERVER_STATUS = { ok: ['good', 'Working'], signin: ['warn', 'Sign-in needed'], down: ['bad', 'Not responding'] };
 
-/** "Active", "Expired"…, with a refresh button that checks the account again. */
-const AccountBadge = ({ state }) => {
-    const { account, loading, checkedAt, reload } = state;
+const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
+
+/** One media server: its status light, the switch that turns it on or off, and remove. */
+const ServerRow = ({ server, onToggle, onRemove }) => {
+    const on = !server.off;
+    const { result, loading, checkedAt, reload } = useServerStatus(server.id, on);
+    const [tone, statusName] = !on ? ['off', 'Off'] : SERVER_STATUS[result?.status] || ['off', 'Checking…'];
     return (
-        <span className="inline-flex items-center gap-1">
-            {account && (
-                <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[0.6875rem] font-semibold ${STATUS_STYLES[accountStatusKey(account)]}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-current" aria-hidden="true" />
-                    {account.status}{account.isTrial ? ' · Trial' : ''}
-                </span>
-            )}
+        <li className="flex items-center gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
+            <HardDrive size={18} className={`flex-shrink-0 ${on ? 'text-tv-accent-fg' : 'text-tv-subtle'}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <p className={`text-sm font-medium truncate ${on ? 'text-tv-text' : 'text-tv-muted'}`}>{server.name}</p>
+                    <span className="inline-flex items-center gap-1">
+                        <span role="status"><StatusBadge tone={tone}>{statusName}</StatusBadge></span>
+                        {on && <CheckAgainButton label={`Check ${server.name} again`} what="Server" checkedAt={checkedAt} loading={loading} onClick={reload} />}
+                    </span>
+                </div>
+                <p className="mt-0.5 text-xs text-tv-subtle truncate">
+                    {SERVER_KINDS[server.kind]} · {hostOf(server.url)} · {server.userName}{server.profileName ? ` (${server.profileName})` : ''}
+                </p>
+                {on && result?.message && <p className={`mt-1 text-xs ${tone === 'warn' ? 'text-amber-500' : 'text-tv-danger'}`}>{result.message}</p>}
+            </div>
+            <SwitchButton
+                checked={on}
+                onChange={onToggle}
+                label={`Use ${server.name}`}
+                title={on ? 'Turn off: hides its movies and series, keeps the sign-in' : 'Turn on'}
+            />
             <button
-                onClick={reload}
-                disabled={loading}
-                aria-label="Check account again"
-                title={checkedAt ? `Account checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Click to check again.` : 'Check account'}
-                className="p-1 rounded-md text-tv-subtle hover:text-tv-text hover:bg-tv-hover transition disabled:opacity-60"
+                onClick={onRemove}
+                aria-label={`Remove ${server.name}`}
+                title="Remove"
+                className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition"
             >
-                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+                <XIcon size={16} />
             </button>
-        </span>
+        </li>
     );
 };
 
-/** Expiry, connections and member since, for the playlist card's second line. */
-const accountFacts = (account) => {
-    if (!account) return [];
-    const expired = account.expiresAt && account.expiresAt < Date.now();
-    const expiringSoon = account.expiresAt && !expired && account.expiresAt - Date.now() < 7 * 86400000;
-    const full = account.maxConnections && account.activeConnections >= account.maxConnections;
-    return [
-        <span key="expiry" className={expired ? 'text-tv-danger' : expiringSoon ? 'text-amber-500' : ''}>
-            {account.expiresAt
-                ? `${expired ? 'Expired' : 'Expires'} ${formatDate(account.expiresAt)} (${relativeDays(account.expiresAt)})`
-                : 'Never expires'}
-        </span>,
-        <span key="connections" className={`tabular-nums ${full ? 'text-tv-danger' : ''}`} title="Each device or tab playing a stream uses one connection">
-            {account.activeConnections}/{account.maxConnections || '?'} connections
-        </span>,
-        account.createdAt && <span key="since">Member since {formatDate(account.createdAt)}</span>,
-    ].filter(Boolean);
-};
-
-/** Provider message or load errors, under the playlist card's first lines. */
-const AccountExtras = ({ state }) => {
-    const { account, error, loading } = state;
-    if (account) return account.message ? <p className="mt-1.5 text-xs text-tv-accent-fg">Provider: {account.message}</p> : null;
-    if (!error && !loading) return null;
-    return <p className={`mt-1.5 text-xs ${error ? 'text-tv-danger' : 'text-tv-subtle'}`}>{error ? `Couldn't load account details: ${error}` : 'Checking account…'}</p>;
-};
-
-/* ---------- Media servers ---------- */
-
 const MediaServers = () => {
-    const { servers, addMediaServer, removeMediaServer } = useVodStore(useShallow((s) => ({
-        servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer,
+    const { servers, addMediaServer, removeMediaServer, setMediaServerOn } = useVodStore(useShallow((s) => ({
+        servers: s.mediaServers, addMediaServer: s.addMediaServer, removeMediaServer: s.removeMediaServer, setMediaServerOn: s.setMediaServerOn,
     })));
     const [kind, setKind] = useState('silo');
     const [form, setForm] = useState({ url: '', user: '', pass: '', pin: '' });
@@ -400,30 +320,17 @@ const MediaServers = () => {
         removeMediaServer(server.id);
     };
 
-    const host = (url) => { try { return new URL(url).host; } catch { return url; } };
-
     return (
         <div className="space-y-4">
             {servers.length > 0 && (
                 <ul className="space-y-2">
                     {servers.map((server) => (
-                        <li key={server.id} className="flex items-center gap-3 p-3 rounded-xl bg-tv-field border border-tv-border">
-                            <HardDrive size={18} className="text-tv-accent-fg flex-shrink-0" aria-hidden="true" />
-                            <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium text-tv-text truncate">{server.name}</p>
-                                <p className="text-xs text-tv-subtle truncate">
-                                    {SERVER_KINDS[server.kind]} · {host(server.url)} · {server.userName}{server.profileName ? ` (${server.profileName})` : ''}
-                                </p>
-                            </div>
-                            <button
-                                onClick={() => remove(server)}
-                                aria-label={`Remove ${server.name}`}
-                                title="Remove"
-                                className="p-2 rounded-lg text-tv-muted hover:text-tv-danger hover:bg-tv-hover transition"
-                            >
-                                <XIcon size={16} />
-                            </button>
-                        </li>
+                        <ServerRow
+                            key={server.id}
+                            server={server}
+                            onToggle={(on) => setMediaServerOn(server.id, on)}
+                            onRemove={() => remove(server)}
+                        />
                     ))}
                 </ul>
             )}
@@ -871,14 +778,17 @@ const Switch = ({ checked, onChange, label, description, disabled }) => {
     );
 };
 
-const SwitchButton = ({ id, checked, onChange, disabled }) => (
+// label: its name, when no <label> points at it
+const SwitchButton = ({ id, checked, onChange, disabled, label, title }) => (
     <button
         id={id}
         role="switch"
+        aria-label={label}
+        title={title}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-field border border-tv-border'}`}
+        className={`relative w-11 h-6 flex-shrink-0 rounded-full transition disabled:opacity-50 disabled:cursor-not-allowed ${checked ? 'bg-tv-accent' : 'bg-tv-hover border border-tv-border'}`}
     >
         <span className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full shadow transition-all ${checked ? 'left-6 bg-tv-on-accent' : 'left-1 bg-white'}`} />
     </button>
@@ -905,7 +815,7 @@ const SectionSettings = ({ hasXtream: hasXtreamLogin, hasChannels }) => {
     } = useVodStore(useShallow((s) => ({
         vodEnabled: s.vodEnabled, setVodEnabled: s.setVodEnabled, sportsEnabled: s.sportsEnabled, setSportsEnabled: s.setSportsEnabled,
         radioEnabled: s.radioEnabled, setRadioEnabled: s.setRadioEnabled,
-        progress: s.progress, clearProgress: s.clearProgress, serverCount: s.mediaServers.length,
+        progress: s.progress, clearProgress: s.clearProgress, serverCount: serversOn(s.mediaServers).length,
     })));
     const hasVodSource = hasXtreamLogin || serverCount > 0; // any source of movies & series
     const hasRadio = useStore((s) => selectRadioStations(s).length > 0);
@@ -1252,181 +1162,44 @@ const PosterSettings = () => {
 
 const PlaylistManager = () => {
     const {
-        setChannels,
         setForceShowPlaylistManager,
         channels,
         clearCache,
-        signOutPlaylist,
-        setXtreamCredentials,
+        activePlaylistId,
         xtreamCredentials,
         xmltvData,
         xmltvLastRefresh,
         setXmltvData,
         customEpgUrl,
         setCustomEpgUrl,
-        setStalkerCredentials,
-        stalkerCredentials
     } = useStore(useShallow((s) => ({
-        setChannels: s.setChannels,
         setForceShowPlaylistManager: s.setForceShowPlaylistManager,
         channels: s.channels,
         clearCache: s.clearCache,
-        signOutPlaylist: s.signOutPlaylist,
-        setXtreamCredentials: s.setXtreamCredentials,
+        activePlaylistId: s.activePlaylistId,
         xtreamCredentials: s.xtreamCredentials,
         xmltvData: s.xmltvData,
         xmltvLastRefresh: s.xmltvLastRefresh,
         setXmltvData: s.setXmltvData,
         customEpgUrl: s.customEpgUrl,
         setCustomEpgUrl: s.setCustomEpgUrl,
-        setStalkerCredentials: s.setStalkerCredentials,
-        stalkerCredentials: s.stalkerCredentials,
     })));
-    const [mode, setMode] = useState(() => (xtreamCredentials ? 'xtream' : channels.length && !stalkerCredentials ? 'm3u' : 'xtream'));
+    const severalPlaylists = useStore((s) => s.playlists.length > 1);
     const [stalkerOpen, setStalkerOpen] = useState(false);
-    const [stalkerError, setStalkerError] = useState(null);
-    const [url, setUrl] = useState('');
-    const [xtream, setXtream] = useState({ url: '', user: '', pass: '' });
-    const [stalker, setStalker] = useState({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(null);
-    const [refreshingEpg, setRefreshingEpg] = useState(false);
-    const [epgProgress, setEpgProgress] = useState(null);
-    const [epgError, setEpgError] = useState(null);
-    const [changingSource, setChangingSource] = useState(false); // signed in, but showing the forms to switch playlist
+    const [epgRefresh, setEpgRefresh] = useState({ playlistId: null }); // { playlistId, loading, progress, error }
     const hasChannels = channels.length > 0;
     const vodShown = useVodAvailable(); // Movies & series are on and have a source
-
-    // What's signed in, for the Playlist section's header row
-    const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
-    const connected = !hasChannels ? null
-        : xtreamCredentials?.url ? { kind: 'Xtream Codes', name: hostOf(xtreamCredentials.url), user: xtreamCredentials.user }
-        : stalkerCredentials?.url ? { kind: 'Stalker portal', name: hostOf(stalkerCredentials.url) }
-        : { kind: 'M3U playlist', name: 'Playlist link' };
-
-    const account = useXtreamAccount(connected && xtreamCredentials?.url ? xtreamCredentials : null);
-
-    const handleSignOut = async () => {
-        if (!confirm('Sign out of this playlist? Its channels and TV guide are removed from this browser. Favorites, settings, watch history and media servers stay.')) return;
-        signOutPlaylist();
-        clearVodCache();
-        setChangingSource(false);
-        setXtream({ url: '', user: '', pass: '' });
-        setStalker({ url: defaultScheme, mac: '00:1A:79:00:00:00' });
-        setUrl('');
-        setError(null);
-        setForceShowPlaylistManager(true); // stay on Settings
-        await flushPersistStorage();
-    };
-
-    // Load stored credentials
-    useEffect(() => {
-        if (xtreamCredentials) {
-            setXtream({
-                url: xtreamCredentials.url || '',
-                user: xtreamCredentials.user || '',
-                pass: xtreamCredentials.pass || ''
-            });
-        }
-        if (stalkerCredentials) {
-            setStalker({
-                url: stalkerCredentials.url || defaultScheme,
-                mac: stalkerCredentials.mac || ''
-            });
-        }
-    }, [xtreamCredentials, stalkerCredentials]);
-
-    const switchMode = (next) => {
-        setMode(next);
-        setError(null);
-    };
+    // A guide refresh belongs to the playlist it was started on
+    const { loading: refreshingEpg = false, progress: epgProgress = null, error: epgError = null } =
+        epgRefresh.playlistId === activePlaylistId ? epgRefresh : {};
 
     const handleClearCache = async () => {
-        if (confirm('Clear saved channels, favorites and guide data from this browser? Your playlist login is kept.')) {
+        if (confirm('Clear this playlist\'s saved channels, favorites and guide data from this browser? Its login is kept.')) {
             clearCache();
             await flushPersistStorage(); // Make sure the cleared state is saved before reloading
             window.location.reload();
         }
     };
-
-    const handleFetchM3U = async () => {
-        const playlistUrl = withScheme(url);
-        if (!playlistUrl) return;
-        if (playlistUrl !== url) setUrl(playlistUrl);
-        if (httpsOnly && isInsecureUrl(playlistUrl)) {
-            setError(insecureUrlMessage('The playlist URL'));
-            return;
-        }
-        setLoading(true);
-        setError(null);
-        try {
-            const fetched = await fetchPlaylist(playlistUrl);
-            if (fetched.length === 0) throw new Error('The playlist has no channels.');
-            setChannels(fetched);
-            setChangingSource(false);
-            setForceShowPlaylistManager(false);
-        } catch (err) {
-            // fetchPlaylist's errors are whole sentences that say what went wrong and what to do
-            setError(`Couldn't load the playlist. ${err.message || 'Check the URL.'}`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleFetchXtream = async () => {
-        const credentials = { ...xtream, url: withScheme(xtream.url) };
-        if (!credentials.url || !credentials.user || !credentials.pass) return;
-        if (credentials.url !== xtream.url) setXtream(credentials);
-        if (httpsOnly && isInsecureUrl(credentials.url)) {
-            setError(insecureUrlMessage('The Xtream server URL'));
-            return;
-        }
-        setLoading(true);
-        setError(null);
-        try {
-            setXtreamCredentials(credentials);
-            clearVodCache();
-            await loginXtream(credentials.url, credentials.user, credentials.pass);
-            const fetched = await fetchXtreamChannels(credentials.url, credentials.user, credentials.pass);
-            setChannels(fetched);
-            setChangingSource(false);
-            setForceShowPlaylistManager(false);
-        } catch (err) {
-            setError(`Xtream sign-in failed: ${err.message || 'network error'}. Check the server URL and your login.`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Errors show under the Stalker form, or beside "Reload channels" when reloading
-    const handleFetchStalker = async (report = setStalkerError) => {
-        const portal = { ...stalker, url: withScheme(stalker.url) };
-        if (!portal.url || !portal.mac) return;
-        if (portal.url !== stalker.url) setStalker(portal);
-        if (httpsOnly && isInsecureUrl(portal.url)) {
-            report(insecureUrlMessage('The Stalker portal URL'));
-            return;
-        }
-        setLoading(true);
-        report(null);
-        try {
-            setStalkerCredentials(portal);
-            const { token } = await loginStalker(portal.url, portal.mac);
-            const fetched = await fetchStalkerChannels(portal.url, portal.mac, token);
-            setChannels(fetched);
-            setChangingSource(false);
-            setForceShowPlaylistManager(false);
-        } catch (err) {
-            console.error(err);
-            report(`Stalker connection failed: ${err.message}. The portal must allow requests from this site (CORS).`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Reload channels with the saved login
-    const canReload = !!(xtreamCredentials?.url || stalkerCredentials?.url);
-    const handleReload = () => (xtreamCredentials?.url ? handleFetchXtream() : handleFetchStalker(setError));
 
     const formatLastUpdated = (timestamp) => {
         if (!timestamp) return 'Never';
@@ -1436,25 +1209,24 @@ const PlaylistManager = () => {
     };
 
     const handleRefreshEPG = async () => {
+        const playlistId = activePlaylistId;
         if (!xtreamCredentials && !customEpgUrl) {
-            setEpgError('No guide source set. Add a custom EPG URL or sign in with Xtream Codes.');
+            setEpgRefresh({ playlistId, error: 'No guide source set. Add a custom EPG URL or sign in with Xtream Codes.' });
             return;
         }
 
-        setRefreshingEpg(true);
-        setEpgProgress(null);
-        setEpgError(null);
+        // Only while it's the refresh being shown: one for another playlist may have started since
+        const report = (patch) => setEpgRefresh((r) => (r.playlistId === playlistId ? { ...r, ...patch } : r));
+        setEpgRefresh({ playlistId, loading: true });
         try {
             const epgUrl = withScheme(customEpgUrl) ||
                 xtreamXmltvUrl(xtreamCredentials.url, xtreamCredentials.user, xtreamCredentials.pass);
-            const parsedData = await loadEPG(epgUrl, channels, setEpgProgress);
-            setXmltvData(parsedData, Date.now());
+            const parsedData = await loadEPG(epgUrl, channels, (progress) => report({ progress }));
+            setXmltvData(parsedData, Date.now(), playlistId);
+            report({ loading: false, progress: null });
         } catch (err) {
             console.error('Failed to refresh EPG:', err);
-            setEpgError(`Couldn't refresh the guide: ${err.message || 'Unknown error'}`);
-        } finally {
-            setRefreshingEpg(false);
-            setEpgProgress(null);
+            report({ loading: false, progress: null, error: `Couldn't refresh the guide: ${err.message || 'Unknown error'}` });
         }
     };
 
@@ -1485,153 +1257,16 @@ const PlaylistManager = () => {
                     )}
                 </header>
 
-                {/* Playlist source */}
+                {/* Playlists */}
                 <Section
                     icon={ListVideo}
-                    title="Playlist"
-                    description={connected && !changingSource
-                        ? 'Where your channels come from.'
-                        : 'Load channels from Xtream Codes or an M3U link.'}
+                    title="Playlists"
+                    description={activePlaylistId
+                        ? 'Where your channels come from. Each playlist keeps its own favorites, categories, guide and watch history.'
+                        : 'Load channels from Xtream Codes or an M3U link. You can add several and switch between them.'}
                 >
-                    {connected && (
-                        <div className={`flex flex-wrap items-start gap-3 p-3.5 rounded-xl bg-tv-field border border-tv-border ${changingSource ? 'mb-5' : ''}`}>
-                            <div className="min-w-0 flex-1 basis-64">
-                                <div className="flex items-center gap-2 min-w-0">
-                                    {!account.account && <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true" />}
-                                    <p className="text-sm font-semibold text-tv-text truncate">
-                                        {connected.user ? `${connected.user} @ ` : ''}{connected.name}
-                                    </p>
-                                    {xtreamCredentials?.url && <AccountBadge state={account} />}
-                                </div>
-                                <p className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs text-tv-muted">
-                                    {[`${connected.kind}`, `${channels.length.toLocaleString()} channels`, ...accountFacts(account.account)]
-                                        .map((fact, i) => <React.Fragment key={i}>{i > 0 && <span className="text-tv-subtle" aria-hidden="true">·</span>}{fact}</React.Fragment>)}
-                                </p>
-                                {xtreamCredentials?.url && <AccountExtras state={account} />}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {canReload && !changingSource && (
-                                    <button
-                                        onClick={handleReload}
-                                        disabled={loading}
-                                        title="Fetch the channel list again with your saved login"
-                                        className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-tv-border bg-tv-surface hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95 disabled:opacity-60"
-                                    >
-                                        <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-                                        {loading ? 'Reloading…' : 'Reload channels'}
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => { setChangingSource(!changingSource); setError(null); }}
-                                    aria-expanded={changingSource}
-                                    className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-tv-border bg-tv-surface hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
-                                >
-                                    {changingSource ? 'Cancel' : 'Change'}
-                                </button>
-                                <button
-                                    onClick={handleSignOut}
-                                    className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-tv-danger text-sm font-medium transition active:scale-95"
-                                >
-                                    <LogOut size={15} aria-hidden="true" />
-                                    Sign out
-                                </button>
-                            </div>
-                        </div>
-                    )}
-                    {connected && !changingSource && error && <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>}
-
-                    {(!connected || changingSource) && (<>
-                    <div role="tablist" aria-label="Playlist type" className="inline-flex gap-0.5 mb-4 bg-tv-field p-0.5 rounded-lg">
-                        {SOURCE_TABS.map(({ id, label, icon: Icon }) => (
-                            <button
-                                key={id}
-                                role="tab"
-                                aria-selected={mode === id}
-                                onClick={() => switchMode(id)}
-                                className={`h-8 px-3 rounded-md transition text-sm font-medium flex items-center justify-center gap-1.5 ${mode === id ? 'bg-tv-hover text-tv-text' : 'text-tv-subtle hover:text-tv-text'}`}
-                            >
-                                <Icon size={15} className="flex-shrink-0" aria-hidden="true" />
-                                <span className="truncate">{label}</span>
-                            </button>
-                        ))}
-                    </div>
-
-                    <div role="tabpanel">
-                        {mode === 'm3u' && (
-                            <form onSubmit={(e) => { e.preventDefault(); handleFetchM3U(); }} className="space-y-3">
-                                <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-                                <div className="flex-1 min-w-0">
-                                <Field
-                                    compact
-                                    label="M3U playlist URL"
-                                    icon={Globe}
-                                    type="url"
-                                    inputMode="url"
-                                    autoComplete="off"
-                                    value={url}
-                                    onChange={(e) => setUrl(e.target.value)}
-                                    placeholder="https://example.com/playlist.m3u"
-                                    required
-                                />
-                                </div>
-                                <PrimaryButton compact loading={loading} loadingText="Loading…">Load playlist</PrimaryButton>
-                                </div>
-                                {error && <ErrorBox>{error}</ErrorBox>}
-                            </form>
-                        )}
-
-                        {mode === 'xtream' && (
-                            <form onSubmit={(e) => { e.preventDefault(); handleFetchXtream(); }} className="space-y-3">
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                <div className="min-w-0">
-                                <Field
-                                    compact
-                                    label="Server URL"
-                                    icon={Server}
-                                    type="url"
-                                    inputMode="url"
-                                    autoComplete="url"
-                                    value={xtream.url}
-                                    onChange={(e) => setXtream({ ...xtream, url: e.target.value })}
-                                    placeholder={`${defaultScheme}your-provider.com`}
-                                    required
-                                />
-                                </div>
-                                    <Field
-                                        compact
-                                        label="Username"
-                                        icon={User}
-                                        autoComplete="username"
-                                        value={xtream.user}
-                                        onChange={(e) => setXtream({ ...xtream, user: e.target.value })}
-                                        placeholder="Username"
-                                        required
-                                    />
-                                    <Field
-                                        compact
-                                        label="Password"
-                                        icon={Lock}
-                                        type="password"
-                                        autoComplete="current-password"
-                                        value={xtream.pass}
-                                        onChange={(e) => setXtream({ ...xtream, pass: e.target.value })}
-                                        placeholder="Password"
-                                        required
-                                    />
-                                </div>
-                                {error && <ErrorBox>{error}</ErrorBox>}
-                                <div className="flex">
-                                    <PrimaryButton compact loading={loading} loadingText="Signing in…">
-                                        {xtreamCredentials ? 'Sign in and reload channels' : 'Sign in'}
-                                    </PrimaryButton>
-                                </div>
-                            </form>
-                        )}
-
-                    </div>
-                    </>)}
+                    <Playlists onAdded={() => setForceShowPlaylistManager(false)} />
                 </Section>
-
 
                 {/* Live TV categories: show/hide and order */}
                 {hasChannels && (
@@ -1643,7 +1278,7 @@ const PlaylistManager = () => {
                 )}
 
                 {/* Media servers */}
-                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too.">
+                <Section icon={HardDrive} title="Media servers" description="Add your Silo Server or Jellyfin to browse its movies and series here too. Turn one off to hide its titles without removing it.">
                     <MediaServers />
                 </Section>
 
@@ -1734,7 +1369,7 @@ const PlaylistManager = () => {
                         <StorageStatus />
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <p className="text-sm text-tv-muted max-w-md">
-                                Clear saved channels, favorites and guide data. Use this if the channel list looks out of date.
+                                Clear {severalPlaylists ? 'the saved channels, favorites and guide data of the playlist in use' : 'saved channels, favorites and guide data'}. Use this if the channel list looks out of date.
                             </p>
                             <button
                                 onClick={handleClearCache}
@@ -1754,33 +1389,14 @@ const PlaylistManager = () => {
                             onClick={() => setStalkerOpen(true)}
                             className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-tv-border bg-tv-field hover:bg-tv-hover text-tv-text text-sm font-medium transition active:scale-95"
                         >
-                            {stalkerCredentials ? 'Change Stalker portal' : 'Connect a Stalker portal'}
+                            Connect a Stalker portal
                         </button>
                     ) : (
-                        <form onSubmit={(e) => { e.preventDefault(); handleFetchStalker(); }} className="space-y-5">
-                            <Field
-                                label="Portal URL"
-                                hint="Usually ends with /c/"
-                                icon={Globe}
-                                type="url"
-                                inputMode="url"
-                                value={stalker.url}
-                                onChange={(e) => setStalker({ ...stalker, url: e.target.value })}
-                                placeholder={`${defaultScheme}portal.example.com/c/`}
-                                required
-                            />
-                            <Field
-                                label="MAC address"
-                                icon={Monitor}
-                                mono
-                                value={stalker.mac}
-                                onChange={(e) => setStalker({ ...stalker, mac: e.target.value })}
-                                placeholder="00:1A:79:00:00:00"
-                                required
-                            />
-                            {stalkerError && <ErrorBox>{stalkerError}</ErrorBox>}
-                            <PrimaryButton loading={loading} loadingText="Connecting…">Connect</PrimaryButton>
-                        </form>
+                        <AddPlaylistForm
+                            kind="stalker"
+                            onDone={() => setForceShowPlaylistManager(false)}
+                            onCancel={() => setStalkerOpen(false)}
+                        />
                     )}
                 </Section>
             </div>
