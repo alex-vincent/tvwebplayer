@@ -123,40 +123,86 @@ const versionRank = (item) => {
 };
 
 /**
- * Folds copies of the same title (same type, same plain title, same year or no year) into one
- * item: the preferred copy, with `versions` listing every copy (preferred first) when there's
- * more than one. Keeps the order of each title's first appearance.
+ * Folds copies of the same title into one item: the preferred copy, with `versions` listing
+ * every copy (preferred first) when there's more than one. Keeps the order of each title's
+ * first appearance. Copies are the same title when they share a TMDB id, or (same type) the
+ * same plain title with the same year, a year off by one (providers mix up release and
+ * production years), or no year — the same rules the Movies and Series pages match by (see
+ * libraryIndex.js), so a title found in several sources is one poster wherever it shows.
  */
 export const mergeVersions = (items) => {
-    const groups = new Map(); // key -> items
+    const groups = new Map(); // "type|title|year" -> items
     const order = [];
-    const keyOf = (item, year) => `${item.type}|${titleKey(cleanTitle(item.name).title)}|${year || ''}`;
     for (const item of items) {
         if (!item) continue;
         const year = item.year || cleanTitle(item.name).year;
-        const key = keyOf(item, year);
+        const key = `${item.type}|${titleKey(cleanTitle(item.name).title)}|${year || ''}`;
         if (!groups.has(key)) { groups.set(key, []); order.push(key); }
         groups.get(key).push(item);
     }
-    // A copy with no year joins the only copy with one, if there's exactly one
-    const byTitle = new Map();
+
+    // Groups joined into titles (union-find over group keys)
+    const parent = new Map(order.map((k) => [k, k]));
+    const root = (k) => { while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+    const ids = new Map(order.map((k) => [k, new Set(groups.get(k).map((x) => x.tmdb).filter(Boolean))])); // root -> TMDB ids
+    // Two groups whose copies name different TMDB ids are different films of the same name
+    const clash = (a, b) => {
+        const x = ids.get(root(a));
+        const y = ids.get(root(b));
+        return x.size > 0 && y.size > 0 && ![...x].some((id) => y.has(id));
+    };
+    const join = (a, b) => {
+        const ra = root(a);
+        const rb = root(b);
+        if (ra === rb) return;
+        // The earlier group stays the root, so the title keeps its first place
+        const [keep, drop] = order.indexOf(ra) < order.indexOf(rb) ? [ra, rb] : [rb, ra];
+        parent.set(drop, keep);
+        for (const id of ids.get(drop)) ids.get(keep).add(id);
+    };
+
+    // The same TMDB id is the same title, whatever its name or year
+    const byId = new Map(); // "type|tmdb" -> first group key
+    for (const key of order) {
+        const type = key.slice(0, key.indexOf('|'));
+        for (const item of groups.get(key)) {
+            if (!item.tmdb) continue;
+            const idKey = `${type}|${item.tmdb}`;
+            if (byId.has(idKey)) join(byId.get(idKey), key);
+            else byId.set(idKey, key);
+        }
+    }
+
+    const byTitle = new Map(); // "type|title" -> group keys
     for (const key of order) {
         const base = key.slice(0, key.lastIndexOf('|'));
         if (!byTitle.has(base)) byTitle.set(base, []);
         byTitle.get(base).push(key);
     }
     for (const keys of byTitle.values()) {
+        const yearOf = (k) => Number(k.slice(k.lastIndexOf('|') + 1));
+        const dated = keys.filter((k) => !k.endsWith('|')).sort((a, b) => yearOf(a) - yearOf(b));
+        // A year off by one is the same title, unless their TMDB ids say otherwise
+        for (let i = 1; i < dated.length; i++) {
+            if (yearOf(dated[i]) - yearOf(dated[i - 1]) <= 1 && !clash(dated[i], dated[i - 1])) join(dated[i], dated[i - 1]);
+        }
+        // A copy with no year joins the only title with one, if there's exactly one
         const undated = keys.find((k) => k.endsWith('|'));
-        const dated = keys.filter((k) => !k.endsWith('|'));
-        if (undated && dated.length === 1) {
-            groups.get(dated[0]).push(...groups.get(undated));
-            groups.delete(undated);
+        const titles = new Set(dated.map(root));
+        if (undated && titles.size === 1) {
+            const only = [...titles][0];
+            if (!clash(undated, only)) join(undated, only);
         }
     }
-    const out = [];
+
+    const titles = new Map(); // root -> items, in order of first appearance
     for (const key of order) {
-        const group = groups.get(key);
-        if (!group) continue;
+        const r = root(key);
+        if (!titles.has(r)) titles.set(r, []);
+        titles.get(r).push(...groups.get(key));
+    }
+    const out = [];
+    for (const group of titles.values()) {
         // The same item twice (it's in two categories) is one copy
         const seen = new Set();
         const copies = group.filter((x) => { const k = `${x.source}|${x.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
