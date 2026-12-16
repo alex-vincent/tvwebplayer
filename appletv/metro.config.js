@@ -16,7 +16,8 @@ config.resolver.resolveRequest = (context, name, platform) => {
     if (target && target.startsWith(shared + path.sep)) {
         const file = path.basename(target).replace(/\.js$/, '');
         if (path.dirname(target) === path.join(shared, 'utils') && SWAPPED.has(file)) {
-            return { type: 'sourceFile', filePath: path.join(shims, `${file}.js`) };
+            const forSports = file === 'pageVisibility' && context.originModulePath === path.join(shared, 'utils/sports.js');
+            return { type: 'sourceFile', filePath: path.join(shims, forSports ? 'sportsPace.js' : `${file}.js`) };
         }
         if (target.endsWith('.svg')) return { type: 'sourceFile', filePath: path.join(shims, 'noImage.js') };
     }

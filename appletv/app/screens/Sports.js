@@ -6,7 +6,7 @@ import { useStore } from '../../../src/store/useStore';
 import { useSportsStore } from '../../../src/store/useSportsStore';
 import { LEAGUES, progressOf } from '../../../src/utils/sports';
 import { catchupDays } from '../../../src/utils/catchup';
-import { Bar, Button, Chip, Focusable, Icon, Message, Spinner, Txt, useEvent, useNow } from '../ui/kit';
+import { Bar, Button, Chip, Focusable, Icon, Message, outlined, Spinner, Txt, useEvent, useNow } from '../ui/kit';
 import { Picture } from '../ui/poster';
 import { color, PREVIEW, SAFE_X } from '../ui/theme';
 import { DAYS_AHEAD, DAYS_BACK, dayAt, gameTitle, sides, teamLine, timeOf, useDay, useTeams, watchOn } from '../data/sports';
@@ -76,8 +76,7 @@ const Team = ({ team, score, dim, followed, big }) => (
 const logoOf = (team) => team.logo?.replace(/(\/teamlogos\/(?:nfl|nba|nhl|mlb|wnba|ncaa))\/500\//, '$1/500-dark/');
 
 const card = (width, height, edge) => (f) => ({
-    width, height, borderRadius: 18, padding: 20, borderWidth: 3, justifyContent: 'space-between',
-    borderColor: f ? color.focus : edge || 'transparent', backgroundColor: f ? color.hover : color.surface,
+    width, height, borderRadius: 18, padding: 20, justifyContent: 'space-between', ...outlined(f, color.surface, edge || undefined),
 });
 
 const GameCard = memo(({ game, options, followed, big, width, now, first }) => {
@@ -211,6 +210,13 @@ export const Sports = () => {
         );
     });
 
+    const dayName = (o) => (o === 0 ? 'Today' : new Date(dayAt(today, o)).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }));
+    const pickDay = () => nav.menu('Day', Array.from({ length: DAYS_BACK + DAYS_AHEAD }, (_, i) => i - DAYS_BACK).map((o) => ({ title: dayName(o), selected: o === offset, onPress: () => setOffset(o) })));
+    const pickLeague = () => nav.menu('Leagues', [
+        { title: 'All leagues', selected: !league, onPress: () => setLeague(null) },
+        ...chips.map((c) => ({ title: c.label, value: String(pool.filter((g) => inLeague(c.id, g)).length), icon: c.id === 'following' ? 'star' : undefined, selected: league === c.id, onPress: () => setLeague(c.id) })),
+    ]);
+
     const problem = loading && !games.length ? <Spinner text="Loading the schedule…" style={{ flex: 1 }} />
         : waiting ? <Spinner text="Finding games on your channels…" style={{ flex: 1 }} />
             : !visible.length && !rows.length ? (
@@ -226,27 +232,26 @@ export const Sports = () => {
     return (
         <View style={{ flex: 1 }}>
             {/* The channel being watched plays in the corner, as over the guide */}
-            <View style={{ height: 176, marginRight: watching ? PREVIEW.width + PREVIEW.right + 30 : 0, gap: 16 }}>
+            <View style={{ height: watching ? 176 : 84, marginRight: watching ? PREVIEW.width + PREVIEW.right + 30 : 0 }}>
                 <FocusGuide autoFocus>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingLeft: SAFE_X, paddingRight: SAFE_X }}>
-                        {Array.from({ length: DAYS_BACK + DAYS_AHEAD }, (_, i) => i - DAYS_BACK).map((o) => {
-                            const day = new Date(dayAt(today, o));
-                            return <Chip key={o} on={o === offset} title={o === 0 ? 'Today' : day.toLocaleDateString([], { weekday: 'short', day: 'numeric' })} onPress={() => setOffset(o)} />;
-                        })}
-                    </ScrollView>
-                </FocusGuide>
-                <FocusGuide autoFocus>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingLeft: SAFE_X, paddingRight: SAFE_X }}>
+                        <Chip more on title={dayName(offset)} onPress={pickDay} />
+                        {(chips.length > 0 || league) && <Chip more on={!!league} icon={league === 'following' ? 'star' : undefined} title={chips.find((c) => c.id === league)?.label || 'All leagues'} onPress={pickLeague} />}
+                        {isToday && <View style={{ width: 2, marginVertical: 12, marginHorizontal: 8, backgroundColor: color.border }} />}
                         {isToday && STATUSES.map((s) => (
                             <Chip
                                 key={s.id} on={status === s.id} tint={s.id === 'live' ? color.live : undefined} onPress={() => setStatus(s.id)}
                                 title={s.id === 'live' ? `Live ${pool.filter((g) => g.state === 'in').length}` : s.label}
                             />
                         ))}
-                        {isToday && chips.length > 0 && <View style={{ width: 2, marginVertical: 12, marginHorizontal: 8, backgroundColor: color.border }} />}
-                        {chips.map((c) => <Chip key={c.id} icon={c.id === 'following' ? 'star' : undefined} on={league === c.id} title={c.label} onPress={() => setLeague(league === c.id ? null : c.id)} />)}
                     </ScrollView>
                 </FocusGuide>
+                {watching && (
+                    <View style={{ flex: 1, justifyContent: 'center', paddingLeft: SAFE_X }}>
+                        <Txt s="heading" bold numberOfLines={1}>{new Date(dayAt(today, offset)).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Txt>
+                        {!waiting && games.length > 0 && <Txt s="small" c={color.subtle} numberOfLines={1}>{`${visible.length} ${visible.length === 1 ? 'game' : 'games'}${showAll ? '' : ' on your channels'}`}</Txt>}
+                    </View>
+                )}
             </View>
             <FocusGuide autoFocus style={{ flex: 1 }}>
                 <FlatList

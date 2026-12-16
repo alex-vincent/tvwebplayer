@@ -45,6 +45,9 @@ export const useControls = (keep, ms = 5000) => {
     return { visible, show, hide };
 };
 
+/** How far up subtitles go while the controls show, to sit above them. */
+export const ABOVE_CONTROLS = 0.31;
+
 export const Shade = () => (
     <LinearGradient
         pointerEvents="none"

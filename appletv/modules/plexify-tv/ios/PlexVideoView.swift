@@ -19,6 +19,10 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
   private var loaded = ""
   var source: VideoSource?
   var paused = false
+  private var wasPaused = false
+  var subtitleLift = 0.0 {
+    didSet { if subtitleLift != oldValue { engine?.liftSubtitles(subtitleLift) } }
+  }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -35,11 +39,10 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
       engine?.stop()
       engine = nil
       load()
-    } else if paused {
-      engine?.pause()
-    } else {
-      engine?.play()
+    } else if paused != wasPaused {
+      if paused { engine?.pause() } else { engine?.play() }
     }
+    wasPaused = paused
   }
 
   private func load() {
@@ -57,6 +60,7 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
     engine = next
     if paused { next.pause() }
     next.start(in: self)
+    next.liftSubtitles(subtitleLift)
   }
 
   override func layoutSubviews() {

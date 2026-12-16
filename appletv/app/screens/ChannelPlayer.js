@@ -3,7 +3,7 @@
  * middle shows the controls, or in a corner of the guide. It's one video that changes size, so it plays on between them.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { Animated, AppState, StyleSheet, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
 import { useGameStreams } from '../../../src/store/useSportsStore';
@@ -16,9 +16,11 @@ import { Bar, Button, Focusable, Icon, IconButton, Message, Txt, useEvent, useNo
 import { Picture } from '../ui/poster';
 import { Layer, useBack } from '../ui/layers';
 import { useRemote } from '../ui/remote';
+import { shifted } from '../ui/slide';
+import { useGuideSize } from '../ui/guideSize';
 import { color, PREVIEW, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav, useNav } from '../nav';
-import { Busy, Shade, trackLabel, useControls, usePlayback } from './playerParts';
+import { ABOVE_CONTROLS, Busy, Shade, trackLabel, useControls, usePlayback } from './playerParts';
 
 const STALL_MS = 15000; // a live channel with nothing to show for this long is loaded again
 const TRIES = 4;
@@ -50,8 +52,11 @@ export const ChannelPlayer = ({ full, active }) => {
 
 const Player = ({ channel, full, active, restart }) => {
     const replay = channel.replay || null;
+    const inLive = useNav((s) => s.tab === 'live');
+    const overGuide = useGuideSize((s) => s.preview);
     const [attempt, setAttempt] = useState(0);
     const [paused, setPaused] = useState(false);
+    const [controlsShow, setControlsShow] = useState(false);
     const ways = useMemo(() => waysToPlay(channel.url), [channel.url]);
     const p = usePlayback();
     const failed = p.state === 'failed' && attempt >= TRIES;
@@ -133,18 +138,18 @@ const Player = ({ channel, full, active, restart }) => {
     const loading = !failed && (p.state === 'loading' || p.state === 'buffering' || p.state === 'failed');
     return (
         <>
-            <View collapsable={false} pointerEvents="none" style={[styles.video, full ? StyleSheet.absoluteFill : styles.preview]}>
-                <VideoView {...p.handlers} source={source} paused={paused} style={StyleSheet.absoluteFill} />
+            <Animated.View collapsable={false} pointerEvents="none" style={[styles.video, full ? StyleSheet.absoluteFill : [styles.preview, inLive && [styles.guide, overGuide]], { transform: [{ translateX: shifted }] }]}>
+                <VideoView {...p.handlers} source={source} paused={paused} subtitleLift={full && controlsShow ? ABOVE_CONTROLS : 0} style={StyleSheet.absoluteFill} />
                 {loading && <Busy text={full && p.state !== 'buffering' ? channel.name : ''} />}
                 {!full && (failed || paused) && (
                     <View style={[StyleSheet.absoluteFill, styles.note]}>
                         {failed ? <Txt s="tiny" c={color.muted} numberOfLines={2} style={{ textAlign: 'center' }}>{channel.name} isn&apos;t playing</Txt> : <Icon name="pause" s={54} fill />}
                     </View>
                 )}
-            </View>
+            </Animated.View>
             {full && (
                 <Layer active={active}>
-                    <Controls {...{ channel, replay, p, paused, failed, togglePause, skip, restart, close }} />
+                    <Controls {...{ channel, replay, p, paused, failed, togglePause, skip, restart, close, setControlsShow }} />
                 </Layer>
             )}
         </>
@@ -152,11 +157,12 @@ const Player = ({ channel, full, active, restart }) => {
 };
 
 /** What's over the video at full size, and what the remote does there. */
-const Controls = ({ channel, replay, p, paused, failed, togglePause, skip, restart, close }) => {
+const Controls = ({ channel, replay, p, paused, failed, togglePause, skip, restart, close, setControlsShow }) => {
     const guide = useStore((s) => s.xmltvData);
     const favorite = useStore((s) => s.favorites.includes(channel.name));
     const now = useNow(15000);
     const controls = useControls(paused || failed);
+    useEffect(() => { setControlsShow(controls.visible); }, [controls.visible, setControlsShow]);
     const { current, next } = getCurrentAndNextProgram(findProgrammes(guide, channel), now);
 
     // Back hides the controls, then leaves the channel playing in the guide
@@ -270,5 +276,6 @@ const Controls = ({ channel, replay, p, paused, failed, togglePause, skip, resta
 const styles = StyleSheet.create({
     video: { position: 'absolute', backgroundColor: '#000', overflow: 'hidden' },
     preview: { ...PREVIEW, borderRadius: 16 },
+    guide: { right: undefined },
     note: { alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.5)' },
 });

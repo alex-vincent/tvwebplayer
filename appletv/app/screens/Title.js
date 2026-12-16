@@ -1,22 +1,24 @@
 /** A movie's or series' page: its story, Play, its files and copies, and a series' episodes. */
-import React, { memo, useEffect, useMemo, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, FlatList, StyleSheet, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useVodStore, progressFraction, WATCHED_AT } from '../../../src/store/useVodStore';
 import { formatClock, formatDuration, vodKey } from '../../../src/utils/xtreamVod';
 import { getSource } from '../../../src/utils/vodSources';
-import { displayName, tidyList, versionLabel } from '../../../src/utils/vodTitles';
+import { displayName, versionLabel } from '../../../src/utils/vodTitles';
 import { defaultFile, fileLabel } from '../../../src/utils/vodFiles';
 import { recommendedEntries } from '../../../src/utils/discovery';
 import { matchEntries, tmdbIdOf } from '../../../src/utils/libraryIndex';
 import { Bar, Button, Focusable, IconButton, Icon, Message, Spinner, Txt, useEvent } from '../ui/kit';
-import { CardRow, itemKey, Picture, PosterCard, POSTER_ROW_H, thumb, titleProgress } from '../ui/poster';
-import { color, SAFE_X } from '../ui/theme';
+import { CardRow, Frame, itemKey, Picture, PosterCard, POSTER_ROW_H, thumb, titleProgress } from '../ui/poster';
+import { color, SAFE_X, TABS_H } from '../ui/theme';
+import { focusNode } from '../ui/layers';
+import { PageRow, RowsPage } from '../ui/rows';
 import { useLibrary } from '../data/library';
 import { discoverCard } from '../data/rows';
-import { copiesOf, episodeItem, movieItem } from '../data/playItems';
+import { episodeItem, episodeTitle, movieItem, seriesOf, upNextIn } from '../data/playItems';
+import { tmdbIdIn, useTmdbSeason, useTmdbTitle, withTmdb } from '../data/tmdb';
+import { Art, Facts, knownDetails, Name, useHighlighter } from './Featured';
 import { openTitle, titleMenu } from './Library';
 import { nav } from '../nav';
 
@@ -41,24 +43,31 @@ const useLoad = (key, load) => {
     return { value: mine.value, error: mine.error, loading: !!key && mine.value === undefined && !mine.error, retry: () => setAttempt((n) => n + 1) };
 };
 
-const Episode = memo(({ ep, entry, current, onPress, onLongPress }) => {
+const EPISODE_W = 440;
+const EPISODE_H = 248;
+const EPISODE_GAP = 30;
+
+/** Just its picture, number, length and name: the top of the page tells what it's about. */
+const Episode = memo(({ ep, entry, current, onFocus, onPress, onLongPress }) => {
     const fraction = progressFraction(entry);
     const watched = fraction >= WATCHED_AT;
     return (
-        <Focusable grow={1.06} label={`Episode ${ep.episode}: ${ep.title}`} outerStyle={{ width: 400 }} onPress={() => onPress(ep)} onLongPress={() => onLongPress(ep)}>
+        <Focusable grow={1.06} label={`Episode ${ep.episode}: ${ep.title}`} outerStyle={{ width: EPISODE_W }} onFocus={() => onFocus(ep)} onPress={() => onPress(ep)} onLongPress={() => onLongPress(ep)}>
             {(f) => (
                 <>
-                    <View style={{ borderRadius: 14, overflow: 'hidden', borderWidth: 4, borderColor: f ? color.focus : current ? 'rgba(255,255,255,0.35)' : 'transparent' }}>
-                        <Picture src={thumb(ep.image, 'w500')} style={{ width: 392, height: 218 }} />
+                    <Frame focused={f} mark={current} width={EPISODE_W} height={EPISODE_H}>
+                        <Picture src={thumb(ep.image, 'w780')} style={{ width: EPISODE_W, height: EPISODE_H, opacity: watched && !f ? 0.55 : 1 }} />
                         {watched && (
-                            <View style={{ position: 'absolute', top: 10, right: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center' }}>
+                            <View style={{ position: 'absolute', top: 12, right: 12, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center' }}>
                                 <Icon name="check" s={24} />
                             </View>
                         )}
-                        {fraction > 0 && !watched && <Bar value={fraction} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0 }} />}
-                    </View>
-                    <Txt s="small" bold numberOfLines={1} style={{ marginTop: 10 }}>{ep.episode}. {ep.title}</Txt>
-                    <Txt s={19} c={color.subtle} numberOfLines={3}>{ep.plot || formatDuration(ep.durationSecs)}</Txt>
+                        {fraction > 0 && !watched && <Bar value={fraction} style={{ position: 'absolute', left: 16, right: 16, bottom: 14 }} />}
+                    </Frame>
+                    <Txt s={19} bold c={f ? color.muted : color.subtle} numberOfLines={1} style={{ marginTop: 16 }}>
+                        {[`Episode ${ep.episode}`, formatDuration(ep.durationSecs)].filter(Boolean).join('   ·   ')}
+                    </Txt>
+                    <Txt s="small" bold c={f || current ? color.text : color.muted} numberOfLines={1} style={{ marginTop: 2 }}>{ep.title}</Txt>
                 </>
             )}
         </Focusable>
@@ -66,7 +75,7 @@ const Episode = memo(({ ep, entry, current, onPress, onLongPress }) => {
 });
 Episode.displayName = 'Episode';
 
-const MoreLikeThis = ({ title }) => {
+const MoreLikeThis = ({ title, onHighlight }) => {
     const { index } = useLibrary(title.type);
     const settings = useVodStore((s) => s.discover);
     const progress = useVodStore((s) => s.progress);
@@ -79,12 +88,52 @@ const MoreLikeThis = ({ title }) => {
     }, [entries, index, title]);
     if (!items.length) return null;
     return (
-        <CardRow
-            title="More like this" data={items} keyOf={itemKey} height={POSTER_ROW_H}
-            renderCard={(x) => <PosterCard item={x} onPress={openTitle} onLongPress={titleMenu} progress={titleProgress(x, progress)} />}
-        />
+        <FocusGuide onFocusLeave={() => onHighlight(null)}>
+            <CardRow
+                title="More like this" data={items} keyOf={itemKey} height={POSTER_ROW_H}
+                renderCard={(x) => <PosterCard item={x} onFocus={onHighlight} onPress={openTitle} onLongPress={titleMenu} progress={titleProgress(x, progress)} />}
+            />
+        </FocusGuide>
     );
 };
+
+const PERSON_W = 180;
+const Person = memo(({ person }) => (
+    <Focusable grow={1.06} label={[person.name, person.role].filter(Boolean).join(', ')} outerStyle={{ width: PERSON_W }} style={{ alignItems: 'center' }}>
+        {(f) => (
+            <>
+                <View style={{ width: 150, height: 150, borderRadius: 75, borderWidth: 4, borderColor: f ? color.focus : 'transparent', padding: 4 }}>
+                    {person.photo
+                        ? <Picture src={person.photo} style={{ flex: 1, borderRadius: 67 }} />
+                        : (
+                            <View style={{ flex: 1, borderRadius: 67, backgroundColor: color.field, alignItems: 'center', justifyContent: 'center' }}>
+                                <Txt s={40} bold c={color.subtle}>{person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('')}</Txt>
+                            </View>
+                        )}
+                </View>
+                <Txt s="tiny" bold c={f ? color.text : color.muted} numberOfLines={1} style={{ marginTop: 10, textAlign: 'center' }}>{person.name}</Txt>
+                <Txt s={18} c={color.subtle} numberOfLines={1} style={{ textAlign: 'center' }}>{person.role || ' '}</Txt>
+            </>
+        )}
+    </Focusable>
+));
+Person.displayName = 'Person';
+
+const Cast = ({ people }) => (
+    <CardRow title="Cast" data={people} keyOf={(p, i) => `${p.id}|${i}`} cardWidth={PERSON_W} height={280} renderCard={(p) => <Person person={p} />} />
+);
+
+/** "2024-12-19" as "Dec 19, 2024". */
+const airDate = (day) => (/^\d{4}-\d\d-\d\d$/.test(day || '') ? new Date(`${day}T12:00:00`).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+
+/** Over the page's own title, which is hidden meanwhile. */
+const Other = ({ shown, lines }) => (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Name info={shown.info} name={displayName(shown.info?.name || shown.item.name)} />
+        <Facts shown={shown} style={{ marginTop: 10 }} />
+        <Txt s="small" c={color.muted} numberOfLines={lines} style={{ marginTop: lines > 3 ? 20 : 10, maxWidth: 1180, lineHeight: 36 }}>{shown.info?.plot || (shown.loading ? 'Loading…' : '')}</Txt>
+    </View>
+);
 
 export const Title = ({ item }) => {
     const isSeries = item.type === 'series';
@@ -96,33 +145,52 @@ export const Title = ({ item }) => {
     const saved = useVodStore((s) => s.myList.some((x) => x.type === item.type && String(x.id) === String(title.id)));
     const { toggleMyList, markWatched, markUnwatched } = useVodStore.getState();
 
-    const { value: info, error, loading, retry } = useLoad(`${title.type}|${sourceKey(title)}`, () => {
+    const { value: loaded, error, loading: asking, retry } = useLoad(`${title.type}|${sourceKey(title)}`, () => {
         if (!source) throw new Error('This title\'s source has been removed, or is turned off in Settings.');
         return isSeries ? source.seriesInfo(title.id) : source.movieInfo(title.id);
     });
 
+    // Those from where it was opened show at once
+    const [known] = useState(() => knownDetails(item));
+    const fromSource = loaded || (copy === item ? known : undefined);
+    const loading = asking && !fromSource;
+    const { index } = useLibrary(title.type);
+    const tmdb = tmdbIdOf(index, title) || tmdbIdIn(title, fromSource);
+    const more = useTmdbTitle(title.type, tmdb);
+    const info = useMemo(() => withTmdb(fromSource, more), [fromSource, more]);
+
     /* ---------- Episodes ---------- */
 
-    const episodes = useMemo(() => (isSeries && info?.seasons ? info.seasons.flatMap((s) => s.episodes) : []), [isSeries, info]);
-    const series = useMemo(() => ({
-        id: title.id, source: title.source || 'xtream', name: displayName(info?.name || title.name), poster: info?.poster || title.poster, backdrop: info?.backdrop,
-        copies: copiesOf(title), imdb: info?.imdb || title.imdb || null, tmdb: info?.tmdb || title.tmdb || null,
-    }), [title, info]);
-    // Where to pick up: the last episode touched, or the one after it if it was finished
-    const upNext = useMemo(() => {
-        let latest = null;
-        for (const e of Object.values(progress)) {
-            if (e.series && String(e.series.id) === String(title.id) && (!latest || e.updated > latest.updated)) latest = e;
-        }
-        const at = latest ? episodes.findIndex((ep) => String(ep.id) === String(latest.id)) : -1;
-        if (at < 0) return { ep: episodes[0], startAt: 0 };
-        if (progressFraction(latest) >= WATCHED_AT) return { ep: episodes[at + 1] || episodes[0], startAt: 0 };
-        return { ep: episodes[at], startAt: latest.pos > 30 ? latest.pos : 0 };
-    }, [progress, episodes, title.id]);
-    const [picked, setPicked] = useState(null); // an episode chosen in the list, shown at the top
+    const episodes = useMemo(() => (isSeries && fromSource?.seasons ? fromSource.seasons.flatMap((s) => s.episodes) : []), [isSeries, fromSource]);
+    const series = useMemo(() => seriesOf(title, info), [title, info]);
+    const upNext = useMemo(() => upNextIn(title.id, episodes, progress), [progress, episodes, title.id]);
+    const [picked, setPicked] = useState(null); // the episode last highlighted in the list, shown at the top
     const focusEp = episodes.find((ep) => ep === picked) || upNext.ep;
     const [season, setSeason] = useState(null);
     const shownSeason = info?.seasons?.find((s) => s.number === (season ?? focusEp?.season)) || info?.seasons?.[0];
+
+    // What TMDB says of the season on show, over what the provider does
+    const told = useTmdbSeason(isSeries ? tmdb : null, shownSeason?.number);
+    const full = useMemo(() => {
+        const made = new Map(); // the source's episode -> that one with TMDB's details
+        for (const ep of shownSeason?.episodes || []) made.set(ep, withTmdb({ ...ep, title: episodeTitle(ep) }, told?.[ep.episode]));
+        return (ep) => made.get(ep) || (ep && { ...ep, title: episodeTitle(ep) });
+    }, [shownSeason, told]);
+    const sourceOf = (ep) => episodes.find((x) => x.id === ep.id);
+
+    // As the focus settles on one: passing over them doesn't ask the server about each
+    const settle = useRef(null);
+    useEffect(() => () => clearTimeout(settle.current), []);
+    const onEpisodeFocus = useEvent((ep) => {
+        clearTimeout(settle.current);
+        settle.current = setTimeout(() => setPicked(sourceOf(ep)), 150);
+    });
+    // A season starts from the episode that's next, when it's in there
+    const chooseSeason = (s) => {
+        clearTimeout(settle.current);
+        setSeason(s.number);
+        setPicked(s.episodes.includes(upNext.ep) ? upNext.ep : s.episodes[0]);
+    };
 
     /* ---------- Files ---------- */
 
@@ -149,100 +217,133 @@ export const Title = ({ item }) => {
     const entry = isSeries ? focusEp && progress[vodKey('episode', focusEp.id)] : progress[vodKey('movie', title.id)];
     const watched = progressFraction(entry) >= WATCHED_AT;
     const resumeAt = entry && entry.pos > 30 && !watched ? entry.pos : 0;
-    const itemAt = (startAt) => (isSeries ? episodeItem(series, focusEp, startAt, quality || file?.resolution, file) : movieItem(title, info, file, startAt));
+    const itemAt = (startAt) => (isSeries ? episodeItem(series, full(focusEp), startAt, quality || file?.resolution, file) : movieItem(title, info, file, startAt));
     const play = (startAt) => nav.open('movie', { item: itemAt(startAt) });
     const ready = isSeries ? !!focusEp && !files.loading : !files.loading && (!!info || !!title.ext);
     const toggleWatched = () => (watched ? markUnwatched([itemAt(0).key]) : markWatched([itemAt(0)]));
 
     const onEpisode = useEvent((ep) => {
-        if (ep === focusEp) { play(resumeAt); return; }
+        if (ep.id === focusEp?.id) { play(resumeAt); return; }
         const e = progress[vodKey('episode', ep.id)];
         nav.open('movie', { item: episodeItem(series, ep, e && e.pos > 30 && progressFraction(e) < WATCHED_AT ? e.pos : 0, quality || file?.resolution) });
     });
     const onEpisodeMenu = useEvent((ep) => {
         const done = progressFraction(progress[vodKey('episode', ep.id)]) >= WATCHED_AT;
-        const upTo = episodes.slice(0, episodes.indexOf(ep) + 1);
+        const upTo = episodes.slice(0, episodes.indexOf(sourceOf(ep)) + 1);
         nav.menu(`${ep.episode}. ${ep.title}`, [
             { title: 'Play', icon: 'play', onPress: () => onEpisode(ep) },
-            { title: 'Choose its copy', icon: 'layers', detail: 'Shows it at the top of the page', onPress: () => setPicked(ep) },
+            { title: 'Choose its copy', icon: 'layers', detail: 'Shows it at the top of the page', onPress: () => setPicked(sourceOf(ep)) },
             { title: done ? 'Mark as not watched' : 'Mark as watched', icon: 'check', onPress: () => (done ? markUnwatched([vodKey('episode', ep.id)]) : markWatched([episodeItem(series, ep)])) },
             { title: 'Mark watched up to here', icon: 'check', onPress: () => markWatched(upTo.map((x) => episodeItem(series, x))) },
         ]);
     });
 
-    const backdrop = thumb(info?.backdrop, 'w1280');
-    const facts = [
-        info?.year || title.year, !isSeries && formatDuration(info?.durationSecs), isSeries && info?.seasons && `${info.seasons.length} season${info.seasons.length === 1 ? '' : 's'}`,
-        (info?.rating || title.rating) && `★ ${info?.rating || title.rating}`, tidyList(info?.genre),
-    ].filter(Boolean).join('   ·   ');
+    // Another title, at the top while it's highlighted in More like this
+    const [other, setOther] = useState(null);
+    const highlight = useHighlighter(setOther);
+
     const name = displayName(info?.name || title.name);
+    const shownEp = focusEp && full(focusEp);
+    const epFacts = shownEp && [airDate(shownEp.aired), formatDuration(shownEp.durationSecs), shownEp.rating && `★ ${shownEp.rating}`].filter(Boolean).join('   ·   ');
     const epLabel = focusEp && `S${focusEp.season}:E${focusEp.episode}`;
     const playLabel = isSeries
         ? `${resumeAt ? 'Resume' : 'Play'} ${epLabel || ''}`.trim()
         : resumeAt ? `Resume from ${formatClock(resumeAt)}` : 'Play';
+    // Its rows glide up into place as it fades in (see Root in App.js)
+    const arrive = useRef(new Animated.Value(0)).current;
+    useEffect(() => { Animated.timing(arrive, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [arrive]);
+
+    // Opened from a page like this one, the TV may go for the tabs instead: while the page is still fading in, it's
+    // told where to start
+    const playButton = useRef(null);
+    useEffect(() => {
+        const t = setTimeout(() => focusNode(playButton.current), 100);
+        return () => clearTimeout(t);
+    }, []);
+
+    const top = (
+        <View style={{ minHeight: 548, paddingHorizontal: SAFE_X, paddingTop: TABS_H }}>
+            <Art shown={other || { item: title, info }} />
+            <View>
+                <View style={{ opacity: other ? 0 : 1 }}>
+                    <Name info={info} name={name} />
+                    <Facts shown={{ item: title, info }} style={{ marginTop: 10 }} />
+                    {!isSeries && info?.tagline ? <Txt s="small" bold numberOfLines={1} style={{ marginTop: 12, maxWidth: 1180 }}>{info.tagline}</Txt> : null}
+                    {shownEp && (
+                        <Txt bold numberOfLines={1} style={{ marginTop: 14 }}>
+                            {epLabel} · {shownEp.title}{epFacts ? <Txt s="tiny" c={color.subtle}>{`      ${epFacts}`}</Txt> : null}
+                        </Txt>
+                    )}
+                    <Txt s="small" c={color.muted} numberOfLines={3} style={{ marginTop: 8, maxWidth: 1180, lineHeight: 36, minHeight: 108 }}>
+                        {(isSeries && shownEp?.plot) || info?.plot || (loading ? 'Loading…' : '')}
+                    </Txt>
+                    {!isSeries && info?.cast && !info.people?.length ? <Txt s="tiny" c={color.subtle} numberOfLines={1} style={{ marginTop: 10, maxWidth: 1180 }}>With {info.cast}</Txt> : null}
+                    {/* For a series, room for these is kept, so the top stays still from one episode to the next */}
+                    {(file || (isSeries && source?.fileVersions)) && <Txt s="tiny" c={color.subtle} numberOfLines={1} style={{ marginTop: 10 }}>{file ? fileLabel(file) : ' '}</Txt>}
+                </View>
+                {other && <Other shown={other} lines={episodes.length ? 5 : 3} />}
+            </View>
+            {error ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 24, marginTop: 24 }}>
+                    <Txt s="small" c={color.danger} style={{ flexShrink: 1 }}>Couldn&apos;t load its details: {error}</Txt>
+                    <Button title="Try again" icon="back" onPress={retry} />
+                </View>
+            ) : null}
+            {/* They're this page's own, not the other title's. Hidden, the focus couldn't go up to them: it needn't when there are episodes */}
+            <FocusGuide autoFocus style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 18, height: 100, opacity: !other ? 1 : episodes.length ? 0 : 0.35 }}>
+                <Button ref={playButton} first icon="play" fillIcon title={playLabel} busy={!ready && !error} onPress={() => ready && play(resumeAt)} />
+                {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready} onPress={() => play(0)} />}
+                {(list.length > 1 || versions.length > 1) && <IconButton icon="layers" title="Copies" onPress={chooseVersion} />}
+                <IconButton
+                    icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
+                    onPress={() => toggleMyList({ ...title, year: info?.year || title.year, rating: info?.rating || title.rating, poster: title.poster || info?.poster })}
+                />
+                {ready && <IconButton icon="check" on={false} title={watched ? 'Mark as not watched' : 'Mark as watched'} onPress={toggleWatched} />}
+            </FocusGuide>
+        </View>
+    );
+    const rest = (
+        <>
+            {isSeries && loading && <Spinner />}
+            {isSeries && info && !episodes.length && <Message icon="film" text="This series has no episodes to play." style={{ padding: 60 }} />}
+            {isSeries && shownSeason && (
+                <PageRow first>
+                    {info.seasons.length > 1 && (
+                        <FocusGuide autoFocus>
+                            <FlatList
+                                horizontal data={info.seasons} keyExtractor={(s) => String(s.number)} showsHorizontalScrollIndicator={false} extraData={shownSeason}
+                                contentContainerStyle={{ paddingHorizontal: SAFE_X, paddingVertical: 10, gap: 16 }}
+                                renderItem={({ item: s }) => (
+                                    <Button title={s.name} icon={s === shownSeason ? 'check' : undefined} onPress={() => chooseSeason(s)} style={{ minHeight: 60, paddingHorizontal: 26 }} />
+                                )}
+                            />
+                        </FocusGuide>
+                    )}
+                    <FlatList
+                        key={shownSeason.number}
+                        horizontal data={shownSeason.episodes} keyExtractor={(ep) => String(ep.id)} showsHorizontalScrollIndicator={false} extraData={[progress, full, focusEp]}
+                        contentContainerStyle={{ paddingHorizontal: SAFE_X, paddingTop: 24, paddingBottom: 36, gap: EPISODE_GAP }}
+                        getItemLayout={(_, i) => ({ length: EPISODE_W + EPISODE_GAP, offset: SAFE_X + (EPISODE_W + EPISODE_GAP) * i, index: i })}
+                        initialScrollIndex={Math.max(0, shownSeason.episodes.indexOf(focusEp))}
+                        initialNumToRender={5} windowSize={5} removeClippedSubviews={false}
+                        renderItem={({ item: ep }) => <Episode ep={full(ep)} entry={progress[vodKey('episode', ep.id)]} current={ep === focusEp} onFocus={onEpisodeFocus} onPress={onEpisode} onLongPress={onEpisodeMenu} />}
+                    />
+                </PageRow>
+            )}
+            <PageRow first={!episodes.length}><MoreLikeThis title={title} onHighlight={highlight} /></PageRow>
+            {info?.people?.length > 0 && <PageRow><Cast people={info.people} /></PageRow>}
+        </>
+    );
     return (
         <View style={{ flex: 1, backgroundColor: color.bg }}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
-                <View style={{ minHeight: isSeries ? 640 : 760, justifyContent: 'flex-end', paddingHorizontal: SAFE_X, paddingTop: 110 }}>
-                    <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
-                        <Image source={backdrop || thumb(title.poster)} blurRadius={backdrop ? 0 : 40} contentFit="cover" contentPosition="top" transition={250} style={[StyleSheet.absoluteFill, { opacity: backdrop ? 0.75 : 0.4 }]} />
-                        <LinearGradient colors={['rgba(17,17,17,0.95)', 'rgba(17,17,17,0.6)', 'transparent']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-                        <LinearGradient colors={['transparent', color.bg]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 360 }} />
-                    </View>
-                    <Txt s="title" bold numberOfLines={2} style={{ maxWidth: 1300 }}>{name}</Txt>
-                    {facts ? <Txt s="small" c={color.muted} numberOfLines={1} style={{ marginTop: 8 }}>{facts}</Txt> : null}
-                    {isSeries && focusEp && <Txt bold numberOfLines={1} style={{ marginTop: 20 }}>{epLabel} · {focusEp.title}</Txt>}
-                    <Txt s="small" c={color.muted} numberOfLines={isSeries ? 3 : 4} style={{ marginTop: 10, maxWidth: 1180, lineHeight: 36 }}>
-                        {(isSeries && focusEp?.plot) || info?.plot || (loading ? 'Loading…' : '')}
-                    </Txt>
-                    {!isSeries && info?.cast ? <Txt s="tiny" c={color.subtle} numberOfLines={1} style={{ marginTop: 10, maxWidth: 1180 }}>With {info.cast}</Txt> : null}
-                    {file && <Txt s="tiny" c={color.subtle} numberOfLines={1} style={{ marginTop: 10 }}>{fileLabel(file)}</Txt>}
-                    {error ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 24, marginTop: 24 }}>
-                            <Txt s="small" c={color.danger} style={{ flexShrink: 1 }}>Couldn&apos;t load its details: {error}</Txt>
-                            <Button title="Try again" icon="back" onPress={retry} />
-                        </View>
-                    ) : null}
-                    <FocusGuide autoFocus style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 28, height: 124 }}>
-                        <Button first icon="play" fillIcon title={playLabel} busy={!ready && !error} onPress={() => ready && play(resumeAt)} />
-                        {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready} onPress={() => play(0)} />}
-                        {(list.length > 1 || versions.length > 1) && <IconButton icon="layers" title="Copies" onPress={chooseVersion} />}
-                        <IconButton
-                            icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
-                            onPress={() => toggleMyList({ ...title, year: info?.year || title.year, rating: info?.rating || title.rating, poster: title.poster || info?.poster })}
-                        />
-                        {ready && <IconButton icon="check" on={false} title={watched ? 'Mark as not watched' : 'Mark as watched'} onPress={toggleWatched} />}
-                    </FocusGuide>
-                </View>
-
-                {isSeries && loading && <Spinner />}
-                {isSeries && info && !episodes.length && <Message icon="film" text="This series has no episodes to play." style={{ padding: 60 }} />}
-                {isSeries && shownSeason && (
-                    <View style={{ marginTop: 10 }}>
-                        {info.seasons.length > 1 && (
-                            <FocusGuide autoFocus>
-                                <FlatList
-                                    horizontal data={info.seasons} keyExtractor={(s) => String(s.number)} showsHorizontalScrollIndicator={false} extraData={shownSeason}
-                                    contentContainerStyle={{ paddingHorizontal: SAFE_X, paddingVertical: 10, gap: 16 }}
-                                    renderItem={({ item: s }) => (
-                                        <Button title={s.name} icon={s === shownSeason ? 'check' : undefined} onPress={() => setSeason(s.number)} style={{ minHeight: 60, paddingHorizontal: 26 }} />
-                                    )}
-                                />
-                            </FocusGuide>
-                        )}
-                        <FlatList
-                            key={shownSeason.number}
-                            horizontal data={shownSeason.episodes} keyExtractor={(ep) => String(ep.id)} showsHorizontalScrollIndicator={false} extraData={progress}
-                            contentContainerStyle={{ paddingHorizontal: SAFE_X, paddingVertical: 24, gap: 30 }}
-                            getItemLayout={(_, i) => ({ length: 430, offset: SAFE_X + 430 * i, index: i })}
-                            initialScrollIndex={Math.max(0, shownSeason.episodes.indexOf(focusEp))}
-                            initialNumToRender={5} windowSize={5} removeClippedSubviews={false}
-                            renderItem={({ item: ep }) => <Episode ep={ep} entry={progress[vodKey('episode', ep.id)]} current={ep === focusEp} onPress={onEpisode} onLongPress={onEpisodeMenu} />}
-                        />
-                    </View>
-                )}
-                <MoreLikeThis title={title} />
-            </ScrollView>
+            {/* The top stays put, under the tabs, showing what's highlighted in what scrolls under it */}
+            {top}
+            {/* Room below for the last row to come to the top */}
+            <Animated.View style={{ flex: 1, transform: [{ translateY: arrive.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) }] }}>
+                <RowsPage contentContainerStyle={{ paddingBottom: 240 }} style={{ flex: 1 }}>
+                    {rest}
+                </RowsPage>
+            </Animated.View>
         </View>
     );
 };

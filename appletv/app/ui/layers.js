@@ -6,7 +6,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef } from 're
 import { BackHandler, Platform, StyleSheet, TVEventControl, View } from 'react-native';
 import { create } from 'zustand';
 
-const LayerContext = createContext({ active: true, remember: () => {} });
+const LayerContext = createContext({ active: true, remember: () => {}, forget: () => {} });
 export const useLayer = () => useContext(LayerContext);
 
 export const focusNode = (node) => {
@@ -15,14 +15,15 @@ export const focusNode = (node) => {
     else node.focus?.();
 };
 
+const PLACES = 30;
+
 export const Layer = ({ active, hidden = false, style, children }) => {
-    const last = useRef(null);
+    const places = useRef([]); // what has had the focus and is still there, the latest first
     const was = useRef(active);
     const value = useMemo(() => ({
         active,
-        remember: (node) => { last.current = node; },
-        forget: (node) => { if (last.current === node) last.current = null; },
-        last,
+        remember: (node) => { places.current = [node, ...places.current.filter((x) => x !== node)].slice(0, PLACES); },
+        forget: (node) => { places.current = places.current.filter((x) => x !== node); },
     }), [active]);
     useEffect(() => {
         const back = active && !was.current;
@@ -30,8 +31,9 @@ export const Layer = ({ active, hidden = false, style, children }) => {
         if (!back) return undefined;
         // Noted now: with the page above gone, tvOS puts the focus on something of its own choosing, which
         // would be taken for the last place
-        const place = last.current;
-        const t = setTimeout(() => focusNode(place), 60);
+        const before = places.current;
+        // What was chosen above can have removed it (a title hidden from its row): then the place before that
+        const t = setTimeout(() => focusNode(before.find((x) => places.current.includes(x))), 60);
         return () => clearTimeout(t);
     }, [active]);
     return (

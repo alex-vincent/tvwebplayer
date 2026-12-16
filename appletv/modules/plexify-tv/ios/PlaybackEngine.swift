@@ -40,6 +40,7 @@ public protocol PlaybackEngine: AnyObject {
   func selectAudio(_ id: Int)
   func selectSubtitle(_ id: Int?) // nil: off
   func addSubtitle(_ url: URL)
+  func liftSubtitles(_ share: Double) // of the picture's height: above the controls while they show
   func layout(in bounds: CGRect)
   func stop()
 }

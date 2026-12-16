@@ -5,16 +5,17 @@ import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
 import { genreLabel } from '../../../src/utils/siriusxm';
 import { fetchLyrics } from '../../../src/utils/radioTrack';
-import { Chip, Focusable, Icon, IconButton, Message, Spinner, Txt, useEvent } from '../ui/kit';
+import { Chip, Focusable, Icon, IconButton, Message, outlined, Spinner, Txt, useEvent } from '../ui/kit';
 import { Picture } from '../ui/poster';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { genresText, playStation, songOn, stepStation, useRadioStatus, useStationDetails, useStations } from '../data/radio';
 import { nav } from '../nav';
 
-const COLUMNS = 4;
-const GAP = 20;
-const CARD_W = (1920 - SAFE_X * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
-const CARD_H = 116;
+const COLUMNS = 6;
+const GAP = 26;
+export const STATION_W = (1920 - SAFE_X * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
+const ART_H = 172;
+export const STATION_H = ART_H + 86;
 const RECENT = 8;
 
 const stationMenu = (station, details, queue) => {
@@ -27,36 +28,32 @@ const stationMenu = (station, details, queue) => {
 };
 
 /** A press plays a station; on the one that's on, it opens its page. `queue`: the list it was picked from. */
-export const StationCard = memo(({ station, details, song, on, paused, favorite, queue, width = CARD_W }) => (
+export const StationCard = memo(({ station, details, song, on, paused, favorite, queue }) => (
     <Focusable
-        grow={1.04} label={details.title} outerStyle={{ width }}
+        grow={1.05} label={details.title} outerStyle={{ width: STATION_W }}
         onPress={() => (on && !paused ? nav.open('radio') : playStation(station, queue()))}
         onLongPress={() => stationMenu(station, details, queue())}
-        style={(f) => ({
-            height: CARD_H, borderRadius: 18, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 18, borderWidth: 3,
-            borderColor: f ? color.focus : on ? color.progress : 'transparent', backgroundColor: f ? color.hover : color.surface,
-        })}
     >
-        <Picture src={details.logo} icon="radio" fit="contain" iconSize={34} style={{ width: 82, height: 82, borderRadius: 12 }} />
-        <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Txt s="small" bold numberOfLines={1} style={{ flexShrink: 1 }}>{details.title}</Txt>
-                {favorite && <Icon name="star" s={18} c="#fbbf24" fill />}
-            </View>
-            <Txt s={19} c={on ? color.text : color.muted} numberOfLines={1}>
-                {song ? [song.title, song.artist].filter(Boolean).join(' · ') : genresText(details) || station.group}
-            </Txt>
-            {(on || details.number != null) && (
-                <Txt s={18} c={on ? color.progress : color.subtle} bold={on} numberOfLines={1}>{[on && (paused ? 'Paused' : 'On now'), details.number != null && `Ch ${details.number}`].filter(Boolean).join(' · ')}</Txt>
-            )}
-        </View>
+        {(f) => (
+            <>
+                <View style={{ height: ART_H, borderRadius: 18, alignItems: 'center', justifyContent: 'center', ...outlined(f, color.surface, on ? color.progress : undefined) }}>
+                    <Picture src={details.logo} icon="radio" fit="contain" iconSize={60} style={{ width: 190, height: 124, borderRadius: 10, backgroundColor: 'transparent' }} />
+                    {favorite && <View style={{ position: 'absolute', top: 12, right: 12 }}><Icon name="star" s={22} c="#fbbf24" fill /></View>}
+                </View>
+                <Txt s={23} bold numberOfLines={1} style={{ marginTop: 12 }}>{details.title}</Txt>
+                <Txt s={19} c={on || f ? color.text : color.muted} numberOfLines={1}>
+                    {song ? [song.title, song.artist].filter(Boolean).join(' · ') : genresText(details) || station.group}
+                </Txt>
+                <Txt s={18} c={on ? color.progress : color.subtle} bold={on} numberOfLines={1}>{[on && (paused ? 'Paused' : 'On now'), details.number != null && `Ch ${details.number}`].filter(Boolean).join(' · ') || ' '}</Txt>
+            </>
+        )}
     </Focusable>
 ));
 StationCard.displayName = 'StationCard';
 
-const ChipRow = ({ children }) => (
+const ChipRow = ({ children, gap = 12, space = 0 }) => (
     <FocusGuide autoFocus style={{ marginHorizontal: -SAFE_X }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: SAFE_X }}>{children}</ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap, paddingHorizontal: SAFE_X, paddingVertical: space }}>{children}</ScrollView>
     </FocusGuide>
 );
 
@@ -93,8 +90,13 @@ export const Radio = () => {
         return recent.map((url) => byUrl.get(url)).filter(Boolean).slice(0, RECENT);
     }, [stations, recent]);
 
-    const cardFor = (s, width) => (
-        <StationCard key={s.url} station={s} details={details.get(s.url)} song={songOn(s, details.get(s.url))} on={playing === s.url} paused={paused} favorite={favoriteSet.has(s.url)} queue={queue} width={width} />
+    const pickGenre = () => nav.menu('Genre', [
+        { title: 'All genres', selected: !genre, onPress: () => setGenre(null) },
+        ...genres.map(([g, n]) => ({ title: genreLabel(g), value: String(n), selected: genre === g, onPress: () => setGenre(g) })),
+    ]);
+
+    const cardFor = (s) => (
+        <StationCard key={s.url} station={s} details={details.get(s.url)} song={songOn(s, details.get(s.url))} on={playing === s.url} paused={paused} favorite={favoriteSet.has(s.url)} queue={queue} />
     );
     if (!stations.length) return <Message icon="radio" title="No radio stations" text="This playlist has none." />;
     return (
@@ -104,20 +106,20 @@ export const Radio = () => {
             numColumns={COLUMNS}
             keyExtractor={(s) => s.url}
             renderItem={({ item }) => cardFor(item)}
-            columnWrapperStyle={{ gap: GAP, marginBottom: GAP }}
+            columnWrapperStyle={{ gap: GAP, marginBottom: 30 }}
             contentContainerStyle={{ paddingHorizontal: SAFE_X, paddingBottom: 70 }}
             ListHeaderComponent={(
-                <View style={{ gap: 16, marginBottom: 26 }}>
+                <View style={{ gap: 16, marginBottom: 22 }}>
                     <ChipRow>
                         <Chip title={`All ${stations.length}`} on={everything} onPress={() => { setOnlyFavorites(false); setGroup(null); setGenre(null); }} />
                         {favoriteCount > 0 && <Chip icon="star" title={`Favorites ${favoriteCount}`} on={onlyFavorites} onPress={() => setOnlyFavorites((v) => !v)} />}
                         {groups.length > 1 && groups.map(([g, n]) => <Chip key={g} title={`${g} ${n}`} on={group === g} onPress={() => setGroup(group === g ? null : g)} />)}
+                        {genres.length > 0 && <Chip more on={!!genre} title={genre ? genreLabel(genre) : 'All genres'} onPress={pickGenre} />}
                     </ChipRow>
-                    {genres.length > 0 && <ChipRow>{genres.map(([g, n]) => <Chip key={g} title={`${genreLabel(g)} ${n}`} on={genre === g} onPress={() => setGenre(genre === g ? null : g)} />)}</ChipRow>}
                     {everything && recents.length > 0 && (
                         <>
                             <Txt bold style={{ marginTop: 6 }}>Jump back in</Txt>
-                            <ChipRow>{recents.map((s) => cardFor(s, CARD_W))}</ChipRow>
+                            <ChipRow gap={GAP} space={8}>{recents.map((s) => cardFor(s))}</ChipRow>
                             <Txt bold style={{ marginTop: 6 }}>All stations</Txt>
                         </>
                     )}

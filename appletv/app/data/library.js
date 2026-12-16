@@ -99,6 +99,9 @@ export const useLibrary = (type) => {
     return { ...state, sources };
 };
 
+/** The library as it is now, outside a component; null until it has loaded. */
+export const libraryIndex = (type) => useLibraryStore.getState()[type].index;
+
 let sourcesFor = null;
 export const ensureLibrary = (type, force = false) => {
     const { mediaServers, stremioAddons } = useVodStore.getState();

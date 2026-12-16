@@ -13,7 +13,7 @@ import { useRemote } from '../ui/remote';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav } from '../nav';
 import { nextEpisode } from '../data/playItems';
-import { Busy, Shade, trackLabel, useControls, usePlayback } from './playerParts';
+import { ABOVE_CONTROLS, Busy, Shade, trackLabel, useControls, usePlayback } from './playerParts';
 
 const SUBTITLE_KEY = 'iptv-subtitle-lang'; // the language last chosen, or 'off' (as on the website)
 const SAVE_EVERY = 10; // seconds
@@ -191,7 +191,7 @@ export const MoviePlayer = ({ item }) => {
     const heading = item.series?.name || item.title;
     return (
         <View style={{ flex: 1, backgroundColor: '#000' }}>
-            {source && <VideoView {...p.handlers} source={source} paused={paused} style={StyleSheet.absoluteFill} />}
+            {source && <VideoView {...p.handlers} source={source} paused={paused} subtitleLift={controls.visible ? ABOVE_CONTROLS : 0} style={StyleSheet.absoluteFill} />}
             {error && (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]}>
                     <Message title={`Couldn't play ${heading}`} text={error}>
