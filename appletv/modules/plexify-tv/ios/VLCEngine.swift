@@ -6,7 +6,8 @@ import UIKit
 final class VLCEngine: NSObject, PlaybackEngine, VLCMediaPlayerDelegate {
   weak var delegate: PlaybackEngineDelegate?
 
-  private let player = VLCMediaPlayer()
+  // Subtitles a 24th of the picture's height: VLC's own size (a 16th) is for small screens
+  private let player: VLCMediaPlayer = VLCMediaPlayer(options: ["--freetype-rel-fontsize=24"])
   private let url: URL
   private let headers: [String: String]
   private let startAt: Double

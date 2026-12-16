@@ -115,7 +115,7 @@ final class RemoteTests: XCTestCase {
         picture("down-4")
         press(.right, 5)
         picture("ahead")
-        press(.left, 7)
+        for _ in 0..<14 where focused().contains(":") { press(.left) } // to the channel's name
         picture("back-to-now")
         press(.select, for: 1.2)
         wait(1)
