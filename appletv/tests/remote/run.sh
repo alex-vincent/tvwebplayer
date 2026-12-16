@@ -8,7 +8,7 @@ command -v ffmpeg >/dev/null || brew install --quiet ffmpeg
 command -v xcodegen >/dev/null || brew install --quiet xcodegen
 videos="${TMPDIR:-/tmp}/appletv-videos"
 [ -f "$videos/movie.mkv" ] || sh tests/make-test-videos.sh "$videos"
-node tests/mock-server.mjs "$videos" 5299 > build/mock.log 2>&1 &
+MOCK_LIBRARY=${MOCK_LIBRARY:-60000} node tests/mock-server.mjs "$videos" 5299 > build/mock.log 2>&1 &
 server=$!
 device=$(xcrun simctl list devices available | grep -m1 "Apple TV 4K (3rd generation) (at 1080p)" | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$device"

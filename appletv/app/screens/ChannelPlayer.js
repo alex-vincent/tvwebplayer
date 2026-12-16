@@ -16,7 +16,7 @@ import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav } from '../nav';
 import { Busy, Shade, engineFor, trackLabel, useControls, usePlayback } from './playerParts';
 
-const STALL_MS = 20000; // a live channel with nothing to show for this long is loaded again
+const STALL_MS = 15000; // a live channel with nothing to show for this long is loaded again
 const TRIES = 4;
 
 /** The ways to play a channel, in the order they're tried. */

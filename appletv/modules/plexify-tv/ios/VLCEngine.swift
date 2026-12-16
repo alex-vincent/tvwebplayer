@@ -15,6 +15,7 @@ final class VLCEngine: NSObject, PlaybackEngine, VLCMediaPlayerDelegate {
   private var stopped = false
   private var ended = false
   private var started = false
+  private var opening = false
   private var wantsToPlay = true
   private var lastTracks = ""
 
@@ -68,12 +69,16 @@ final class VLCEngine: NSObject, PlaybackEngine, VLCMediaPlayerDelegate {
       // Over before anything showed: it never opened
       delegate?.engine(self, state: started ? .ended : .failed, message: started ? nil : "The video couldn't be opened.")
     case .stopped:
-      if started { ended = true; delegate?.engine(self, state: .ended, message: nil) }
+      // How VLC often reports an address with nothing behind it
+      guard opening || started else { break }
+      ended = true
+      delegate?.engine(self, state: started ? .ended : .failed, message: started ? nil : "The video couldn't be opened.")
     case .paused:
       delegate?.engine(self, state: .paused, message: nil)
     case .playing:
       delegate?.engine(self, state: .playing, message: nil)
     case .opening:
+      opening = true
       delegate?.engine(self, state: .loading, message: nil)
     case .buffering:
       // VLC also says "buffering" while the picture moves: only believe it when it isn't playing

@@ -192,7 +192,10 @@ final class RemoteTests: XCTestCase {
     func test3Movies() {
         launch()
         press(.right)
-        wait(10)
+        for second in [2, 4, 6, 10, 14] where !app.staticTexts["Trending this week"].exists {
+            wait(Double(second))
+            print("FOCUS movies not there yet, \(second)")
+        }
         picture("movies")
         press(.down)
         press(.right, 2)
@@ -220,6 +223,7 @@ final class RemoteTests: XCTestCase {
         press(.right, 3)
         wait(4)
         picture("skipped")
+        press(.down)
         press(.down)
         press(.right, 2)
         picture("controls")
@@ -269,11 +273,14 @@ final class RemoteTests: XCTestCase {
         picture("ended")
         wait(14)
         picture("went-on")
-        press(.menu, 2)
+        press(.right, 4) // far enough in to be worth continuing
+        wait(9)
+        press(.menu)
         wait(1)
         press(.menu)
         wait(2)
-        press(.up, 3)
+        press(.up)
+        wait(1)
         picture("continue-watching")
     }
 
