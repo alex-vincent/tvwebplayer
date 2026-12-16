@@ -12,7 +12,8 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   # Plays what Apple's player can't: MKV, AVI, MPEG-TS files, DTS audio (LGPL)
   s.dependency 'TVVLCKit', '3.7.4'
-  s.frameworks     = 'AVFoundation', 'AVKit', 'Network', 'Security', 'CryptoKit', 'Compression'
+  s.frameworks     = 'AVFoundation', 'AVKit', 'Network', 'Security', 'CryptoKit'
+  s.libraries      = 'compression'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.source_files   = '*.swift'
 end
