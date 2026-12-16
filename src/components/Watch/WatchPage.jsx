@@ -9,6 +9,7 @@ import { Tv, X as XIcon } from 'lucide-react';
 
 const DOCK_KEY = 'iptv-dock-height'; // the user's docked video height, as a share of the page height
 const MIN_DOCK_H = 120;
+const DOCK_RADIUS = 12; // px: the docked video's rounded corners (square at full size, where it meets the edges)
 
 /**
  * Largest docked height: up to the full width (the channel info steps aside when there's no
@@ -91,6 +92,7 @@ const WatchPage = ({ channel }) => {
         if (portrait) {
             dockRef.current.style.height = '';
             dockRef.current.style.paddingTop = `${size.top}px`;
+            videoBoxRef.current.style.setProperty('--video-r', minimized ? `${DOCK_RADIUS}px` : '0px'); // edge to edge, unless it's the mini player
             const w = minimized ? Math.min(Math.round(size.width * 0.5), 260) : size.width;
             videoBoxRef.current.style.width = minimized ? `${w}px` : '100%';
             // Nothing playing: no empty picture, so the guide gets its room (the channel info has a Watch button)
@@ -107,6 +109,7 @@ const WatchPage = ({ channel }) => {
         dockRef.current.style.height = `${size.height - p * (size.height - dockH)}px`;
         dockRef.current.style.paddingTop = `${p * size.top}px`;
         videoBoxRef.current.style.width = `${size.width - p * (size.width - mini.w)}px`;
+        videoBoxRef.current.style.setProperty('--video-r', `${p * DOCK_RADIUS}px`);
         infoRef.current.style.opacity = String(Math.max(0, (p - 0.4) / 0.6));
         infoRef.current.style.pointerEvents = p > 0.6 ? 'auto' : 'none';
         setDocked((was) => (was ? p > 0.4 : p > 0.6));
@@ -357,7 +360,7 @@ const WatchPage = ({ channel }) => {
                 <div ref={dockRef} className={`relative flex bg-tv-bg border-b border-tv-border ${portrait ? 'flex-col' : ''}`}>
                     <div
                         ref={videoBoxRef}
-                        className={`h-full flex-shrink-0 bg-black ${portrait ? `touch-none ${hasVideo ? '' : 'overflow-hidden'}` : ''} ${miniMode
+                        className={`h-full flex-shrink-0 bg-black video-round ${portrait ? `touch-none ${hasVideo ? '' : 'overflow-hidden'}` : ''} ${miniMode
                             ? 'fixed right-3 bottom-[calc(0.625rem+var(--dock-h,0px))] z-[60] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15'
                             : 'relative'}`}
                     >

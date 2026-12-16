@@ -43,7 +43,7 @@ export const CastingOverlay = ({ cast, mini, image }) => {
         );
     }
     return (
-        <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/85 pointer-events-none">
+        <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/85 video-round overflow-hidden pointer-events-none">
             {image && <img src={image} alt="" className="absolute inset-0 w-full h-full object-cover opacity-20 blur-sm" />}
             <div className="relative flex flex-col items-center gap-3 text-center text-white max-w-md">
                 {cast.error ? (
