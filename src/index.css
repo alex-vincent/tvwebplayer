@@ -225,6 +225,15 @@
 }
 
 /*
+ * The live video's corners: rounded docked above the guide or in the phones' mini player (--video-r, see WatchPage), square
+ * anywhere else. On each layer of the picture rather than one clipped box, as the player's menus open
+ * past its edges.
+ */
+.video-round {
+  border-radius: var(--video-r, 0px);
+}
+
+/*
  * Glass: what's behind shows through blurred and more colourful, with light catching the edge
  * (brightest at the top left, again at the bottom right) and a soft shadow underneath.
  */

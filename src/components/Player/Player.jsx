@@ -15,6 +15,7 @@ import { useLiveCaptions, LiveCaptionOverlay, HLS_CAPTION_CONFIG } from './LiveC
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
+import { savedVolume, saveVolume } from '../../utils/videoVolume';
 import { zapBy, zapBack, canZapBack } from '../../utils/zap';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -118,7 +119,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     const [isPlaying, setIsPlaying] = useState(false);
     const [isBuffering, setIsBuffering] = useState(true);
     const [error, setError] = useState(null);
-    const [volume, setVolume] = useState(1);
+    const [volume, setVolume] = useState(savedVolume);
     const [isMuted, setIsMuted] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showControls, setShowControls] = useState(true);
@@ -422,11 +423,12 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     useEffect(() => {
         const video = videoRef.current;
         if (!video) return;
+        video.volume = savedVolume();
         const onPlay = () => setIsPlaying(true);
         const onPause = () => setIsPlaying(false);
         const onWaiting = () => setIsBuffering(true);
         const onPlaying = () => { setIsBuffering(false); setIsPlaying(true); setSwitching(false); };
-        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); };
+        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); saveVolume(video.volume); };
         // Replays only: how far in (live channels have no length)
         const onTime = () => {
             if (!replayRef.current) return;
@@ -618,21 +620,21 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
     return (
         <div
             ref={containerRef}
-            className={`relative w-full h-full bg-black select-none ${controlsVisible ? '' : 'cursor-none'}`}
+            className={`relative w-full h-full bg-black video-round select-none ${controlsVisible ? '' : 'cursor-none'}`}
             onMouseMove={revealControls}
             onClick={revealControls}
             onDoubleClick={toggleFullscreen}
         >
             <video
                 ref={videoRef}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain video-round"
                 playsInline
                 disableRemotePlayback // no Chrome cast button on the picture: the controls have one
             />
 
             {/* The previous channel's last frame, held while the new one loads (appears at once, fades out) */}
             <div className={`absolute inset-0 pointer-events-none ${showHeldFrame ? 'opacity-100' : 'opacity-0 transition-opacity duration-300'}`} aria-hidden="true">
-                <canvas ref={frameRef} className="w-full h-full object-contain" />
+                <canvas ref={frameRef} className="w-full h-full object-contain video-round" />
             </div>
 
             {!casting && !blocked && !error && (
@@ -726,7 +728,7 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
                 className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${controlsVisible ? 'opacity-100' : 'opacity-0'} ${bare || mini ? 'hidden' : ''}`}
             >
                 {!docked && <div className="absolute top-0 inset-x-0 h-[calc(7.5rem+var(--top-h,0px))] bg-gradient-to-b from-black/70 to-transparent" aria-hidden="true" />}
-                <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
+                <div className="absolute bottom-0 inset-x-0 h-40 sm:h-48 max-h-full video-round bg-gradient-to-t from-black/85 via-black/50 to-transparent" aria-hidden="true" />
                 {/* Top bar: equal side columns keep the channel name truly centered (hidden when docked: the info is beside the video) */}
                 {!docked && <div className={`absolute top-0 left-0 right-0 p-4 sm:px-6 sm:pt-[calc(0.5rem+var(--top-h,0px))] standard:sm:pt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${controlsVisible ? 'pointer-events-auto' : ''}`}>
                     <div className="flex justify-start items-center gap-1 min-w-0">

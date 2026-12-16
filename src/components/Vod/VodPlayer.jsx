@@ -25,6 +25,7 @@ import ExternalPlayerButtons from '../Shared/ExternalPlayerButtons';
 import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
+import { savedVolume, saveVolume } from '../../utils/videoVolume';
 
 const CONTROLS_HIDE_DELAY = 1500;
 const TOUCH_HIDE_DELAY = 3500; // longer after a tap: a finger has to travel to the button
@@ -50,7 +51,6 @@ const withTimeout = (promise, ms) => Promise.race([
     promise,
     new Promise((_, reject) => { setTimeout(() => reject(new Error('timed out')), ms); }),
 ]);
-let sessionVolume = 1; // remembered between titles for this visit
 const SUBTITLE_KEY = 'iptv-subtitle-lang'; // language of the last subtitles chosen, or 'off'
 
 const savedSubtitleLanguage = () => {
@@ -247,7 +247,7 @@ const VodPlayer = ({ item, mini = false }) => {
     const [isPlaying, setIsPlaying] = useState(false);
     const [isBuffering, setIsBuffering] = useState(true);
     const [time, setTime] = useState({ current: item.startAt || 0, duration: item.durationSecs || 0, buffered: 0 });
-    const [volume, setVolume] = useState(sessionVolume);
+    const [volume, setVolume] = useState(savedVolume);
     const [isMuted, setIsMuted] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
     const [showControls, setShowControls] = useState(true);
@@ -523,7 +523,7 @@ const VodPlayer = ({ item, mini = false }) => {
         setSubtitle(null);
         setPlaybackReady(false);
         setHdrHint(null);
-        video.volume = sessionVolume;
+        video.volume = savedVolume();
 
         // MKV files with DTS/Dolby audio: convert the audio in the browser (see mkvMsePlayer.js).
         // MPEG-TS files and HLS links: through hls.js (see hlsVodPlayer.js). Files the browser
@@ -860,7 +860,7 @@ const VodPlayer = ({ item, mini = false }) => {
         const onWaiting = () => setIsBuffering(true);
         const onPlaying = () => { markStarted(); setIsBuffering(false); setIsPlaying(true); };
         const onCanPlay = () => { markStarted(); setIsBuffering(false); };
-        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); sessionVolume = video.volume; };
+        const onVolume = () => { setVolume(video.volume); setIsMuted(video.muted); saveVolume(video.volume); };
         const onEnded = () => {
             setIsPlaying(false);
             save();
