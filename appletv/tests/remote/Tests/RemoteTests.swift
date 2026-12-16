@@ -131,6 +131,12 @@ final class RemoteTests: XCTestCase {
         press(.down)
         wait(5)
         picture("next-channel")
+        press(.home)
+        wait(3)
+        app.activate()
+        wait(6)
+        picture("left-channel-and-back")
+        wait(5)
         press(.select)
         press(.select) // pause
         wait(1)
@@ -181,12 +187,19 @@ final class RemoteTests: XCTestCase {
         press(.down, 4)
         picture("fourth-channel")
         press(.select)
-        wait(22)
+        wait(14)
         picture("off-air")
         press(.right)
         press(.select)
         wait(1)
         picture("off-air-closed")
+        press(.down, 2)
+        press(.select, for: 1.2)
+        wait(1)
+        press(.down, 2)
+        press(.select) // favorite, or earlier programmes
+        wait(1)
+        picture("last-menu")
     }
 
     func test3Movies() {
@@ -234,7 +247,10 @@ final class RemoteTests: XCTestCase {
         press(.select)
         wait(3)
         picture("subtitle-on")
-        press(.right)
+        picture("subtitle-on-2")
+        press(.down)
+        press(.down)
+        press(.right, 3)
         press(.select)
         wait(1)
         picture("audio")
@@ -249,6 +265,14 @@ final class RemoteTests: XCTestCase {
         press(.select)
         wait(7)
         picture("resumed")
+        press(.home)
+        wait(3)
+        app.activate()
+        wait(3)
+        picture("left-mkv-and-back")
+        press(.playPause)
+        wait(4)
+        picture("mkv-went-on")
     }
 
     func test5Episodes() {

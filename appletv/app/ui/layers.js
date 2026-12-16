@@ -36,7 +36,9 @@ export const Layer = ({ active, hidden = false, style, children }) => {
     }, [active]);
     return (
         <LayerContext.Provider value={value}>
-            <View style={[StyleSheet.absoluteFill, style, hidden && { opacity: 0 }]} pointerEvents={active ? 'auto' : 'none'}>{children}</View>
+            {/* Always a view of its own: without collapsable, React drops and adds it as these props change, which
+                takes a playing video out of the screen and back */}
+            <View collapsable={false} style={[StyleSheet.absoluteFill, style, hidden && { opacity: 0 }]} pointerEvents={active ? 'auto' : 'none'}>{children}</View>
         </LayerContext.Provider>
     );
 };

@@ -1,6 +1,6 @@
 /** A channel (or an earlier programme of one) at full size. Up and down change channel; the middle shows the controls. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
 import { zapBy, zapBack, canZapBack } from '../../../src/utils/zap';
@@ -8,7 +8,7 @@ import { canReplay, replayChannel, formatReplayTime } from '../../../src/utils/c
 import { formatClock } from '../../../src/utils/xtreamVod';
 import { findProgrammes, formatProgramTime, getCurrentAndNextProgram } from '../shims/xmltvParser';
 import VideoView from '../native/VideoView';
-import { Bar, Button, Focusable, IconButton, Message, Txt, useNow } from '../ui/kit';
+import { Bar, Button, Focusable, IconButton, Message, Txt, useEvent, useNow } from '../ui/kit';
 import { Picture } from '../ui/poster';
 import { useBack } from '../ui/layers';
 import { useRemote } from '../ui/remote';
@@ -90,6 +90,22 @@ const Player = ({ channel, restart }) => {
             setPaused(false);
         }
     };
+
+    // Leaving the app stops it: a live channel carries on from now on the way back, a replay stays paused
+    const left = useRef(false);
+    const onAppState = useEvent((state) => {
+        if (state !== 'active' && !paused) {
+            left.current = true;
+            setPaused(true);
+        } else if (state === 'active' && left.current) {
+            left.current = false;
+            if (!replay) restart();
+        }
+    });
+    useEffect(() => {
+        const sub = AppState.addEventListener('change', onAppState);
+        return () => sub.remove();
+    }, [onAppState]);
 
     const skip = (seconds) => {
         const { position, duration } = p.at.current;

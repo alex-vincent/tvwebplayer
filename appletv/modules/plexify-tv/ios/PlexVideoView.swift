@@ -65,18 +65,24 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
     engine?.layout(in: bounds)
   }
 
-  override func willMove(toWindow newWindow: UIWindow?) {
-    if newWindow == nil {
-      engine?.stop()
-      engine = nil
-      loaded = ""
-    }
-    super.willMove(toWindow: newWindow)
-  }
-
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil && engine == nil && loaded.isEmpty && source != nil { update() }
+    if window != nil {
+      if engine == nil && loaded.isEmpty && source != nil { update() }
+      return
+    }
+    // React can take a view out and put it straight back: only stop when it's really gone
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.window == nil else { return }
+      self.engine?.stop()
+      self.engine = nil
+      self.loaded = ""
+    }
+  }
+
+  deinit {
+    let engine = self.engine
+    DispatchQueue.main.async { engine?.stop() }
   }
 
   func seek(_ seconds: Double) { engine?.seek(to: seconds) }
