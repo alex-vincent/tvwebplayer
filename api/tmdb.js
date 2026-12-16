@@ -28,6 +28,20 @@ const PARAMS = new Set([
 ]);
 const VALUE = /^[\w.,|-]{1,64}$/;
 
+// What can come along with a title, in the same request (append_to_response): for the Apple TV app
+const TITLE = /^\/(movie|tv)\/\d{1,9}$/;
+const EXTRAS = new Set(['credits', 'aggregate_credits', 'images', 'release_dates', 'content_ratings']);
+const CAST_MAX = 20;
+
+/** Those without what the app has no use for: they can be hundreds of people and pictures. */
+const slim = (data) => {
+    for (const name of ['credits', 'aggregate_credits']) {
+        if (data[name]) data[name] = { cast: (data[name].cast || []).slice(0, CAST_MAX) };
+    }
+    if (data.images) data.images = { logos: data.images.logos || [] };
+    return data;
+};
+
 const send = (res, status, body, cache = 'no-store') => {
     res.statusCode = status;
     res.setHeader('Content-Type', 'application/json');
@@ -52,6 +66,12 @@ export default async function handler(req, res) {
     const params = new URLSearchParams();
     for (const [name, value] of query) {
         if (name === 'path') continue;
+        if (name === 'append_to_response' || name === 'include_image_language') {
+            const ok = TITLE.test(path) && (name === 'append_to_response' ? value.split(',').every((x) => EXTRAS.has(x)) : /^[a-z]{2}(,null)?$/.test(value));
+            if (!ok) return send(res, 400, { error: `Parameter not allowed: ${name}` });
+            params.set(name, value);
+            continue;
+        }
         if (!PARAMS.has(name) || !VALUE.test(value)) return send(res, 400, { error: `Parameter not allowed: ${name}` });
         params.set(name, value);
     }
@@ -67,7 +87,7 @@ export default async function handler(req, res) {
         if (upstream.status === 401) return send(res, 502, { error: 'TMDB didn’t accept this server’s key' });
         if (upstream.status === 404) return send(res, 404, { error: 'Not on TMDB' }, 'public, max-age=86400');
         if (!upstream.ok) return send(res, 502, { error: `TMDB returned ${upstream.status}` });
-        const text = await upstream.text();
+        const text = params.has('append_to_response') ? JSON.stringify(slim(await upstream.json())) : await upstream.text();
         // Titles barely change; lists a few times a day
         const title = /^\/(movie|tv)\/\d/.test(path) || path === '/configuration';
         return send(res, 200, text, title
