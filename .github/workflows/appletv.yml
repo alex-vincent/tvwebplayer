@@ -69,11 +69,11 @@ jobs:
       - name: Build the app
         if: steps.app.outputs.cache-hit != 'true'
         run: |
+          mkdir -p build
           npx expo prebuild --clean --platform ios --no-install
           (cd ios && pod install)
-          set -o pipefail
           xcodebuild -workspace ios/Plexify.xcworkspace -scheme Plexify -configuration Release -sdk appletvsimulator \
-            -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*(PlexifyTV|Engine|Guide|Setup)|BUILD|fatal" || { tail -150 build/xcodebuild.log; exit 1; }
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build > build/xcodebuild.log 2>&1 || { sh tests/build-errors.sh build/xcodebuild.log; exit 1; }
           rm -rf build/Plexify.app
           cp -R build/derived/Build/Products/Release-appletvsimulator/Plexify.app build/Plexify.app
       - name: Put in the current JavaScript
@@ -89,3 +89,71 @@ jobs:
           path: |
             appletv/build/shots
             appletv/build/*.log
+
+  testflight:
+    if: ${{ startsWith(github.ref, 'refs/tags/appletv-') || (github.event_name == 'workflow_dispatch' && inputs.testflight) }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APPLETV_BUNDLE_ID: ${{ vars.APPLETV_BUNDLE_ID || 'com.tvwebplayer.appletv' }}
+      APPLETV_APP_NAME: ${{ vars.APPLETV_APP_NAME || 'Plexify' }}
+      # Apple wants each upload numbered higher than the last
+      APPLETV_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+      TEAM: ${{ vars.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+      KEY: ${{ secrets.APPSTORE_KEY }}
+    steps:
+      - name: Are the Apple account settings there?
+        id: account
+        working-directory: .
+        run: |
+          missing=""
+          [ -n "$TEAM" ] || missing="$missing APPLE_TEAM_ID(variable)"
+          [ -n "$KEY_ID" ] || missing="$missing APPSTORE_KEY_ID"
+          [ -n "$ISSUER" ] || missing="$missing APPSTORE_ISSUER_ID"
+          [ -n "$KEY" ] || missing="$missing APPSTORE_KEY"
+          if [ -z "$missing" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "Missing:$missing. See appletv/README.md."
+          case "$GITHUB_REF" in
+            refs/tags/appletv-dry*) echo "Trying the build without uploading it." ;;
+            *) echo "::error::Can't upload to TestFlight yet. Missing:$missing. See appletv/README.md."; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: appletv/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - name: Build for Apple TV
+        run: |
+          mkdir -p build
+          npx expo prebuild --clean --platform ios --no-install
+          (cd ios && pod install)
+          # Signed when it's exported below: signing here too would need a registered Apple TV
+          xcodebuild archive -workspace ios/Plexify.xcworkspace -scheme Plexify -configuration Release -destination 'generic/platform=tvOS' \
+            -archivePath build/Plexify.xcarchive CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > build/archive.log 2>&1 || { sh tests/build-errors.sh build/archive.log; exit 1; }
+      - name: Check the build
+        run: sh tests/check-archive.sh build/Plexify.xcarchive
+      - name: Sign it and send it to TestFlight
+        if: steps.account.outputs.ready == 'true'
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$KEY" > "$key"
+          trap 'rm -f "$key"' EXIT
+          cat > build/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Plexify.xcarchive -exportOptionsPlist build/export.plist -exportPath build/export-ipa \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          echo "Uploaded version $(node -p "require('./package.json').version") ($APPLETV_BUILD_NUMBER). It shows in TestFlight once Apple has processed it, usually within half an hour." >> "$GITHUB_STEP_SUMMARY"
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: testflight-log, path: appletv/build/*.log, retention-days: 5 }

@@ -210,6 +210,8 @@ const Guide = ({ channels, listKey }) => {
     return (
         <FocusGuide
             autoFocus
+            trapFocusLeft={ahead > 0} // back in time first, then out to the categories
+            trapFocusRight
             style={{ flex: 1 }}
             onFocusEnter={() => { inside.current = true; }}
             onFocusLeave={() => { inside.current = false; }}
