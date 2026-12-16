@@ -62,10 +62,10 @@ jobs:
       # The native part takes minutes to build and seldom changes: kept, and given the new JavaScript below
       - name: Saved app
         id: app
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: appletv/build/Plexify.app
-          key: appletv-sim-${{ hashFiles('appletv/package-lock.json', 'appletv/modules/**', 'appletv/app.config.js', 'appletv/assets/**') }}
+          key: appletv-sim2-${{ hashFiles('appletv/package-lock.json', 'appletv/modules/**', 'appletv/app.config.js', 'appletv/assets/**') }}
       - name: Build the app
         if: steps.app.outputs.cache-hit != 'true'
         run: |
@@ -76,6 +76,12 @@ jobs:
             -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build > build/xcodebuild.log 2>&1 || { sh tests/build-errors.sh build/xcodebuild.log; exit 1; }
           rm -rf build/Plexify.app
           cp -R build/derived/Build/Products/Release-appletvsimulator/Plexify.app build/Plexify.app
+      - name: Keep the built app
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: appletv/build/Plexify.app
+          key: ${{ steps.app.outputs.cache-primary-key }}
       - name: Put in the current JavaScript
         run: npx expo export:embed --platform ios --dev false --entry-file index.js --bytecode true --bundle-output build/Plexify.app/main.jsbundle --assets-dest build/Plexify.app
       - name: Try it with the remote

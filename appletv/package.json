@@ -6,7 +6,7 @@
   "scripts": {
     "web": "expo start --web --port 8099",
     "prebuild": "cross-env EXPO_TV=1 expo prebuild --clean --platform ios --no-install",
-    "bundle": "cross-env EXPO_TV=1 expo export --platform ios --output-dir build/export",
+    "bundle": "cross-env EXPO_TV=1 expo export:embed --platform ios --dev false --entry-file index.js --minify false --bundle-output build/check/main.js --assets-dest build/check/assets && node tests/run-bundle.cjs build/check/main.js",
     "test": "node --test tests/"
   },
   "dependencies": {
@@ -18,7 +18,7 @@
     "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-native": "npm:react-native-tvos@0.86-stable",
+    "react-native": "npm:react-native-tvos@0.86.3-0",
     "react-native-svg": "15.15.4",
     "react-native-web": "~0.21.0",
     "zustand": "^4.5.7"
@@ -28,5 +28,8 @@
     "@react-native-tvos/config-tv": "^0.1.7",
     "babel-preset-expo": "~57.0.0",
     "cross-env": "^7.0.3"
+  },
+  "overrides": {
+    "react-native": "$react-native"
   }
 }
