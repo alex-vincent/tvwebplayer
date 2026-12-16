@@ -57,9 +57,14 @@ final class RemoteTests: XCTestCase {
         press(.select)
         wait(2)
         picture("keyboard")
-        app.typeText("http://localhost:5299")
-        wait(1)
+        press(.select, 3) // "aaa" on the TV's own keyboard
+        press(.down, 3)
+        press(.select) // next
+        wait(2)
         picture("typed")
+        press(.menu)
+        wait(1)
+        picture("typed-form")
     }
 
     func test2Live() {
@@ -95,7 +100,13 @@ final class RemoteTests: XCTestCase {
         wait(2)
         picture("back-in-guide")
         press(.menu)
+        wait(1)
         picture("back-on-tabs")
+        press(.menu)
+        wait(3)
+        app.activate()
+        wait(3)
+        picture("left-and-back")
     }
 
     func test3Movies() {
@@ -159,13 +170,17 @@ final class RemoteTests: XCTestCase {
         picture("search")
         press(.select)
         wait(2)
-        app.typeText("news")
+        press(.right, 13) // "n"
+        press(.select)
+        press(.right)
+        press(.select) // "no"
         press(.menu)
         wait(4)
         picture("found")
         press(.down)
         picture("found-focus")
         press(.menu)
+        wait(1)
         press(.right)
         wait(1)
         press(.down)

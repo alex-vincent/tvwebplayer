@@ -6,7 +6,8 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { buildSources } from '../../../src/utils/vodSources';
-import { cleanTitle, titleKey } from '../../../src/utils/vodTitles';
+import { cleanTitle, mergeVersions, titleKey } from '../../../src/utils/vodTitles';
+import { matcher, rankTitles } from '../../../src/utils/searchMatch';
 import { useStore } from '../../../src/store/useStore';
 import { useVodStore } from '../../../src/store/useVodStore';
 
@@ -113,4 +114,35 @@ export const ensureLibrary = (type, force = false) => {
     if (!force && now?.signature === signature && Date.now() - now.at < STALE_MS) return;
     load(type, signature);
 };
-export const currentSources = () => { ensureLibrary('movie'); return useLibraryStore.getState().sources; };
+
+/** Resolves with a type's index once there is one, or null when its sources have all failed. */
+const whenIndexed = (type) => new Promise((resolve) => {
+    ensureLibrary(type);
+    const answer = ({ [type]: { index, loading } }) => {
+        if (!index && loading) return false;
+        resolve(index);
+        return true;
+    };
+    if (answer(useLibraryStore.getState())) return;
+    const stop = useLibraryStore.subscribe((s) => { if (answer(s)) stop(); });
+});
+
+const MOST = 600; // matches looked at: past that the search is too loose to be useful
+
+/** The library's titles that fit a search, best first, looked through a little at a time. Null once `cancelled()`. */
+export const searchLibrary = async (type, query, cancelled) => {
+    const index = await whenIndexed(type);
+    if (!index) return [];
+    const fits = matcher(query);
+    const found = [];
+    let started = Date.now();
+    for (let i = 0; i < index.items.length && found.length < MOST; i++) {
+        if (fits(index.items[i].name)) found.push(index.items[i]);
+        if (i % 50 === 0 && Date.now() - started > SLICE_MS) {
+            await pause();
+            if (cancelled()) return null;
+            started = Date.now();
+        }
+    }
+    return rankTitles(mergeVersions(found), query);
+};

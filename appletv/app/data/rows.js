@@ -19,9 +19,20 @@ export const discoverCard = ({ entry, item }) => ({
     imdb: item.imdb || entry.imdb || null,
 });
 
-export const recentlyAdded = (index, count) => (index
-    ? mergeVersions([...index.items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, count * 3)).slice(0, count)
-    : []);
+/** The newest titles, found in one pass: sorting a big library takes long enough here to notice. */
+export const recentlyAdded = (index, count) => {
+    const newest = []; // newest first
+    const keep = count * 3; // copies of one title fold into one
+    for (const item of index?.items || []) {
+        const added = item.added || 0;
+        if (newest.length === keep && added <= (newest[keep - 1].added || 0)) continue;
+        let at = newest.length;
+        while (at > 0 && (newest[at - 1].added || 0) < added) at -= 1;
+        newest.splice(at, 0, item);
+        if (newest.length > keep) newest.pop();
+    }
+    return mergeVersions(newest).slice(0, count);
+};
 
 /** [{ id, title, items, row? }] with only rows that have something; loading until the lists have arrived. */
 export const useDiscoverRows = (type, index) => {

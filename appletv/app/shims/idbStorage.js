@@ -68,6 +68,15 @@ const restore = (name) => {
 const pending = new Map();
 let flushTimer = null;
 
+// Every change to a store asks to save it, most of them to parts that aren't saved (the channel playing, the
+// category shown). Writing out 20,000 channels each time would make changing channel stutter.
+const lastAsked = new Map(); // name -> state
+const unchanged = (name, state) => {
+    const last = lastAsked.get(name);
+    lastAsked.set(name, state);
+    return !!last && Object.keys(state).every((k) => Object.is(state[k], last[k]));
+};
+
 export const flushPersistStorage = async () => {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -90,6 +99,7 @@ export const idbPersistStorage = {
         return restore(name);
     },
     setItem: (name, value) => {
+        if (unchanged(name, value.state)) return;
         pending.set(name, value);
         clearTimeout(flushTimer);
         flushTimer = setTimeout(flushPersistStorage, 600);

@@ -4,12 +4,11 @@ import { ScrollView, View } from 'react-native';
 import { useStore, selectVisibleChannels } from '../../../src/store/useStore';
 import { useVodStore } from '../../../src/store/useVodStore';
 import { matcher } from '../../../src/utils/searchMatch';
-import { searchAll } from '../../../src/utils/vodSources';
 import { findProgrammes, getCurrentAndNextProgram } from '../shims/xmltvParser';
 import { Field, Focusable, Message, Spinner, Txt } from '../ui/kit';
 import { CardRow, itemKey, Picture, PosterCard, POSTER_ROW_H, titleProgress } from '../ui/poster';
 import { color, SAFE_X } from '../ui/theme';
-import { currentSources } from '../data/library';
+import { searchLibrary } from '../data/library';
 import { channelMenu, playChannel } from './Live';
 import { openTitle, titleMenu } from './Library';
 
@@ -50,9 +49,8 @@ export const Search = () => {
         if (!term) return undefined;
         let cancelled = false;
         setFound({ term, movie: null, series: null });
-        const sources = currentSources();
-        ['movie', 'series'].forEach((type) => searchAll(sources, type, term).then(
-            ({ items }) => !cancelled && setFound((f) => ({ ...f, [type]: items.slice(0, 40) })),
+        ['movie', 'series'].forEach((type) => searchLibrary(type, term, () => cancelled).then(
+            (items) => items && !cancelled && setFound((f) => ({ ...f, [type]: items.slice(0, 40) })),
             () => !cancelled && setFound((f) => ({ ...f, [type]: [] })),
         ));
         return () => { cancelled = true; };

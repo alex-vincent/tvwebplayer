@@ -30,13 +30,16 @@ export const Focusable = forwardRef(({
     }, [focused, grow, scale]);
     useEffect(() => { if (!layer.active) setFocused(false); }, [layer.active]);
     const enabled = layer.active && !disabled;
+    // Asked for once, as it appears. If it followed `enabled`, it would pull the focus here each time a menu
+    // over the page closes, instead of back to where it was (see Layer).
+    const [preferred] = useState(first && enabled);
     return (
         <Animated.View style={[outerStyle, grow !== 1 && { transform: [{ scale }], zIndex: focused ? 2 : 0 }]}>
             <Pressable
                 ref={node}
                 focusable={enabled}
                 disabled={!enabled}
-                hasTVPreferredFocus={first && enabled}
+                hasTVPreferredFocus={preferred}
                 accessibilityRole="button"
                 accessibilityLabel={label}
                 testID={label}
@@ -141,6 +144,7 @@ export const Field = ({ title, value, onChangeText, secure, placeholder, first, 
     const layer = useLayer();
     const input = useRef(null);
     const [focused, setFocused] = useState(false);
+    const [preferred] = useState(!!first && layer.active);
     return (
         <View style={{ marginBottom: 22 }}>
             <Txt s="small" c={color.muted} style={{ marginBottom: 8 }}>{title}</Txt>
@@ -156,7 +160,7 @@ export const Field = ({ title, value, onChangeText, secure, placeholder, first, 
                 autoCorrect={false}
                 keyboardType={keyboardType}
                 keyboardAppearance="dark"
-                hasTVPreferredFocus={first && layer.active}
+                hasTVPreferredFocus={preferred}
                 focusable={layer.active}
                 accessibilityLabel={title}
                 testID={title}
