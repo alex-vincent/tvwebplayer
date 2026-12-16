@@ -1,0 +1,91 @@
+name: Apple TV
+
+# Checks the Apple TV app (appletv/) and sends it to TestFlight. Mac time is limited on a private
+# repository, so the Mac jobs only run when asked for:
+#  - simulator: a commit whose message has [simulator], or Run workflow
+#  - TestFlight: a tag like appletv-1, or Run workflow with "testflight" on
+# See appletv/README.md for the Apple account settings the upload needs.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['appletv/**', '.github/workflows/appletv.yml']
+    tags: ['appletv-*']
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Build for TestFlight and upload it
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appletv-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: appletv
+
+env:
+  EXPO_TV: 1
+  EXPO_NO_TELEMETRY: 1
+  CI: 1
+
+jobs:
+  check:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: appletv/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - name: The app's code compiles
+        run: npm run bundle
+      - name: Guide reader
+        run: |
+          cp modules/plexify-tv/ios/GuideParser.swift tests/swift/Sources/Guide/
+          swift test --package-path tests/swift
+
+  simulator:
+    if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[simulator]') && !startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && !inputs.testflight) }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: appletv/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      # The native part takes minutes to build and seldom changes: kept, and given the new JavaScript below
+      - name: Saved app
+        id: app
+        uses: actions/cache@v4
+        with:
+          path: appletv/build/Plexify.app
+          key: appletv-sim-${{ hashFiles('appletv/package-lock.json', 'appletv/modules/**', 'appletv/app.config.js', 'appletv/assets/**') }}
+      - name: Build the app
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          npx expo prebuild --clean --platform ios --no-install
+          (cd ios && pod install)
+          set -o pipefail
+          xcodebuild -workspace ios/Plexify.xcworkspace -scheme Plexify -configuration Release -sdk appletvsimulator \
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath build/derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*(PlexifyTV|Engine|Guide|Setup)|BUILD|fatal" || { tail -150 build/xcodebuild.log; exit 1; }
+          rm -rf build/Plexify.app
+          cp -R build/derived/Build/Products/Release-appletvsimulator/Plexify.app build/Plexify.app
+      - name: Put in the current JavaScript
+        run: npx expo export:embed --platform ios --dev false --entry-file index.js --bytecode true --bundle-output build/Plexify.app/main.jsbundle --assets-dest build/Plexify.app
+      - name: Try it with the remote
+        run: sh tests/remote/run.sh
+      - name: Screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator
+          retention-days: 5
+          path: |
+            appletv/build/shots
+            appletv/build/*.log

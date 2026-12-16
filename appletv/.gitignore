@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+build/
+/ios/
+/android/
+expo-env.d.ts
+tests/remote/*.xcodeproj
+tests/swift/.build/
+tests/swift/Sources/Guide/GuideParser.swift

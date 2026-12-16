@@ -1,0 +1,91 @@
+/**
+ * Pages stack up (the tabs, a title's page, the player, a menu). Only the top one can be focused,
+ * and when it closes the focus goes back to where it was on the one below.
+ */
+import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react';
+import { BackHandler, Platform, StyleSheet, TVEventControl, View } from 'react-native';
+import { create } from 'zustand';
+
+const LayerContext = createContext({ active: true, remember: () => {} });
+export const useLayer = () => useContext(LayerContext);
+
+export const focusNode = (node) => {
+    if (!node) return;
+    if (node.requestTVFocus) node.requestTVFocus();
+    else node.focus?.();
+};
+
+export const Layer = ({ active, hidden = false, style, children }) => {
+    const last = useRef(null);
+    const was = useRef(active);
+    const value = useMemo(() => ({
+        active,
+        remember: (node) => { last.current = node; },
+        forget: (node) => { if (last.current === node) last.current = null; },
+        last,
+    }), [active]);
+    useEffect(() => {
+        const back = active && !was.current;
+        was.current = active;
+        if (!back) return undefined;
+        // Once the page above is gone and this one takes focus again
+        const t = setTimeout(() => focusNode(last.current), 60);
+        return () => clearTimeout(t);
+    }, [active]);
+    return (
+        <LayerContext.Provider value={value}>
+            <View style={[StyleSheet.absoluteFill, style, hidden && { opacity: 0 }]} pointerEvents={active ? 'auto' : 'none'}>{children}</View>
+        </LayerContext.Provider>
+    );
+};
+
+/* ---------- The remote's Back (Menu) button ---------- */
+
+// With no handler, the button leaves the app, as Apple asks.
+const handlers = [];
+const useBackCount = create(() => ({ count: 0 }));
+const setCount = () => {
+    useBackCount.setState({ count: handlers.length });
+    if (!Platform.isTV) return;
+    if (handlers.length) TVEventControl.enableTVMenuKey();
+    else TVEventControl.disableTVMenuKey();
+};
+
+/**
+ * Runs `handler` on Back while `on` and this layer is the top one. `level`: a page's own handler (1) is
+ * asked before the one that closes the page (0).
+ */
+export const useBack = (handler, on = true, level = 1) => {
+    const { active } = useLayer();
+    const latest = useRef(handler);
+    latest.current = handler;
+    const enabled = on && active;
+    useEffect(() => {
+        if (!enabled) return undefined;
+        const entry = { run: () => latest.current(), level };
+        handlers.push(entry);
+        setCount();
+        return () => {
+            handlers.splice(handlers.indexOf(entry), 1);
+            setCount();
+        };
+    }, [enabled, level]);
+};
+
+export const goBack = () => {
+    if (!handlers.length) return false;
+    handlers.reduce((top, entry) => (entry.level >= top.level ? entry : top)).run();
+    return true;
+};
+
+export const useBackButton = () => {
+    useEffect(() => {
+        if (!Platform.isTV) {
+            const onKey = (e) => { if (e.key === 'Escape') goBack(); };
+            window.addEventListener('keydown', onKey);
+            return () => window.removeEventListener('keydown', onKey);
+        }
+        const sub = BackHandler.addEventListener('hardwareBackPress', goBack);
+        return () => sub.remove();
+    }, []);
+};

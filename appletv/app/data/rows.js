@@ -1,0 +1,83 @@
+/** The rows of the Movies and Series pages: the website's discovery lists, narrowed to what the library has. */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useVodStore, continueWatching } from '../../../src/store/useVodStore';
+import { rowsFor, rowEntries, useTmdbReady } from '../../../src/utils/discovery';
+import { matchEntries } from '../../../src/utils/libraryIndex';
+import { useAddonItem } from '../../../src/utils/vodSources';
+import { mergeVersions } from '../../../src/utils/vodTitles';
+import { nextEpisode } from './playItems';
+
+const ROW_SIZE = 24;
+
+/** A list's card: the library's copy, with the list's artwork and ids when it has some. */
+export const discoverCard = ({ entry, item }) => ({
+    ...item,
+    poster: entry.poster || item.poster,
+    rating: item.rating || entry.rating,
+    year: item.year || entry.year,
+    tmdb: item.tmdb || entry.tmdb || null,
+    imdb: item.imdb || entry.imdb || null,
+});
+
+export const recentlyAdded = (index, count) => (index
+    ? mergeVersions([...index.items].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, count * 3)).slice(0, count)
+    : []);
+
+/** [{ id, title, items, row? }] with only rows that have something; loading until the lists have arrived. */
+export const useDiscoverRows = (type, index) => {
+    const settings = useVodStore((s) => s.discover);
+    const addonItem = useAddonItem();
+    const tmdbReady = useTmdbReady(settings);
+    const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
+    const [entries, setEntries] = useState({}); // row id -> entries
+    useEffect(() => {
+        let cancelled = false;
+        // All at once when they arrive together, as they mostly do (one request holds the usual rows)
+        let batch = {};
+        let timer = null;
+        const put = (id, list) => {
+            batch[id] = list;
+            timer ||= setTimeout(() => { timer = null; const ready = batch; batch = {}; if (!cancelled) setEntries((e) => ({ ...e, ...ready })); }, 80);
+        };
+        setEntries({});
+        rows.forEach((row) => rowEntries(row, type, settings).then((list) => put(row.id, list), () => put(row.id, [])));
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [rows, type, settings]);
+
+    const matched = useRef(new Map()); // row id -> { index, list, addonItem, items }: a row isn't matched again unless something changed
+    const shown = useMemo(() => rows.map((row) => {
+        const list = entries[row.id];
+        if (!list || !index) return null;
+        const last = matched.current.get(row.id);
+        const same = last && last.index === index && last.list === list && last.addonItem === addonItem;
+        const items = same ? last.items : matchEntries(index, list, addonItem).filter((m) => m.item).slice(0, ROW_SIZE).map(discoverCard);
+        if (!same) matched.current.set(row.id, { index, list, addonItem, items });
+        return items.length ? { id: row.id, title: row.title, items, row } : null;
+    }).filter(Boolean), [rows, entries, index, addonItem]);
+    return { rows: shown, loading: tmdbReady === null || rows.some((r) => !entries[r.id]) };
+};
+
+/** Continue watching: unfinished titles, and the next episode of series whose last one was finished. */
+export const useResume = (type) => {
+    const progress = useVodStore((s) => s.progress);
+    const hidden = useVodStore((s) => s.hiddenResume);
+    const servers = useVodStore((s) => s.mediaServers);
+    const off = useMemo(() => new Set(servers.filter((x) => x.off).map((x) => `server:${x.id}`)), [servers]);
+    const entries = useMemo(
+        () => continueWatching(progress, hidden)
+            .filter((e) => !off.has(e.series?.source || e.source) && (type === 'movie' ? e.type === 'movie' : e.type === 'episode')).slice(0, ROW_SIZE),
+        [progress, hidden, type, off],
+    );
+    const [nextUp, setNextUp] = useState({});
+    const asked = useRef(new Set());
+    useEffect(() => {
+        entries.filter((e) => e.finished && !asked.current.has(e.key)).forEach((e) => {
+            asked.current.add(e.key);
+            nextEpisode(e).catch(() => null).then((item) => setNextUp((m) => ({ ...m, [e.key]: item })));
+        });
+    }, [entries]);
+    return useMemo(() => entries.flatMap((entry) => {
+        if (!entry.finished) return [{ entry, item: { ...entry, startAt: entry.pos }, upNext: false }];
+        return nextUp[entry.key] ? [{ entry, item: nextUp[entry.key], upNext: true }] : [];
+    }), [entries, nextUp]);
+};
