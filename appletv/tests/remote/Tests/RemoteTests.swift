@@ -37,6 +37,12 @@ final class RemoteTests: XCTestCase {
         }
     }
 
+    /// From the tabs, along to the one with this name.
+    private func tab(_ name: String) {
+        for _ in 0..<8 where focused() != name { press(.right) }
+        print("FOCUS tab \(name): \(focused())")
+    }
+
     private func launch(_ seed: String? = "xtream|http://localhost:5299|test|test") {
         app.launchArguments = seed.map { ["-app.seed", $0] } ?? []
         app.launch()
@@ -202,9 +208,31 @@ final class RemoteTests: XCTestCase {
         picture("last-menu")
     }
 
+    func test2aReplayLeftAndBack() { // before the others change the channel list
+        launch()
+        press(.down)
+        press(.right)
+        press(.select, for: 1.2)
+        wait(1)
+        press(.down, 2)
+        press(.select) // Earlier programmes
+        wait(1)
+        press(.down)
+        press(.select)
+        wait(7)
+        press(.home)
+        wait(3)
+        app.activate()
+        wait(5)
+        picture("replay-left-and-back")
+        press(.playPause)
+        wait(4)
+        picture("replay-went-on")
+    }
+
     func test3Movies() {
         launch()
-        press(.right)
+        tab("Movies")
         for second in [2, 4, 6, 10, 14] where !app.staticTexts["Trending this week"].exists {
             wait(Double(second))
             print("FOCUS movies not there yet, \(second)")
@@ -277,7 +305,7 @@ final class RemoteTests: XCTestCase {
 
     func test5Episodes() {
         launch()
-        press(.right, 2)
+        tab("Series")
         wait(6)
         press(.down)
         press(.select)
@@ -310,7 +338,7 @@ final class RemoteTests: XCTestCase {
 
     func test4Rest() {
         launch()
-        press(.right, 2)
+        tab("Series")
         wait(8)
         picture("series")
         press(.down)

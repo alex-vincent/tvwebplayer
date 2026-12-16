@@ -13,6 +13,8 @@ export const useRemote = (handler, on = true) => {
     useEffect(() => {
         if (!on || !active) return undefined;
         const sub = TVEventHandler.addListener((event) => {
+            // Back comes here too, but it's useBack's: taken as a press, it showed the controls it had just hidden
+            if (event.eventType === 'menu') return;
             // Long presses come twice, as they start (0) and end (1)
             const long = event.eventType?.startsWith('long');
             latest.current(NAMES[event.eventType] || event.eventType, long ? { ended: event.eventKeyAction === 1 } : {});

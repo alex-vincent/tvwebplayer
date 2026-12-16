@@ -15,8 +15,8 @@ module.exports = {
         buildNumber,
         infoPlist: {
             ITSAppUsesNonExemptEncryption: false,
-            // Many providers only have http:// addresses
-            NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true },
+            // Many providers only have http:// addresses. On its own: with NSAllowsLocalNetworking beside it, this is ignored
+            NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
             NSLocalNetworkUsageDescription: 'Lets you sign in from your phone, and play from media servers at home.',
             UIBackgroundModes: ['audio'],
             UIUserInterfaceStyle: 'Dark',
@@ -30,9 +30,10 @@ module.exports = {
         },
     },
     plugins: [
+        './plugins/aether-engine',
         ['@react-native-tvos/config-tv', {
             isTV: true,
-            tvosDeploymentTarget: '16.4',
+            tvosDeploymentTarget: '17.4',
             appleTVImages: {
                 iconLayers: { front: image('front-1280x768'), back: image('back-1280x768') },
                 iconSmallLayers: { front: image('front-400x240'), back: image('back-400x240') },
@@ -43,6 +44,7 @@ module.exports = {
                 topShelfWide2x: image('shelf-4640x1440'),
             },
         }],
-        ['expo-build-properties', { ios: { deploymentTarget: '16.4' } }],
+        // Built with Xcode 27, the app quits at launch without scene support
+        ['expo-build-properties', { ios: { deploymentTarget: '17.4', enableSceneSupport: true } }],
     ],
 };

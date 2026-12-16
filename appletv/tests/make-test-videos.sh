@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the small test videos mock-server.mjs plays: a live channel's segments, an MP4, and an MKV with
-# Dolby audio in two languages and subtitles, which only VLC's player can open. Needs ffmpeg.
+# Dolby audio in two languages and subtitles, which Apple's player can't open. Needs ffmpeg.
 set -e
 out=${1:?Give a folder outside the project: Expo takes .ts video segments for TypeScript}
 mkdir -p "$out/hls"

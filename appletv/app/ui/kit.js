@@ -78,6 +78,11 @@ const ICONS = {
     server: [<Rect key="a" x="2" y="3" width="20" height="7" rx="2" />, <Rect key="b" x="2" y="14" width="20" height="7" rx="2" />, <Path key="c" d="M6 6.5h.01M6 17.5h.01" />],
     warning: [<Path key="a" d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />, <Path key="b" d="M12 9v4M12 17h.01" />],
     trash: [<Path key="a" d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />],
+    trophy: [<Path key="a" d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16" />, <Path key="b" d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z" />],
+    radio: [<Circle key="a" cx="12" cy="12" r="2" />, <Path key="b" d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.1 19.1 19" />],
+    hide: [<Path key="a" d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20" />],
+    previous: [<Polygon key="a" points="19 20 9 12 19 4 19 20" />, <Line key="b" x1="5" y1="19" x2="5" y2="5" />],
+    stop: [<Rect key="a" x="5" y="5" width="14" height="14" rx="2" />],
     clock: [<Circle key="a" cx="12" cy="12" r="10" />, <Polyline key="b" points="12 6 12 12 16 14" />],
 };
 export const Icon = ({ name, s = 30, c = color.text, fill = false }) => (
@@ -117,6 +122,18 @@ export const IconButton = forwardRef(({ icon, title, on = false, ...props }, ref
     </Focusable>
 ));
 IconButton.displayName = 'IconButton';
+
+/** A small choice in a row of them: a filter, a day. */
+export const Chip = ({ title, on, icon, tint, ...props }) => (
+    <Focusable label={title} style={(f) => [styles.chip, on && styles.chipOn, f && styles.focused]} {...props}>
+        {(f) => (
+            <>
+                {icon && <Icon name={icon} s={22} c={f ? color.onFocus : tint || color.text} fill={icon === 'star'} />}
+                <Txt s="small" bold c={f ? color.onFocus : tint || (on ? color.text : color.subtle)} numberOfLines={1}>{title}</Txt>
+            </>
+        )}
+    </Focusable>
+);
 
 /** A row in a list of settings or choices. */
 export const ListRow = ({ title, detail, value, icon, selected, danger, children, ...props }) => (
@@ -218,6 +235,8 @@ const styles = StyleSheet.create({
         borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.13)', maxWidth: 760,
     },
     iconButton: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.13)' },
+    chip: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 58, paddingHorizontal: 26, borderRadius: 29, backgroundColor: 'rgba(255,255,255,0.06)' },
+    chipOn: { backgroundColor: 'rgba(255,255,255,0.22)' },
     iconLabel: { position: 'absolute', top: 80, width: 320, textAlign: 'center' },
     listRow: { flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 80, paddingVertical: 12, paddingHorizontal: 28, borderRadius: 16, marginBottom: 6 },
     field: { height: 76, borderRadius: 16, paddingHorizontal: 26, fontSize: size.body, backgroundColor: color.field, borderWidth: 1, borderColor: color.border },

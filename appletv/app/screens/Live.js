@@ -8,7 +8,7 @@ import { findProgrammes, formatProgramTime } from '../shims/xmltvParser';
 import { canReplay, catchupDays, replayChannel } from '../../../src/utils/catchup';
 import { Bar, Button, Focusable, Icon, ListRow, Message, Spinner, Txt, useEvent, useNow } from '../ui/kit';
 import { Picture } from '../ui/poster';
-import { color, SAFE_X } from '../ui/theme';
+import { color, PREVIEW, SAFE_X } from '../ui/theme';
 import { useRemote } from '../ui/remote';
 import { useGuideStatus } from '../data/guide';
 import { nav } from '../nav';
@@ -149,6 +149,7 @@ const Spot = memo(({ now }) => {
     const { channel, programme } = useSpot();
     const guide = useStore((s) => s.xmltvData);
     const status = useGuideStatus();
+    const watching = useStore((s) => !!s.selectedChannel);
     if (!channel) return <View style={{ height: 176 }} />;
     const p = programme || findProgrammes(guide, channel)?.find((x) => isOn(x, now));
     const on = p && isOn(p, now);
@@ -164,7 +165,8 @@ const Spot = memo(({ now }) => {
                 </View>
                 {p?.description ? <Txt s="small" c={color.muted} numberOfLines={2} style={{ marginTop: 10 }}>{p.description}</Txt> : null}
             </View>
-            <View style={{ width: 330, alignItems: 'flex-end' }}>
+            {/* Room for the channel being watched, which plays in the corner (see ChannelPlayer) */}
+            <View style={{ width: 330, alignItems: 'flex-end', marginRight: watching ? PREVIEW.width + 30 : 0 }}>
                 <Txt s="heading" c={color.muted}>{formatProgramTime(now)}</Txt>
                 {status.loading && <Txt s="tiny" c={color.subtle}>Loading the guide{status.percent ? ` ${status.percent}%` : '…'}</Txt>}
                 {!status.loading && status.error && <Txt s="tiny" c={color.danger} numberOfLines={2} style={{ textAlign: 'right' }}>Couldn&apos;t load the guide. Try again in Settings.</Txt>}

@@ -32,9 +32,9 @@ for (const type of ['movie', 'series']) {
 const big = Number(process.env.MOCK_LIBRARY) || 0; // titles to pad the library to, for speed tests
 for (let i = lists.movie.length; i < big; i++) lists.movie.push({ id: '', title: `Padding Film ${i}`, year: 1950 + (i % 75), poster: '', rating: (i % 90) / 10 });
 const image = (p, size = 'w342') => (p ? `https://image.tmdb.org/t/p/${size}${p}` : '');
-const EXT = ['mp4', 'mkv'];
+const EXT = ['mp4', 'mkv']; // episodes take turns; movies are all MKV, for the subtitles and audio tracks
 const movies = lists.movie.map((m, i) => ({
-    num: i + 1, name: `${i % 9 === 0 ? '4K: ' : ''}${m.title} (${m.year})`, stream_type: 'movie', stream_id: i + 1, stream_icon: image(m.poster), rating: String(m.rating || ''), added: String(1760000000 - i * 1000), category_id: '1', container_extension: EXT[i % 2], tmdb: m.id,
+    num: i + 1, name: `${i % 9 === 0 ? '4K: ' : ''}${m.title} (${m.year})`, stream_type: 'movie', stream_id: i + 1, stream_icon: image(m.poster), rating: String(m.rating || ''), added: String(1760000000 - i * 1000), category_id: '1', container_extension: 'mkv', tmdb: m.id,
 }));
 const series = lists.series.map((s, i) => ({ num: i + 1, name: s.title, series_id: i + 1, cover: image(s.poster), rating: String(s.rating || ''), releaseDate: `${s.year}-01-01`, last_modified: String(1760000000 - i * 1000), category_id: '1', tmdb: s.id }));
 

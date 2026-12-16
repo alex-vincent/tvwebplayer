@@ -13,7 +13,7 @@ import { useRemote } from '../ui/remote';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav } from '../nav';
 import { nextEpisode } from '../data/playItems';
-import { Busy, Shade, engineFor, trackLabel, useControls, usePlayback } from './playerParts';
+import { Busy, Shade, trackLabel, useControls, usePlayback } from './playerParts';
 
 const SUBTITLE_KEY = 'iptv-subtitle-lang'; // the language last chosen, or 'off' (as on the website)
 const SAVE_EVERY = 10; // seconds
@@ -23,20 +23,19 @@ const COUNTDOWN = 10;
 export const MoviePlayer = ({ item }) => {
     const sourceId = item.source || item.series?.source;
     const p = usePlayback();
-    const [file, setFile] = useState(null); // { uri, engine, startAt, attempt }
+    const [file, setFile] = useState(null); // { uri, startAt, attempt }
     const [error, setError] = useState(null);
     const [paused, setPaused] = useState(false);
     const [next, setNext] = useState(null);
     const [countdown, setCountdown] = useState(null);
     const [extraSubtitles, setExtraSubtitles] = useState([]); // from Stremio addons
     const [target, setTarget] = useState(null); // where skipping has got to, before it's asked for
-    const tried = useRef(new Set());
     const controls = useControls(paused || !!error || countdown != null, 4500);
 
     /* ---------- The file ---------- */
 
     // Some servers' links are short-lived, so a new one is asked for each time
-    const open = useEvent(async (engine, startAt) => {
+    const open = useEvent(async (startAt) => {
         setError(null);
         p.setState('loading');
         try {
@@ -44,23 +43,17 @@ export const MoviePlayer = ({ item }) => {
             if (!source) throw new Error('This title\'s source has been removed, or is turned off in Settings.');
             const uri = await source.streamUrl(item.type === 'movie' ? 'movie' : 'episode', item.id, item.ext, item.fileId);
             if (!uri) throw new Error('The server gave no address for it.');
-            setFile((f) => ({ uri, engine: engine || engineFor(uri, item.ext), startAt, attempt: (f?.attempt || 0) + 1 }));
+            setFile((f) => ({ uri, startAt, attempt: (f?.attempt || 0) + 1 }));
         } catch (err) {
             setError(err.message || 'Network error');
         }
     });
-    useEffect(() => { open(null, item.startAt || 0); }, [open, item]);
+    useEffect(() => { open(item.startAt || 0); }, [open, item]);
 
     const source = useMemo(() => file && { ...file, live: false, headers: {} }, [file]);
     const here = () => (p.at.current.position > 5 ? p.at.current.position : file?.startAt || 0);
 
-    // Didn't play: the other player once, then say so
-    const giveUp = useEvent((message) => {
-        if (file) tried.current.add(file.engine);
-        const other = file?.engine === 'av' ? 'vlc' : 'av';
-        if (file && !tried.current.has(other)) open(other, here());
-        else setError(message || 'The video couldn\'t be played.');
-    });
+    const giveUp = useEvent((message) => setError(message || 'The video couldn\'t be played.'));
     useEffect(() => { if (p.state === 'failed') giveUp(p.message); }, [p.state, p.message, giveUp]);
     useEffect(() => {
         if (p.state !== 'loading' || error || !file) return undefined;
@@ -115,23 +108,17 @@ export const MoviePlayer = ({ item }) => {
         findAddonSubtitles(item).then((list) => !cancelled && setExtraSubtitles(list || []), () => {});
         return () => { cancelled = true; };
     }, [item]);
-    const wanted = useRef(null); // a subtitle file to add once VLC's player has started
     const applied = useRef(null); // the attempt whose subtitles have been chosen
     const { subtitles } = p.tracks;
     useEffect(() => {
         if (p.state !== 'playing' || !file) return;
-        if (wanted.current && file.engine === 'vlc') {
-            p.video.current?.addSubtitle(wanted.current);
-            wanted.current = null;
-            applied.current = file.attempt;
-            return;
-        }
         // The language chosen last time, or none
         if (applied.current === file.attempt || !subtitles.length) return;
         applied.current = file.attempt;
         const lang = localStorage.getItem(SUBTITLE_KEY);
         const same = (t) => t.language === lang || (!!t.language && languageLabel(t.language) === languageLabel(lang));
-        const match = lang && lang !== 'off' ? subtitles.find(same) : null;
+        // The full subtitles, not those for signs and foreign lines only
+        const match = lang && lang !== 'off' ? subtitles.find((t) => same(t) && !t.forced) || subtitles.find(same) : null;
         if (match) {
             if (!match.selected) p.video.current?.selectSubtitle(match.id);
         } else if (subtitles.some((t) => t.selected)) {
@@ -145,10 +132,8 @@ export const MoviePlayer = ({ item }) => {
     };
     const pickExtra = (sub) => {
         localStorage.setItem(SUBTITLE_KEY, sub.lang);
-        if (file.engine === 'vlc') { p.video.current?.addSubtitle(sub.url); return; }
-        // Only VLC's player can add a subtitle file: carry on there
-        wanted.current = sub.url;
-        open('vlc', here());
+        applied.current = file.attempt; // chosen: the saved language doesn't change it
+        p.video.current?.addSubtitle(sub.url);
     };
     const menu = (kind) => nav.menu(kind === 'audio' ? 'Audio' : 'Subtitles', kind === 'audio'
         ? p.tracks.audio.map((t, i) => ({ title: trackLabel(t, i), selected: t.selected, onPress: () => p.video.current?.selectAudio(t.id) }))
@@ -210,7 +195,7 @@ export const MoviePlayer = ({ item }) => {
             {error && (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]}>
                     <Message title={`Couldn't play ${heading}`} text={error}>
-                        <Button first icon="back" title="Try again" onPress={() => { tried.current.clear(); open(null, here()); }} />
+                        <Button first icon="back" title="Try again" onPress={() => open(here())} />
                         <Button title="Close" onPress={nav.close} />
                     </Message>
                 </View>

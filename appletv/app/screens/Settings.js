@@ -37,6 +37,7 @@ export const Settings = () => {
     const refreshed = useStore((s) => s.xmltvLastRefresh);
     const hasGuide = useStore((s) => !!guideUrl(s));
     const servers = useVodStore((s) => s.mediaServers);
+    const tabs = useVodStore();
     const guide = useGuideStatus();
     const [busy, setBusy] = useState({}); // id -> what's happening, or what went wrong
 
@@ -100,13 +101,22 @@ export const Settings = () => {
                 <ListRow icon="clock" title="Guide address" detail={useStore.getState().customEpgUrl || (hasGuide ? 'From your provider' : 'None: M3U playlists need one')} onPress={() => nav.open('guideUrl')} />
                 <ListRow icon="layers" title="Categories" value={hidden.length ? `${hidden.length} hidden` : 'All shown'} onPress={() => nav.open('categories')} />
             </Section>
+            <Section title="Tabs">
+                {[
+                    ['sportsEnabled', 'setSportsEnabled', 'trophy', 'Sports', 'Games on your channels, from ESPN'],
+                    ['radioEnabled', 'setRadioEnabled', 'radio', 'Radio', 'Your playlist\'s stations, when it has any'],
+                    ['vodEnabled', 'setVodEnabled', 'film', 'Movies and series', ''],
+                ].map(([key, setter, icon, title, detail]) => (
+                    <ListRow key={key} icon={icon} title={title} detail={detail} value={tabs[key] ? 'On' : 'Off'} onPress={() => tabs[setter](!tabs[key])} />
+                ))}
+            </Section>
             <Section title="Movies and series">
                 <ListRow
                     icon="trash" title="Clear watch history"
                     onPress={() => confirm('Clear watch history?', 'Clear', 'Continue watching and watched marks go from this Apple TV.', () => useVodStore.getState().clearProgress())}
                 />
             </Section>
-            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>Plexify for Apple TV {appVersion}. Movie lists and artwork from TMDB, which doesn&apos;t endorse this app. Uses VLC&apos;s player (LGPL 2.1).</Txt>
+            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>Plexify for Apple TV {appVersion}. Movie lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist, lyrics from LRCLIB. Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).</Txt>
         </ScrollView>
     );
 };

@@ -6,10 +6,13 @@ if (!global.crypto) global.crypto = {};
 if (!global.crypto.randomUUID) global.crypto.randomUUID = randomUUID;
 
 if (typeof global.localStorage === 'undefined') {
+    // Too big for the 500 KB Apple allows, and quick to download again: only kept while the app runs
+    const big = new Map();
+    const BIG = new Set(['sxmChannels2']);
     global.localStorage = {
-        getItem: (key) => local.get(key),
-        setItem: (key, value) => local.set(key, String(value)),
-        removeItem: (key) => local.set(key, null),
+        getItem: (key) => (BIG.has(key) ? big.get(key) ?? null : local.get(key)),
+        setItem: (key, value) => { if (BIG.has(key)) big.set(key, String(value)); else local.set(key, String(value)); },
+        removeItem: (key) => { if (BIG.has(key)) big.delete(key); else local.set(key, null); },
     };
 }
 

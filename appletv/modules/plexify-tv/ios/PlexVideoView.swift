@@ -1,12 +1,11 @@
-import AVFoundation
 import ExpoModulesCore
 import UIKit
 
 struct VideoSource: Record {
   @Field var uri: String = ""
-  @Field var engine: String = "av" // "av" | "vlc"
   @Field var startAt: Double = 0
   @Field var live: Bool = false
+  @Field var audioOnly: Bool = false // radio
   @Field var headers: [String: String] = [:]
   @Field var attempt: Int = 0 // raised to load the same address again
 }
@@ -30,7 +29,7 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
 
   /// Called once React has set every prop.
   func update() {
-    let key = source.map { "\($0.engine)|\($0.uri)|\($0.startAt)|\($0.attempt)" } ?? ""
+    let key = source.map { "\($0.uri)|\($0.startAt)|\($0.attempt)" } ?? ""
     if key != loaded {
       loaded = key
       engine?.stop()
@@ -49,11 +48,11 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
       onState(["state": PlaybackState.failed.rawValue, "message": "The address isn't valid."])
       return
     }
-    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-    try? AVAudioSession.sharedInstance().setActive(true)
-    let next: PlaybackEngine = source.engine == "vlc"
-      ? VLCEngine(url: url, headers: source.headers, startAt: source.startAt, live: source.live)
-      : AVEngine(url: url, headers: source.headers, startAt: source.startAt, live: source.live)
+    guard let aether = PlaybackEngines.aether else {
+      onState(["state": PlaybackState.failed.rawValue, "message": "The player is missing from this build."])
+      return
+    }
+    let next = aether.make(url: url, headers: source.headers, startAt: source.startAt, live: source.live, audioOnly: source.audioOnly)
     next.delegate = self
     engine = next
     if paused { next.pause() }

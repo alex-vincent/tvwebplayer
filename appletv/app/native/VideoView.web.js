@@ -20,7 +20,7 @@ export default function VideoView({ ref, source, paused, onState, onTime, onTrac
         if (/fail/.test(source?.uri || '')) { const t = setTimeout(() => send(onState, { state: 'failed', message: 'Pretend failure' }), 400); return () => clearTimeout(t); }
         const t = setTimeout(() => send(onState, { state: paused ? 'paused' : 'playing' }), 600);
         return () => clearTimeout(t);
-    }, [source?.uri, source?.engine, source?.attempt]);
+    }, [source?.uri, source?.attempt]);
     useEffect(() => { send(onState, { state: paused ? 'paused' : 'playing' }); }, [paused]);
     useEffect(() => {
         const t = setInterval(() => { if (!paused) { at.current += 0.5; send(onTime, { position: at.current, duration, buffered: at.current + 60 }); } }, 500);
@@ -34,7 +34,7 @@ export default function VideoView({ ref, source, paused, onState, onTime, onTrac
     }, [subtitle, audio, source?.uri]);
     return (
         <View style={[{ backgroundColor: '#16324f', alignItems: 'center', justifyContent: 'center' }, style]}>
-            <Text style={{ color: '#7fa8d0', fontSize: 28 }}>{source?.engine} · {source?.uri}</Text>
+            <Text style={{ color: '#7fa8d0', fontSize: 28 }}>{source?.uri}</Text>
         </View>
     );
 }

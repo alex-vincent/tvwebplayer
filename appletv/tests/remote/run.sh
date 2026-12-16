@@ -10,7 +10,8 @@ videos="${TMPDIR:-/tmp}/appletv-videos"
 [ -f "$videos/movie.mkv" ] || sh tests/make-test-videos.sh "$videos"
 MOCK_LIBRARY=${MOCK_LIBRARY:-60000} node tests/mock-server.mjs "$videos" 5299 > build/mock.log 2>&1 &
 server=$!
-device=$(xcrun simctl list devices available | grep -m1 "Apple TV 4K (3rd generation) (at 1080p)" | grep -oE '[0-9A-F-]{36}')
+# The newest one: which generations there are depends on the Xcode
+device=$(xcrun simctl list devices available | grep -E "Apple TV 4K .*\(at 1080p\)" | tail -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b > /dev/null
 xcrun simctl install "$device" build/Plexify.app

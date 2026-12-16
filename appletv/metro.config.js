@@ -7,7 +7,7 @@ const shared = path.resolve(__dirname, '../src');
 const shims = path.join(__dirname, 'app/shims');
 const config = getDefaultConfig(__dirname);
 
-const SWAPPED = new Set(['idbStorage', 'urlPolicy', 'vodRelay', 'xmltvParser', 'mkvMsePlayer', 'playability', 'siloPlayback', 'providerRelay']);
+const SWAPPED = new Set(['idbStorage', 'urlPolicy', 'vodRelay', 'xmltvParser', 'mkvMsePlayer', 'playability', 'siloPlayback', 'providerRelay', 'pageVisibility']);
 
 config.watchFolders = [shared];
 config.resolver.resolveRequest = (context, name, platform) => {

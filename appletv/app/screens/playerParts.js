@@ -4,14 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Txt } from '../ui/kit';
 import { color } from '../ui/theme';
 import { keepAwake } from '../native';
-
-const APPLE_PLAYS = /^(m3u8|mp4|m4v|mov)$/i;
-
-/** Which player to start with: Apple's for what it opens (HDR and Dolby reach the TV), VLC's for the rest. */
-export const engineFor = (url, ext) => {
-    const own = /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(String(url).replace(/^https?:\/\/[^/]+/i, ''))?.[1];
-    return APPLE_PLAYS.test(ext || own || '') ? 'av' : 'vlc';
-};
+import { languageLabel } from '../../../src/utils/mkvSubtitles';
 
 /** State of one video: what it's doing, where it is and its tracks, from VideoView's events. */
 export const usePlayback = () => {
@@ -67,8 +60,16 @@ export const Busy = ({ text }) => (
     </View>
 );
 
-// VLC names tracks "Track 1 - [English]" and "Surround 5.1 - [English]"
+// Some tracks are named "Track 1 - [English]" and "Surround 5.1 - [English]"
 const tidy = (label) => String(label || '')
     .replace(/^Track (\d+) - \[(.+)\]$/, '$2')
     .replace(/^(.+) - \[(.+)\]$/, (_, name, lang) => (name.toLowerCase().includes(lang.toLowerCase()) ? name : `${lang} · ${name}`));
-export const trackLabel = (track, i) => tidy(track.label) || track.language || `Track ${i + 1}`;
+// And the engine names those without a name "ENG (srt)", which says less than the language does
+const UNNAMED = /^[a-z]{2,3} \([^)]*\)$/i;
+/** "English", "Spanish · SDH", "Director's commentary". */
+export const trackLabel = (track, i) => {
+    const language = languageLabel(track.language);
+    const name = UNNAMED.test(track.label || '') ? '' : tidy(track.label);
+    const label = name && language && !name.toLowerCase().includes(language.toLowerCase()) ? `${language} · ${name}` : name || language || track.language || `Track ${i + 1}`;
+    return track.forced && !/forced/i.test(label) ? `${label} · Forced` : label;
+};

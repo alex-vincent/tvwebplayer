@@ -8,6 +8,7 @@
  *  - rights:  the channel belongs to a broadcaster outside the US that has the competition (beIN, Canal+)
  */
 import { findProgrammes } from './xmltvParser';
+import { pageHidden } from './pageVisibility';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
 const MINUTE = 60 * 1000;
@@ -730,7 +731,7 @@ export const matchChannels = (games, channels, xmltvData, favorites = []) => {
 const SLICE_MS = 8;
 // One slice per frame, just after the browser draws it (rAF doesn't run in a hidden tab: use a timer there)
 const nextTask = () => new Promise((resolve) => {
-    if (document.hidden) setTimeout(resolve, 0);
+    if (pageHidden()) setTimeout(resolve, 0);
     else requestAnimationFrame(() => setTimeout(resolve, 0));
 });
 

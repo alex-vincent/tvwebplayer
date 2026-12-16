@@ -10,6 +10,7 @@ for key in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion CFBundl
 [ "$(value CFBundleSupportedPlatforms:0)" = "AppleTVOS" ] && echo "ok   platform" || { echo "WRONG platform: $(value CFBundleSupportedPlatforms:0)"; fail=1; }
 binary="$app/$(value CFBundleExecutable)"
 lipo -archs "$binary" | grep -q '^arm64$' && echo "ok   arm64" || { echo "WRONG architectures: $(lipo -archs "$binary")"; fail=1; }
+grep -q PlexAetherFactory "$binary" && echo "ok   video player" || { echo "MISSING AetherEngine, the video player"; fail=1; }
 [ -s "$app/main.jsbundle" ] && echo "ok   JavaScript: $(du -h "$app/main.jsbundle" | cut -f1)" || { echo "MISSING main.jsbundle"; fail=1; }
 [ -f "$app/PrivacyInfo.xcprivacy" ] && echo "ok   privacy manifest" || { echo "MISSING PrivacyInfo.xcprivacy"; fail=1; }
 [ -f "$app/Assets.car" ] && xcrun assetutil --info "$app/Assets.car" | grep -oE '"(Name|AssetType)" : "[^"]*(Icon|Shelf)[^"]*"' | sort | uniq -c

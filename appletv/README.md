@@ -1,6 +1,6 @@
 # Plexify for Apple TV
 
-Live TV with the guide and catch-up, movies, series and search, made for the Apple TV remote. It's a
+Live TV with the guide and catch-up, sports, radio, movies, series and search, made for the Apple TV remote. It's a
 separate app from the website, but shares its code for providers, media servers, the library and watch
 history (`../src`).
 
@@ -58,8 +58,10 @@ In the browser, the arrow keys are the remote, Enter is its middle and Esc is Ba
 
 - `app/screens`: the pages. `app/ui`: focus, buttons, cards. `app/data`: the library, guide and rows.
 - `app/shims`: Apple TV versions of the website's browser-only modules, swapped in by `metro.config.js`.
-- `modules/plexify-tv`: the native part. `AVEngine` (Apple's player) handles HLS and MP4, with HDR and Dolby passed to the TV.
-  `VLCEngine` handles everything else: MKV, MPEG-TS, DTS. A video one can't open is tried in the other.
+- `modules/plexify-tv`: the native part. [AetherEngine](https://github.com/superuser404notfound/AetherEngine) plays everything
+  (`app/AetherPlayback.swift`), radio included, with HDR and Dolby passed to the TV and broadcast TV deinterlaced. Don't add VLC
+  beside it: each brings its own FFmpeg, and they clash.
+- `plugins/aether-engine.js` adds AetherEngine to the generated Xcode project, and pins its version. It needs Xcode 27 and tvOS 17.4.
 - tvOS may empty the app's storage. Logins, favorites and watch history are kept where it can't; channels and guides load again.
 
 Commits with `[simulator]` in the message build the app on a Mac and go through it with the remote in an Apple TV simulator

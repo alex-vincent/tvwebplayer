@@ -20,12 +20,13 @@ const pick = (state, keys) => Object.fromEntries(keys.filter((k) => state[k] !==
 const KEPT = {
     'iptv-player-storage': {
         secrets: ['playlists', 'activePlaylistId', 'xtreamCredentials', 'stalkerCredentials', 'customEpgUrl'],
-        plain: ['favorites', 'hiddenGroups', 'groupOrder', 'radioFavorites'],
+        plain: ['favorites', 'hiddenGroups', 'groupOrder', 'radioFavorites', 'radioRecent'],
     },
     'iptv-vod': {
         secrets: ['mediaServers', 'stremioAddons'],
-        plain: ['playlistId', 'progress', 'myList', 'hiddenResume', 'discover', 'betterPosters', 'vodEnabled'],
+        plain: ['playlistId', 'progress', 'myList', 'hiddenResume', 'discover', 'betterPosters', 'vodEnabled', 'sportsEnabled', 'radioEnabled'],
     },
+    'iptv-sports': { secrets: [], plain: ['followed', 'hiddenLeagues', 'hiddenGames'] },
 };
 const PLAIN_MAX = 180 * 1024; // of the 500 KB Apple allows the whole app
 

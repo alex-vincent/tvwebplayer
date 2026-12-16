@@ -18,5 +18,7 @@ export const size = { title: 56, heading: 38, body: 29, small: 25, tiny: 21 };
 /** Apple's margins that every TV shows in full. */
 export const SAFE_X = 80;
 export const SAFE_Y = 56;
+/** Where the channel being watched plays over the guide: in the corner, beside the tabs. */
+export const PREVIEW = { top: SAFE_Y, right: SAFE_X, width: 420, height: 236 };
 export const POSTER_W = 220;
 export const POSTER_H = 330;

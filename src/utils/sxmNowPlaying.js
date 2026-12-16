@@ -13,6 +13,7 @@
  * also slims the 1.4 MB feed down to a few kB.
  */
 import { isElectron } from './urlPolicy.js';
+import { onPageVisibility, pageHidden } from './pageVisibility.js';
 
 export const SXM_FEED_URL = 'https://xmplaylist.com/api/feed';
 
@@ -64,6 +65,7 @@ let version = 0;
 const listeners = new Set();
 let users = 0;
 let timer = null;
+let stopWatching = null;
 let inFlight = null;
 let nextAt = 0; // when the copy we have goes stale, so it's worth asking again
 
@@ -77,7 +79,7 @@ const download = async () => {
 };
 
 const refresh = () => {
-    if (inFlight || document.hidden || Date.now() < nextAt) return inFlight;
+    if (inFlight || pageHidden() || Date.now() < nextAt) return inFlight;
     nextAt = Date.now() + RETRY_MS; // if it fails
     inFlight = download()
         .then(({ next, fresh }) => {
@@ -97,27 +99,27 @@ const refresh = () => {
 const tick = () => {
     clearTimeout(timer);
     timer = null;
-    if (!users || document.hidden) return; // onVisible picks it up again
+    if (!users || pageHidden()) return; // onVisible picks it up again
     Promise.resolve(refresh()).finally(() => {
-        if (!users || document.hidden || inFlight) return;
+        if (!users || pageHidden() || inFlight) return;
         clearTimeout(timer);
         timer = setTimeout(tick, Math.max(nextAt - Date.now(), 1000));
     });
 };
 
-const onVisible = () => { if (!document.hidden) tick(); };
+const onVisible = () => { if (!pageHidden()) tick(); };
 
 /** Starts keeping the feed fresh; the returned function stops it (once nothing else needs it). */
 export const startSxmNowPlaying = () => {
     if (users++ === 0) {
         tick();
-        document.addEventListener('visibilitychange', onVisible);
+        stopWatching = onPageVisibility(onVisible);
     }
     return () => {
         if (--users > 0) return;
         clearTimeout(timer);
         timer = null;
-        document.removeEventListener('visibilitychange', onVisible);
+        stopWatching?.();
     };
 };
 
