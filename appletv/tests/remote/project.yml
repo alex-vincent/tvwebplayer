@@ -1,18 +1,22 @@
 # Presses the remote's buttons in the simulator. Made into an Xcode project by XcodeGen (see run.sh).
 name: Remote
 options: { bundleIdPrefix: com.tvwebplayer.test }
-settings: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO, SWIFT_VERSION: 5.9 }
+settings: { CODE_SIGNING_ALLOWED: NO, SWIFT_VERSION: 5.9 }
 targets:
   Host:
     type: application
     platform: tvOS
     deploymentTarget: "17.0"
     sources: [Host]
+    settings: { GENERATE_INFOPLIST_FILE: YES }
   RemoteTests:
     type: bundle.ui-testing
     platform: tvOS
     deploymentTarget: "17.0"
     sources: [Tests]
+    info:
+      path: Tests/Info.plist
+      properties: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: true } }
     dependencies: [{ target: Host }]
 schemes:
   Remote:

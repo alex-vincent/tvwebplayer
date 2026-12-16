@@ -55,8 +55,8 @@ export const useControls = (keep, ms = 5000) => {
 export const Shade = () => (
     <LinearGradient
         pointerEvents="none"
-        colors={['transparent', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.9)']}
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 480 }}
+        colors={['transparent', 'rgba(0,0,0,0.72)', 'rgba(0,0,0,0.92)']}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 560 }}
     />
 );
 

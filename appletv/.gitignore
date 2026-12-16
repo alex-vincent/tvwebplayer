@@ -7,3 +7,4 @@ expo-env.d.ts
 tests/remote/*.xcodeproj
 tests/swift/.build/
 tests/swift/Sources/Guide/GuideParser.swift
+tests/remote/Tests/Info.plist

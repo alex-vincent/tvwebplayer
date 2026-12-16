@@ -49,7 +49,42 @@ final class RemoteTests: XCTestCase {
         press(.select)
         wait(3)
         picture("phone")
-        press(.menu)
+        let texts = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        let address = texts.first { $0.range(of: #"^[0-9.]+:[0-9]+$"#, options: .regularExpression) != nil } ?? ""
+        let code = texts.first { $0.range(of: #"^[0-9]{6}$"#, options: .regularExpression) != nil } ?? ""
+        print("FOCUS phone page: \(ask("http://\(address)/").prefix(60).replacingOccurrences(of: "\n", with: " "))")
+        let wrong = #"{"kind":"xtream","values":{"url":"http://localhost:5299","user":"test","pass":"wrong"}}"#
+        print("FOCUS phone, wrong code: \(ask("http://\(address)/setup", wrong, code: "000000"))")
+        print("FOCUS phone, wrong password: \(ask("http://\(address)/setup", wrong, code: code))")
+        print("FOCUS phone, right: \(ask("http://\(address)/setup", wrong.replacingOccurrences(of: "wrong", with: "test"), code: code))")
+        wait(1)
+        picture("phone-added")
+        press(.select)
+        wait(4)
+        picture("phone-done")
+    }
+
+    /// What the TV answers a phone.
+    private func ask(_ url: String, _ body: String? = nil, code: String = "") -> String {
+        guard let url = URL(string: url) else { return "no address" }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = Data(body.utf8)
+            request.setValue(code, forHTTPHeaderField: "X-Setup-Code")
+        }
+        var answer = "nothing"
+        let done = expectation(description: "answer")
+        URLSession.shared.dataTask(with: request) { data, _, error in
+            answer = data.map { String(decoding: $0, as: UTF8.self) } ?? "\(error!)"
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 20)
+        return answer
+    }
+
+    func test0Typing() {
+        launch(nil)
         press(.down)
         press(.select)
         wait(1)
@@ -143,10 +178,10 @@ final class RemoteTests: XCTestCase {
         wait(6)
         press(.menu)
         wait(1)
-        press(.down, 3)
+        press(.down, 4)
         picture("fourth-channel")
         press(.select)
-        wait(16)
+        wait(22)
         picture("off-air")
         press(.right)
         press(.select)
@@ -171,7 +206,6 @@ final class RemoteTests: XCTestCase {
         wait(9)
         picture("playing-2nd")
         press(.menu)
-        press(.menu)
         wait(1)
         press(.menu)
         wait(2)
@@ -191,7 +225,56 @@ final class RemoteTests: XCTestCase {
         picture("controls")
         press(.select)
         wait(1)
-        picture("tracks")
+        picture("subtitles")
+        press(.down)
+        press(.select)
+        wait(3)
+        picture("subtitle-on")
+        press(.right)
+        press(.select)
+        wait(1)
+        picture("audio")
+        press(.down)
+        press(.select)
+        wait(2)
+        picture("audio-changed")
+        wait(5)
+        press(.menu)
+        wait(1)
+        picture("title-resume")
+        press(.select)
+        wait(7)
+        picture("resumed")
+    }
+
+    func test5Episodes() {
+        launch()
+        press(.right, 2)
+        wait(6)
+        press(.down)
+        press(.select)
+        wait(4)
+        press(.select)
+        wait(8)
+        picture("episode")
+        press(.select)
+        press(.down)
+        press(.right, 2)
+        picture("next-button")
+        press(.select)
+        wait(8)
+        picture("next-episode")
+        press(.right, 11) // to the end
+        wait(9)
+        picture("ended")
+        wait(14)
+        picture("went-on")
+        press(.menu, 2)
+        wait(1)
+        press(.menu)
+        wait(2)
+        press(.up, 3)
+        picture("continue-watching")
     }
 
     func test4Rest() {
