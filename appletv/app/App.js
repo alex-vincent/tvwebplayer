@@ -86,6 +86,7 @@ const Tabs = () => {
                         label={t.title}
                         // The page changes as the focus settles on its tab
                         onFocus={() => { clearTimeout(timer.current); if (t.id !== tab) timer.current = setTimeout(() => pick(t.id), 250); }}
+                        onBlur={() => clearTimeout(timer.current)}
                         onPress={() => pick(t.id)}
                         style={(f) => ({ paddingHorizontal: 34, paddingVertical: 14, borderRadius: 40, backgroundColor: f ? color.focus : t.id === tab ? 'rgba(255,255,255,0.14)' : 'transparent' })}
                     >

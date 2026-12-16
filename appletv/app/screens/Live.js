@@ -293,6 +293,7 @@ export const Live = () => {
                                 selected={item === group}
                                 // Its channels show as the focus settles on it
                                 onFocus={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setGroup(item), 350); }}
+                                onBlur={() => clearTimeout(timer.current)}
                                 onPress={() => { clearTimeout(timer.current); setGroup(item); }}
                             />
                         )}

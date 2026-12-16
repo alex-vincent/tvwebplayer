@@ -28,8 +28,10 @@ export const Layer = ({ active, hidden = false, style, children }) => {
         const back = active && !was.current;
         was.current = active;
         if (!back) return undefined;
-        // Once the page above is gone and this one takes focus again
-        const t = setTimeout(() => focusNode(last.current), 60);
+        // Noted now: with the page above gone, tvOS puts the focus on something of its own choosing, which
+        // would be taken for the last place
+        const place = last.current;
+        const t = setTimeout(() => focusNode(place), 60);
         return () => clearTimeout(t);
     }, [active]);
     return (
