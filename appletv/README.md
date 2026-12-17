@@ -1,4 +1,4 @@
-# Plexify for Apple TV
+# TVWebplayer for Apple TV
 
 Live TV with the guide and catch-up, sports, radio, movies, series and search, made for the Apple TV remote. It's a
 separate app from the website, but shares its code for providers, media servers, the library and watch
@@ -10,13 +10,13 @@ You need a paid Apple Developer account. Builds are made on GitHub's Macs, so yo
 
 **1. Register the app's id.** At [developer.apple.com → Identifiers](https://developer.apple.com/account/resources/identifiers/list)
 press **+**, choose **App IDs → App**, and enter:
-- Description: `Plexify Apple TV`
+- Description: `TVWebplayer Apple TV`
 - Bundle ID (Explicit): `com.tvwebplayer.appletv`
 
 Leave the capabilities as they are. If that id is taken, choose another and add it in step 4.
 
 **2. Create the app.** At [App Store Connect → Apps](https://appstoreconnect.apple.com/apps) press **+ → New App**: platform **tvOS**,
-any free name (names are unique across the App Store), the bundle id from step 1, and any SKU, such as `plexify-appletv`.
+any free name (names are unique across the App Store), the bundle id from step 1, and any SKU, such as `tvwebplayer`.
 
 **3. Make a key for uploads.** At [App Store Connect → Users and Access → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api)
 press **+** to generate a **Team key** with **Admin** access (signing needs Admin). Download the `.p8` file: Apple only offers it once.
@@ -31,7 +31,6 @@ Note its **Key ID** and the **Issuer ID** above the list.
 | Secrets | `APPSTORE_KEY` | everything in the `.p8` file, opened in Notepad |
 | Variables | `APPLE_TEAM_ID` | from [developer.apple.com → Membership details](https://developer.apple.com/account#MembershipDetailsCard) |
 | Variables | `APPLETV_BUNDLE_ID` | only if you chose another id in step 1 |
-| Variables | `APPLETV_APP_NAME` | only to show another name under the icon |
 
 **5. Send a build.** Push a tag that starts with `appletv-`, a new one each time:
 

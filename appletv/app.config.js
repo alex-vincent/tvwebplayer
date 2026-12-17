@@ -5,7 +5,8 @@ const bundleIdentifier = process.env.APPLETV_BUNDLE_ID || 'com.tvwebplayer.apple
 const buildNumber = process.env.APPLETV_BUILD_NUMBER || '1';
 
 module.exports = {
-    name: process.env.APPLETV_APP_NAME || 'Plexify',
+    // Names the Xcode project, which the build scripts expect. People see CFBundleDisplayName below
+    name: 'Plexify',
     slug: 'plexify-appletv',
     version: require('./package.json').version,
     platforms: ['ios', 'web'],
@@ -14,6 +15,8 @@ module.exports = {
         bundleIdentifier,
         buildNumber,
         infoPlist: {
+            CFBundleDisplayName: 'TVWebplayer',
+            CFBundleName: 'TVWebplayer',
             ITSAppUsesNonExemptEncryption: false,
             // Many providers only have http:// addresses. On its own: with NSAllowsLocalNetworking beside it, this is ignored
             NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },

@@ -12,7 +12,7 @@ const load = () => {
         console.error('Could not start:', err?.message, err?.stack);
         return () => (
             <View style={{ flex: 1, backgroundColor: '#111', padding: 120, justifyContent: 'center' }}>
-                <Text style={{ color: '#fff', fontSize: 44, fontWeight: '600' }}>Plexify couldn&apos;t start</Text>
+                <Text style={{ color: '#fff', fontSize: 44, fontWeight: '600' }}>TVWebplayer couldn&apos;t start</Text>
                 <Text style={{ color: '#bbb', fontSize: 26, marginTop: 24 }}>{String(err?.message || err)}</Text>
             </View>
         );

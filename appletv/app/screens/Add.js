@@ -28,9 +28,9 @@ export const AddMenu = ({ welcome = false }) => (
     <View style={{ flex: 1, backgroundColor: color.bg, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 160, gap: 120 }}>
         <View style={{ flex: 1 }}>
             <Icon name="tv" s={90} />
-            <Txt s="title" bold style={{ marginTop: 20 }}>{welcome ? 'Welcome to Plexify' : 'Add a source'}</Txt>
+            <Txt s="title" bold style={{ marginTop: 20 }}>{welcome ? 'Welcome to TVWebplayer' : 'Add a source'}</Txt>
             <Txt c={color.subtle} style={{ marginTop: 12, lineHeight: 42 }}>
-                {welcome ? 'Add your own playlist or media server to start watching. Plexify doesn\'t come with any channels.' : 'Playlists bring channels. Media servers bring movies and series.'}
+                {welcome ? 'Add your own playlist or media server to start watching. TVWebplayer doesn\'t come with any channels.' : 'Playlists bring channels. Media servers bring movies and series.'}
             </Txt>
         </View>
         <View style={{ width: 800 }}>
