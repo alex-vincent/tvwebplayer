@@ -1,7 +1,7 @@
 /**
  * What TMDB says about titles and episodes, laid over what the provider says: better descriptions and pictures.
  * To ask little of it: one request for a title and one for a season, only for those being looked at, kept a week on
- * this Apple TV. Without a key of its own the app asks through the website (/api/tmdb), whose cache answers most.
+ * this Apple TV. The app asks TMDB directly with the key it's built with; without one, through the website (/api/tmdb).
  */
 import { useEffect, useState } from 'react';
 import { regionOf, tmdbFetch } from '../../../src/utils/discovery';
@@ -52,17 +52,17 @@ const ask = async (path, extras) => {
 const kept = (path, read, extras) => {
     if (memory.has(path)) return memory.get(path);
     const promise = (async () => {
-        const saved = await idbGet(`tmdb2|${path}`).catch(() => null);
+        const saved = await idbGet(`tmdb3|${path}`).catch(() => null);
         // Without its extras it's asked for again sooner
         if (saved && Date.now() - saved.at < (extras && saved.value && !saved.value.full ? DAY_MS : KEEP_MS)) return saved.value;
         if (Date.now() < restUntil) { memory.delete(path); return saved?.value ?? null; }
         try {
             const value = read(await inTurn(() => ask(path, extras)));
-            idbSet(`tmdb2|${path}`, { at: Date.now(), value }).catch(() => {});
+            idbSet(`tmdb3|${path}`, { at: Date.now(), value }).catch(() => {});
             return value;
         } catch (err) {
             if (err.status === 404) {
-                idbSet(`tmdb2|${path}`, { at: Date.now(), value: null }).catch(() => {});
+                idbSet(`tmdb3|${path}`, { at: Date.now(), value: null }).catch(() => {});
                 return null;
             }
             if (/429/.test(err.message)) restUntil = Date.now() + REST_MS;

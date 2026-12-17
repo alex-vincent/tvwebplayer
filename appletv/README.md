@@ -29,6 +29,7 @@ Note its **Key ID** and the **Issuer ID** above the list.
 | Secrets | `APPSTORE_KEY_ID` | the Key ID |
 | Secrets | `APPSTORE_ISSUER_ID` | the Issuer ID |
 | Secrets | `APPSTORE_KEY` | everything in the `.p8` file, opened in Notepad |
+| Secrets | `TMDB_API_KEY` | a [TMDB](https://www.themoviedb.org/settings/api) API key or read access token, for descriptions, logos and cast |
 | Variables | `APPLE_TEAM_ID` | from [developer.apple.com → Membership details](https://developer.apple.com/account#MembershipDetailsCard) |
 | Variables | `APPLETV_BUNDLE_ID` | only if you chose another id in step 1 |
 
@@ -52,6 +53,9 @@ cd appletv; npm install
 node tests/mock-server.mjs C:\path\to\test-videos   # a made-up provider on port 5299; any login works
 npm run web                                         # the screens in a desktop browser, with pretend video
 ```
+
+For TMDB's details, put `TMDB_API_KEY=…` in `appletv/.env.local` (not committed). It's built into the app, which asks TMDB
+directly; anyone with the app could dig it out. Without a key the app asks through the website.
 
 In the browser, the arrow keys are the remote, Enter is its middle and Esc is Back.
 
