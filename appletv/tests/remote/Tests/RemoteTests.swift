@@ -366,6 +366,7 @@ final class RemoteTests: XCTestCase {
         press(.menu)
         wait(4)
         picture("found")
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, "no", "Back closed the keyboard and the box lost what was typed")
         press(.down)
         picture("found-focus")
         press(.menu)

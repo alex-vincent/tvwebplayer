@@ -178,13 +178,18 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
     const layer = useLayer();
     const input = useRef(null);
     const [preferred] = useState(!!first && layer.active);
+    // Back closes the TV's keyboard as a cancel: the box goes back to what it had, without saying so. Given nothing
+    // and then the words again, it shows them.
+    const [emptied, setEmptied] = useState(false);
+    useEffect(() => { if (emptied) setEmptied(false); }, [emptied]);
     return (
         <View style={{ marginBottom: 22 }}>
             {title ? <Txt s="small" c={color.muted} style={{ marginBottom: 8 }}>{title}</Txt> : null}
             <TextInput
                 ref={input}
-                value={value}
+                value={emptied ? '' : value}
                 onChangeText={onChangeText}
+                onEndEditing={(e) => { if (e.nativeEvent.text !== value) setEmptied(true); }}
                 onSubmitEditing={onSubmit}
                 secureTextEntry={secure}
                 placeholder={placeholder}
