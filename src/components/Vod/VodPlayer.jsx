@@ -26,6 +26,7 @@ import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
 import { savedVolume, saveVolume } from '../../utils/videoVolume';
+import { pipSupported, togglePip as togglePipFor, useAutoPip } from '../../utils/pip';
 
 const CONTROLS_HIDE_DELAY = 1500;
 const TOUCH_HIDE_DELAY = 3500; // longer after a tap: a finger has to travel to the button
@@ -1041,12 +1042,8 @@ const VodPlayer = ({ item, mini = false }) => {
         }
     }, []);
 
-    const togglePip = useCallback(async () => {
-        try {
-            if (document.pictureInPictureElement) await document.exitPictureInPicture();
-            else await videoRef.current?.requestPictureInPicture();
-        } catch { /* not available */ }
-    }, []);
+    const togglePip = useCallback(() => togglePipFor(videoRef.current), []);
+    useAutoPip(videoRef);
 
     /* ---------- Subtitles from Stremio addons ---------- */
 
@@ -1174,7 +1171,6 @@ const VodPlayer = ({ item, mini = false }) => {
         { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
 
-    const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const controlsVisible = showControls || !playingNow || !!error || countdown != null || subMenuOpen || sourcesOpen || casting;
     usePublishControls(controlsVisible, mini);
     const playedPct = duration ? (Math.min(position, duration) / duration) * 100 : 0;

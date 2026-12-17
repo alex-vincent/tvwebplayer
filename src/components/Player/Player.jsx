@@ -16,6 +16,7 @@ import { CastButton, CastingOverlay, castStatus } from '../Shared/Cast';
 import { useCasting, castControls, useCast } from '../../utils/cast';
 import { useSeekDrag } from '../../utils/useSeekDrag';
 import { savedVolume, saveVolume } from '../../utils/videoVolume';
+import { pipSupported, togglePip as togglePipFor, useAutoPip } from '../../utils/pip';
 import { zapBy, zapBack, canZapBack } from '../../utils/zap';
 import {
     Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -536,15 +537,8 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         }
     }, [fullscreenTargetRef]);
 
-    const togglePip = useCallback(async () => {
-        const video = videoRef.current;
-        try {
-            if (document.pictureInPictureElement) await document.exitPictureInPicture();
-            else await video?.requestPictureInPicture();
-        } catch {
-            // PiP unavailable for this stream/browser
-        }
-    }, []);
+    const togglePip = useCallback(() => togglePipFor(videoRef.current), []);
+    useAutoPip(videoRef);
 
     const selectAudioTrack = useCallback((id) => {
         if (hlsRef.current) hlsRef.current.audioTrack = id;
@@ -611,7 +605,6 @@ const Player = ({ channel, fullscreenTargetRef, docked = false, bare = false, mi
         { togglePlay, toggleMute, setVolume: setVolumeTo, retry: () => setReloadKey((k) => k + 1), togglePip, seekTo },
     );
 
-    const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     // Docked too: this is the only place to switch between a game's channels
     const showStreams = !!streams && streams.channels.length > 1;
     const controlsVisible = showControls || !playingNow || !!error || casting || audioMenuOpen || infoOpen || (showStreams && streamsMenuOpen);
