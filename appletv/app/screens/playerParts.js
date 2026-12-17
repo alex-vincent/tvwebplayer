@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Txt } from '../ui/kit';
 import { color } from '../ui/theme';
 import { keepAwake } from '../native';
 import { languageLabel } from '../../../src/utils/mkvSubtitles';
+import ActivityIndicator from '../ui/ActivityIndicator';
 
 /** State of one video: what it's doing, where it is and its tracks, from VideoView's events. */
 export const usePlayback = () => {

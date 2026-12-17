@@ -1,6 +1,6 @@
 /** Radio: the playlist's stations, and the page of the one that's on, with its song and lyrics. */
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
 import { genreLabel } from '../../../src/utils/siriusxm';
@@ -11,6 +11,7 @@ import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { genresText, playStation, songOn, stepStation, useRadioStatus, useStationDetails, useStations } from '../data/radio';
 import { songAt } from '../data/listen';
 import { nav } from '../nav';
+import ActivityIndicator from '../ui/ActivityIndicator';
 
 const COLUMNS = 6;
 const GAP = 26;

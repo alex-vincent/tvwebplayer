@@ -29,8 +29,12 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.ui.PlayerView
+import androidx.media3.common.VideoSize
 import androidx.media3.ui.SubtitleView
+import android.view.Gravity
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 
 /**
  * The TV's own decoders, through Media3: HLS, DASH, MPEG-TS, MP4 and MKV, with HDR and surround sound passed to the TV.
@@ -41,7 +45,11 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
   override var listener: PlaybackListener? = null
 
   private var player: ExoPlayer? = null
-  private var view: PlayerView? = null
+  private var view: FrameLayout? = null
+  private var frame: AspectRatioFrameLayout? = null
+  private var picture: View? = null
+  private var subtitleView: SubtitleView? = null
+  private var compact = false
   private val handler = Handler(Looper.getMainLooper())
   private var wantsToPlay = true
   private var finished = false
@@ -60,19 +68,50 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
   }
 
   override fun start(container: ViewGroup) {
-    val view = PlayerView(context).apply {
-      useController = false
-      setShutterBackgroundColor(Color.BLACK)
-      setKeepContentOnPlayerReset(false)
-      resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    val match = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    val view = FrameLayout(context).apply {
+      setBackgroundColor(Color.BLACK)
       isFocusable = false
       descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-      layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+      layoutParams = match
     }
-    styleSubtitles(view.subtitleView)
+    val frame = AspectRatioFrameLayout(context).apply {
+      resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+      layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
+    }
+    val subtitles = SubtitleView(context).apply { layoutParams = match }
+    styleSubtitles(subtitles)
+    view.addView(frame)
+    view.addView(subtitles)
     container.addView(view)
     this.view = view
+    this.frame = frame
+    this.subtitleView = subtitles
     open(request.startAt)
+  }
+
+  /** The surface the picture is drawn on: see PlaybackEngine.setCompact. */
+  private fun attachPicture() {
+    val frame = frame ?: return
+    val player = player ?: return
+    val old = picture
+    val next: View = if (compact) TextureView(context) else SurfaceView(context)
+    next.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    frame.addView(next, 0)
+    if (next is TextureView) player.setVideoTextureView(next) else player.setVideoSurfaceView(next as SurfaceView)
+    old?.let { frame.removeView(it) }
+    picture = next
+    relayout()
+  }
+
+  private fun relayout() {
+    view?.let(::layOut)
+  }
+
+  override fun setCompact(compact: Boolean) {
+    if (compact == this.compact && picture != null) return
+    this.compact = compact
+    attachPicture()
   }
 
   private fun open(at: Double) {
@@ -106,8 +145,20 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
       .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
       .build()
     this.player = player
-    view?.player = player
     player.addListener(events)
+    player.addListener(object : Player.Listener {
+      override fun onVideoSizeChanged(size: VideoSize) {
+        if (size.width > 0 && size.height > 0) {
+          frame?.setAspectRatio(size.width * size.pixelWidthHeightRatio / size.height)
+          relayout()
+        }
+      }
+      override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+        subtitleView?.setCues(cueGroup.cues)
+      }
+    })
+    picture = null
+    attachPicture()
 
     val item = MediaItem.Builder().setUri(Uri.parse(request.uri)).setSubtitleConfigurations(subtitles)
     if (asHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -321,7 +372,7 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
 
   override fun liftSubtitles(share: Double) {
     lift = share
-    view?.subtitleView?.setBottomPaddingFraction((0.06 + share).toFloat())
+    subtitleView?.setBottomPaddingFraction((0.06 + share).toFloat())
   }
 
   private fun release() {
@@ -329,7 +380,7 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
     player?.removeListener(events)
     player?.release()
     player = null
-    view?.player = null
+    subtitleView?.setCues(emptyList())
   }
 
   override fun stop() {
@@ -337,6 +388,9 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
     release()
     view?.let { (it.parent as? ViewGroup)?.removeView(it) }
     view = null
+    frame = null
+    picture = null
+    subtitleView = null
   }
 
   companion object {

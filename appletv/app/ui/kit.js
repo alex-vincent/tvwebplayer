@@ -1,10 +1,11 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 import { color, size } from './theme';
 import { useLayer } from './layers';
 import { useRemote } from './remote';
 import { showKeyboard } from '../native';
+import ActivityIndicator from './ActivityIndicator';
 
 /* ---------- Text ---------- */
 

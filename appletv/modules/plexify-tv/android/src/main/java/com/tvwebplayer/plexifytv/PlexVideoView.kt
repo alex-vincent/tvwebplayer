@@ -70,23 +70,26 @@ class PlexVideoView(context: Context, appContext: AppContext) : ExpoView(context
     next.listener = this
     engine = next
     if (paused) next.pause()
+    next.setCompact(compact)
     next.start(box)
     next.liftSubtitles(subtitleLift)
   }
 
-  // React Native lays out its own views; the players' views need a pass of their own
-  override fun requestLayout() {
-    super.requestLayout()
-    post(measureAndLayout)
-  }
-
-  private val measureAndLayout = Runnable {
-    measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
-    layout(left, top, right, bottom)
-  }
-
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-    box.layout(0, 0, r - l, b - t)
+    val w = r - l
+    val h = b - t
+    // React Native sets this view's size without measuring what's inside, which the players' views need
+    box.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    box.layout(0, 0, w, h)
+    updateCompact()
+  }
+
+  /** Smaller than most of the screen: in the guide's corner. */
+  private val compact: Boolean
+    get() = width > 0 && width < resources.displayMetrics.widthPixels * 0.8
+
+  private fun updateCompact() {
+    if (width > 0) engine?.setCompact(compact)
   }
 
   override fun onAttachedToWindow() {

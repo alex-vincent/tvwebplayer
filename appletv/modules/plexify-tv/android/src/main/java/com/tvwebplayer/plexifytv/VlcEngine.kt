@@ -40,9 +40,10 @@ class VlcEngine(private val context: Context, private val request: PlaybackReque
     this.layout = layout
     val player = MediaPlayer(library(context))
     this.player = player
-    player.attachViews(layout, null, true, false)
+    player.attachViews(layout, null, true, compact)
     player.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
     player.setEventListener(events)
+    layOut(layout)
 
     val media = Media(library(context), Uri.parse(request.uri))
     media.setHWDecoderEnabled(true, false)
@@ -72,10 +73,12 @@ class VlcEngine(private val context: Context, private val request: PlaybackReque
       MediaPlayer.Event.Buffering -> if (opened && event.buffering < 100f) listener?.onState(this, PlaybackState.BUFFERING, null)
         else if (opened) listener?.onState(this, if (player?.isPlaying == true) PlaybackState.PLAYING else PlaybackState.PAUSED, null)
       MediaPlayer.Event.Playing -> {
+        layout?.let(::layOut)
         opened = true
         listener?.onState(this, PlaybackState.PLAYING, null)
       }
       MediaPlayer.Event.Paused -> listener?.onState(this, PlaybackState.PAUSED, null)
+      MediaPlayer.Event.Vout -> layout?.let(::layOut) // its picture's size is known
       MediaPlayer.Event.TimeChanged -> position = event.timeChanged / 1000.0
       MediaPlayer.Event.LengthChanged -> length = event.lengthChanged / 1000.0
       MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> reportTracks()
@@ -134,6 +137,19 @@ class VlcEngine(private val context: Context, private val request: PlaybackReque
 
   override fun addSubtitle(uri: String) {
     player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)
+  }
+
+  private var compact = false
+
+  override fun setCompact(compact: Boolean) {
+    if (compact == this.compact) return
+    this.compact = compact
+    val player = player ?: return
+    val layout = layout ?: return
+    player.detachViews()
+    player.attachViews(layout, null, true, compact)
+    player.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+    layOut(layout)
   }
 
   override fun liftSubtitles(share: Double) {
