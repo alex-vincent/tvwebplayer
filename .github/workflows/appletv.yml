@@ -32,6 +32,8 @@ env:
   EXPO_TV: 1
   EXPO_NO_TELEMETRY: 1
   CI: 1
+  # Built into the app, which asks TMDB directly. Without it, it asks through the website
+  TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
 jobs:
   check:

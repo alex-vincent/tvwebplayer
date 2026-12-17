@@ -19,8 +19,6 @@ const Section = ({ title, children }) => (
     </View>
 );
 
-const confirm = (title, action, text, run) => nav.menu(title, [{ title: 'Cancel' }, { title: action, danger: true, icon: 'trash', onPress: run }], text);
-
 const ago = (ms, now) => {
     const minutes = Math.round((now - ms) / 60000);
     if (minutes < 2) return 'just now';
@@ -55,7 +53,7 @@ export const Settings = () => {
         { title: 'Reload its channels', icon: 'back', onPress: () => run(p.id, 'Loading channels…', () => reloadPlaylist(p.id)) },
         {
             title: 'Remove', icon: 'trash', danger: true,
-            onPress: () => confirm(`Remove ${playlistName(p)}?`, 'Remove', 'Its channels and favorites go from this Apple TV.', () => run(p.id, 'Removing…', () => removePlaylist(p.id))),
+            onPress: () => nav.confirm(`Remove ${playlistName(p)}?`, 'Remove', 'Its channels and favorites go from this Apple TV.', () => run(p.id, 'Removing…', () => removePlaylist(p.id))),
         },
     ].filter(Boolean));
     const serverMenu = (s) => {
@@ -64,7 +62,7 @@ export const Settings = () => {
             { title: s.off ? 'Turn on' : 'Turn off', detail: s.off ? '' : 'Keeps its sign-in, hides its titles', onPress: () => setMediaServerOn(s.id, !!s.off) },
             {
                 title: 'Remove', icon: 'trash', danger: true,
-                onPress: () => confirm(`Remove ${s.name || SERVER_KINDS[s.kind]}?`, 'Remove', 'This Apple TV signs out of it.', () => {
+                onPress: () => nav.confirm(`Remove ${s.name || SERVER_KINDS[s.kind]}?`, 'Remove', 'This Apple TV signs out of it.', () => {
                     (s.kind === 'silo' ? signOutSilo : signOutJellyfin)(s);
                     forgetSavedCatalogs(s);
                     removeMediaServer(s.id);
@@ -113,10 +111,10 @@ export const Settings = () => {
             <Section title="Movies and series">
                 <ListRow
                     icon="trash" title="Clear watch history"
-                    onPress={() => confirm('Clear watch history?', 'Clear', 'Continue watching and watched marks go from this Apple TV.', () => useVodStore.getState().clearProgress())}
+                    onPress={() => nav.confirm('Clear watch history?', 'Clear', 'Continue watching and watched marks go from this Apple TV.', () => useVodStore.getState().clearProgress())}
                 />
             </Section>
-            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>Plexify for Apple TV {appVersion}. Movie lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist, lyrics from LRCLIB. Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).</Txt>
+            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>TVWebplayer for Apple TV {appVersion}. Movie and series details, lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist, lyrics from LRCLIB. Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).</Txt>
         </ScrollView>
     );
 };

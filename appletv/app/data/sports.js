@@ -1,8 +1,10 @@
 /** The day's games and the channels showing them, like the website's SportsView.jsx. */
 import { useEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
 import { useStore, selectVisibleChannels } from '../../../src/store/useStore';
 import { useSportsStore } from '../../../src/store/useSportsStore';
-import { DAY, fetchAhead, fetchDay, followedLeagues, isSoccer, isTennis, matchChannelsAsync, replayWindow } from '../../../src/utils/sports';
+import { useVodStore } from '../../../src/store/useVodStore';
+import { DAY, fetchAhead, fetchDay, followedLeagues, isSoccer, isTennis, matchChannels, matchChannelsAsync, replayWindow } from '../../../src/utils/sports';
 import { replayChannel } from '../../../src/utils/catchup';
 
 const MINUTE = 60 * 1000;
@@ -69,46 +71,81 @@ export const watchOn = (game, matches, now) => {
 
 /* ---------- Loading ---------- */
 
-// Finding the games on a big playlist takes a moment, so the last result is kept for coming back to the tab
-const lastMatch = {};
+// Slot ('day' or 'teams') -> { key, channels, guide, favorites, result }: the channels showing a set of games, and what
+// they were found with. Finding them on a big playlist takes a moment, so it's kept for coming back to the tab.
+const useFound = create(() => ({}));
+const looking = {}; // slot -> the search going on for it, the same plus its controller
+
+// Only needed again when the games change, not at every score
+const keyOf = (games) => games.map((g) => g.id).join(',');
+const alike = (a, b) => !!a && a.key === b.key && a.channels === b.channels && a.guide === b.guide && a.favorites === b.favorites;
+
+const find = async (slot, games) => {
+    const s = useStore.getState();
+    const job = { key: keyOf(games), channels: selectVisibleChannels(s), guide: s.xmltvData, favorites: s.favorites };
+    if (!job.key || alike(looking[slot], job) || alike(useFound.getState()[slot], job)) return;
+    looking[slot]?.controller.abort();
+    looking[slot] = { ...job, controller: new AbortController() };
+    const { signal } = looking[slot].controller;
+    const put = (found) => useFound.setState({ [slot]: { ...job, ...found } });
+    try {
+        // By the channels' names alone is quick: that shows until the guide has been looked through
+        if (job.guide && useFound.getState()[slot]?.key !== job.key) {
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+            if (signal.aborted) return;
+            put({ guide: 'not yet', result: matchChannels(games, job.channels, null, job.favorites) });
+        }
+        const result = await matchChannelsAsync(games, job.channels, job.guide, job.favorites, signal);
+        if (result) put({ result });
+    } catch (err) {
+        console.warn('Finding games on channels:', err);
+    } finally {
+        if (looking[slot]?.controller.signal === signal) looking[slot] = null;
+    }
+};
 
 const useMatches = (games, slot) => {
     const channels = useStore(selectVisibleChannels);
     const guide = useStore((s) => s.xmltvData);
     const favorites = useStore((s) => s.favorites);
-    // Only needed again when the games change, not at every score
-    const key = games.map((g) => g.id).join(',');
+    const key = keyOf(games);
     const latest = useRef(games);
     latest.current = games;
-    const [, setDone] = useState(0);
-    const last = lastMatch[slot];
-    const same = last?.key === key;
-    const current = same && last.channels === channels && last.guide === guide && last.favorites === favorites;
-    useEffect(() => {
-        if (!key || current) return undefined;
-        const controller = new AbortController();
-        matchChannelsAsync(latest.current, channels, guide, favorites, controller.signal).then((result) => {
-            if (!result) return;
-            lastMatch[slot] = { key, channels, guide, favorites, result };
-            setDone((n) => n + 1);
-        }).catch((err) => console.warn('Finding games on channels:', err));
-        return () => controller.abort();
-    }, [key, channels, guide, favorites]); // eslint-disable-line react-hooks/exhaustive-deps
+    const found = useFound((s) => s[slot]);
+    useEffect(() => { find(slot, latest.current); }, [slot, key, channels, guide, favorites]);
     if (!key) return {};
-    return same ? last.result : null; // a guide that just loaded refines them: the earlier ones show meanwhile
+    return found?.key === key ? found.result : null; // a guide that just loaded refines them: the earlier ones show meanwhile
 };
+
+let lastDay = null; // { day, games }: today's, to show at once while the scores are brought up to date
+
+/** Has today's games and their channels ready before the tab is opened. */
+const prepare = async () => {
+    const { channels } = useStore.getState();
+    if (!channels.length || !useVodStore.getState().sportsEnabled) return;
+    const day = dayAt(Date.now(), 0);
+    const games = await fetchDay(day, { live: true });
+    if (!games.length) return;
+    lastDay = { day, games };
+    find('day', games);
+};
+let preparing = null;
+/** Once the app has settled, after its channels or its guide have come. */
+const prepareSoon = () => { clearTimeout(preparing); preparing = setTimeout(() => prepare().catch(() => {}), 2500); };
+useStore.subscribe((s, was) => { if (s.channels !== was.channels || s.xmltvData !== was.xmltvData) prepareSoon(); });
 
 /** The games on a day (an offset from today) and who shows them; today's are kept up to date. */
 export const useDay = (today, offset) => {
     const start = dayAt(today, offset);
     const live = offset === 0;
-    const [data, setData] = useState({ day: null, games: [], loading: true, error: null });
+    const [data, setData] = useState(() => (lastDay?.day === start ? { ...lastDay, loading: true, error: null } : { day: null, games: [], loading: true, error: null }));
     useEffect(() => {
         let cancelled = false;
         const load = async () => {
             setData((d) => ({ ...d, loading: true, error: null, ...(d.day !== start ? { day: start, games: [] } : {}) }));
             try {
                 const games = await fetchDay(start, { live });
+                if (live && games.length) lastDay = { day: start, games };
                 if (!cancelled) setData({ day: start, games, loading: false, error: null });
             } catch (err) {
                 if (!cancelled) setData((d) => ({ ...d, loading: false, error: err.message || 'Unknown error' }));

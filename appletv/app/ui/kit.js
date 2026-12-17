@@ -29,6 +29,10 @@ export const Focusable = forwardRef(({
         Animated.spring(scale, { toValue: focused ? grow : 1, useNativeDriver: true, speed: 30, bounciness: 4 }).start();
     }, [focused, grow, scale]);
     useEffect(() => { if (!layer.active) setFocused(false); }, [layer.active]);
+    useEffect(() => {
+        const mine = node.current;
+        return () => layer.forget(mine);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
     const enabled = layer.active && !disabled;
     // Asked for once, as it appears. If it followed `enabled`, it would pull the focus here each time a menu
     // over the page closes, instead of back to where it was (see Layer).
@@ -74,6 +78,7 @@ const ICONS = {
     tv: [<Rect key="a" x="2" y="3" width="20" height="14" rx="2" />, <Path key="b" d="M8 21h8M12 17v4" />],
     film: [<Rect key="a" x="3" y="3" width="18" height="18" rx="2" />, <Path key="b" d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4" />],
     search: [<Circle key="a" cx="11" cy="11" r="8" />, <Line key="b" x1="21" y1="21" x2="16.65" y2="16.65" />],
+    settings: [<Path key="a" d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />, <Circle key="b" cx="12" cy="12" r="3" />],
     phone: [<Rect key="a" x="5" y="2" width="14" height="20" rx="2" />, <Path key="b" d="M12 18h.01" />],
     server: [<Rect key="a" x="2" y="3" width="20" height="7" rx="2" />, <Rect key="b" x="2" y="14" width="20" height="7" rx="2" />, <Path key="c" d="M6 6.5h.01M6 17.5h.01" />],
     warning: [<Path key="a" d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />, <Path key="b" d="M12 9v4M12 17h.01" />],
@@ -83,6 +88,9 @@ const ICONS = {
     hide: [<Path key="a" d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20" />],
     previous: [<Polygon key="a" points="19 20 9 12 19 4 19 20" />, <Line key="b" x1="5" y1="19" x2="5" y2="5" />],
     stop: [<Rect key="a" x="5" y="5" width="14" height="14" rx="2" />],
+    left: [<Polyline key="a" points="15 18 9 12 15 6" />],
+    down: [<Polyline key="a" points="6 9 12 15 18 9" />],
+    list: [<Path key="a" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
     clock: [<Circle key="a" cx="12" cy="12" r="10" />, <Polyline key="b" points="12 6 12 12 16 14" />],
 };
 export const Icon = ({ name, s = 30, c = color.text, fill = false }) => (
@@ -123,31 +131,40 @@ export const IconButton = forwardRef(({ icon, title, on = false, ...props }, ref
 ));
 IconButton.displayName = 'IconButton';
 
-/** A small choice in a row of them: a filter, a day. */
-export const Chip = ({ title, on, icon, tint, ...props }) => (
+/** A small choice in a row of them: a filter, a day. `more`: it opens a menu. */
+export const Chip = ({ title, on, icon, tint, more, ...props }) => (
     <Focusable label={title} style={(f) => [styles.chip, on && styles.chipOn, f && styles.focused]} {...props}>
         {(f) => (
             <>
                 {icon && <Icon name={icon} s={22} c={f ? color.onFocus : tint || color.text} fill={icon === 'star'} />}
                 <Txt s="small" bold c={f ? color.onFocus : tint || (on ? color.text : color.subtle)} numberOfLines={1}>{title}</Txt>
+                {more && <Icon name="down" s={22} c={f ? color.onFocus : on ? color.text : color.subtle} />}
             </>
         )}
     </Focusable>
 );
 
+/**
+ * The look of cards, rows and programmes with the focus: lifted, in a white outline, so logos and pictures keep the
+ * dark behind them. Buttons, tabs and chips turn white instead.
+ */
+export const outlined = (f, background = 'transparent', edge = 'transparent') => ({
+    borderWidth: 3, borderColor: f ? color.focus : edge, backgroundColor: f ? color.lift : background,
+});
+
 /** A row in a list of settings or choices. */
 export const ListRow = ({ title, detail, value, icon, selected, danger, children, ...props }) => (
-    <Focusable label={title} style={(f) => [styles.listRow, f && styles.focused]} {...props}>
+    <Focusable label={title} style={(f) => [styles.listRow, outlined(f)]} {...props}>
         {(f) => {
-            const c = f ? (danger ? '#b3261e' : color.onFocus) : danger ? color.danger : color.text;
+            const c = danger ? color.danger : color.text;
             return (
                 <>
                     {icon && <Icon name={icon} c={c} />}
                     <View style={{ flex: 1 }}>
                         <Txt c={c} numberOfLines={1}>{title}</Txt>
-                        {detail ? <Txt s="tiny" c={f ? '#555' : color.subtle} numberOfLines={2}>{detail}</Txt> : null}
+                        {detail ? <Txt s="tiny" c={f ? color.muted : color.subtle} numberOfLines={2}>{detail}</Txt> : null}
                     </View>
-                    {value ? <Txt s="small" c={f ? '#444' : color.subtle} numberOfLines={1}>{value}</Txt> : null}
+                    {value ? <Txt s="small" c={f ? color.muted : color.subtle} numberOfLines={1}>{value}</Txt> : null}
                     {selected && <Icon name="check" c={c} />}
                     {children}
                 </>
@@ -157,33 +174,38 @@ export const ListRow = ({ title, detail, value, icon, selected, danger, children
 );
 
 /** A text box. Opening it brings up the TV's keyboard (and, on a nearby iPhone, the phone's). */
-export const Field = ({ title, value, onChangeText, secure, placeholder, first, keyboardType, onSubmit }) => {
+export const Field = ({ title, label = title, value, onChangeText, secure, placeholder, first, keyboardType, onSubmit }) => {
     const layer = useLayer();
     const input = useRef(null);
-    const [focused, setFocused] = useState(false);
     const [preferred] = useState(!!first && layer.active);
+    // Back closes the TV's keyboard as a cancel: the box goes back to what it had, without saying so. Given nothing
+    // and then the words again, it shows them.
+    const [emptied, setEmptied] = useState(false);
+    useEffect(() => { if (emptied) setEmptied(false); }, [emptied]);
     return (
         <View style={{ marginBottom: 22 }}>
-            <Txt s="small" c={color.muted} style={{ marginBottom: 8 }}>{title}</Txt>
+            {title ? <Txt s="small" c={color.muted} style={{ marginBottom: 8 }}>{title}</Txt> : null}
             <TextInput
                 ref={input}
-                value={value}
+                value={emptied ? '' : value}
                 onChangeText={onChangeText}
+                onEndEditing={(e) => { if (e.nativeEvent.text !== value) setEmptied(true); }}
                 onSubmitEditing={onSubmit}
                 secureTextEntry={secure}
                 placeholder={placeholder}
-                placeholderTextColor={focused ? '#777' : color.subtle}
+                placeholderTextColor="#808080" // read on the dark box, and on the white it turns
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType={keyboardType}
                 keyboardAppearance="dark"
                 hasTVPreferredFocus={preferred}
                 focusable={layer.active}
-                accessibilityLabel={title}
-                testID={title}
-                onFocus={() => { setFocused(true); layer.remember(input.current); }}
-                onBlur={() => setFocused(false)}
-                style={[styles.field, focused && styles.focused, { color: focused ? color.onFocus : color.text }]}
+                accessibilityLabel={label}
+                testID={label}
+                // Called as typing starts, not as the remote lands on it: the TV draws that itself, and its keyboard
+                // shows the words in this color on black
+                onFocus={() => layer.remember(input.current)}
+                style={styles.field}
             />
         </View>
     );
@@ -238,6 +260,7 @@ const styles = StyleSheet.create({
     chip: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 58, paddingHorizontal: 26, borderRadius: 29, backgroundColor: 'rgba(255,255,255,0.06)' },
     chipOn: { backgroundColor: 'rgba(255,255,255,0.22)' },
     iconLabel: { position: 'absolute', top: 80, width: 320, textAlign: 'center' },
-    listRow: { flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 80, paddingVertical: 12, paddingHorizontal: 28, borderRadius: 16, marginBottom: 6 },
-    field: { height: 76, borderRadius: 16, paddingHorizontal: 26, fontSize: size.body, backgroundColor: color.field, borderWidth: 1, borderColor: color.border },
+    listRow: { flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 80, paddingVertical: 9, paddingHorizontal: 25, borderRadius: 16, marginBottom: 6 },
+    // The TV draws a pill over it: another shape would show behind its corners
+    field: { height: 76, borderRadius: 38, fontSize: size.body, color: color.text, backgroundColor: color.hover },
 });

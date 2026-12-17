@@ -26,6 +26,9 @@ export { ROWS, defaultRowIds, mdblistTitle };
 const API_BASE = isElectron ? (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '') || null : '';
 
 const TMDB = 'https://api.themoviedb.org/3';
+/** A key built into the app (Apple TV only, see appletv/babel.config.js): TMDB counts requests per IP address, so it's asked directly. */
+const APP_KEY = (import.meta.env.VITE_APP_TMDB_KEY || '').trim();
+let appKeyRefused = false; // TMDB no longer takes it: the site's is used until the next start
 const LIST_TTL = 6 * 60 * 60 * 1000;
 const POSTER_TTL = 30 * 24 * 60 * 60 * 1000;
 const BUNDLE_TTL = 24 * 60 * 60 * 1000; // the home page's rows, kept a day on each device
@@ -58,10 +61,11 @@ const cached = (key, ttl, load) => {
 /* ---------- TMDB ---------- */
 
 /**
- * A TMDB request: with the user's own key straight to TMDB (v4 read access tokens, long JWTs,
- * go in a header; v3 keys in the query), else through the site's /api/tmdb and its key.
+ * A TMDB request: with the user's own key, or the app's, straight to TMDB (v4 read access tokens, long
+ * JWTs, go in a header; v3 keys in the query), else through the site's /api/tmdb and its key.
  */
-export const tmdbFetch = async (key, path, params = {}) => {
+export const tmdbFetch = async (ownKey, path, params = {}) => {
+    const key = ownKey || (appKeyRefused ? '' : APP_KEY);
     if (!key) {
         if (API_BASE == null) throw new Error('Add a TMDB API key in Settings.');
         const response = await fetch(`${API_BASE}/api/tmdb?${new URLSearchParams({ path, ...params })}`, { headers: { Accept: 'application/json' } });
@@ -77,6 +81,10 @@ export const tmdbFetch = async (key, path, params = {}) => {
     const response = await fetch(`${TMDB}${path}?${query}`, {
         headers: { Accept: 'application/json', ...(bearer ? { Authorization: `Bearer ${key}` } : {}) },
     });
+    if (response.status === 401 && !ownKey) {
+        appKeyRefused = true;
+        return tmdbFetch('', path, params);
+    }
     if (response.status === 401) throw new Error('TMDB didn’t accept the API key. Check it in Settings.');
     if (!response.ok) throw Object.assign(new Error(`TMDB returned ${response.status}`), { status: response.status });
     return response.json();
@@ -117,11 +125,11 @@ const bundledEntries = async (row, type, region) => {
 const siteHasTmdb = (region) => homeBundle('movie', region).then((b) => !!b?.tmdb, () => false);
 
 /**
- * Whether TMDB rows can load: the user's own key, or the site's. null while finding out
+ * Whether TMDB rows can load: the user's own key, the app's, or the site's. null while finding out
  * (a quick request the first time), so the page doesn't ask for a key it may not need.
  */
 export const useTmdbReady = (settings) => {
-    const own = !!settings.tmdbKey;
+    const own = !!settings.tmdbKey || !!APP_KEY;
     const region = regionOf(settings);
     const [site, setSite] = useState(null);
     useEffect(() => {

@@ -21,4 +21,8 @@ export const nav = {
     closeAll: () => useNav.getState().closeAll(),
     /** A list of choices over the page: [{ title, detail?, selected?, danger?, icon?, onPress }]. */
     menu: (title, options, text) => useNav.getState().open('menu', { title, options, text }),
+    /** A small list by what opened it, "at" a place on the screen: { left, width, and top or bottom }. */
+    dropdown: (at, options) => useNav.getState().open('dropdown', { at, options }),
+    /** Asks before doing something that can't be undone. */
+    confirm: (title, action, text, run) => nav.menu(title, [{ title: 'Cancel' }, { title: action, danger: true, icon: 'trash', onPress: run }], text),
 };

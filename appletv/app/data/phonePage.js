@@ -14,7 +14,7 @@ const form = ([kind, { title, detail, fields }], i) => `
 
 export const phonePage = () => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Set up Plexify on your TV</title>
+<title>Set up TVWebplayer on your TV</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}
 body{margin:0;background:#111;color:#ededed;font:17px/1.45 -apple-system,system-ui,sans-serif}

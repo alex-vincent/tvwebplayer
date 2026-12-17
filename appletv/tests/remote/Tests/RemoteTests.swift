@@ -239,6 +239,8 @@ final class RemoteTests: XCTestCase {
         }
         picture("movies")
         press(.down)
+        picture("featured")
+        press(.down) // past the featured title, to the first row
         press(.right, 2)
         picture("poster")
         press(.down)
@@ -307,7 +309,7 @@ final class RemoteTests: XCTestCase {
         launch()
         tab("Series")
         wait(6)
-        press(.down)
+        press(.down, 2) // past the featured title
         press(.select)
         wait(4)
         press(.select)
@@ -341,7 +343,7 @@ final class RemoteTests: XCTestCase {
         tab("Series")
         wait(8)
         picture("series")
-        press(.down)
+        press(.down, 2) // past the featured title
         press(.select)
         wait(4)
         picture("series-page")
@@ -364,6 +366,7 @@ final class RemoteTests: XCTestCase {
         press(.menu)
         wait(4)
         picture("found")
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, "no", "Back closed the keyboard and the box lost what was typed")
         press(.down)
         picture("found-focus")
         press(.menu)

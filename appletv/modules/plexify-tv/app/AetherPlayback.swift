@@ -65,6 +65,12 @@ final class AetherPlayback: @preconcurrency PlaybackEngine {
     if audioOnly, url.pathExtension.lowercased() == "m3u8" {
       // Radio playlists may only be renewed every 20 seconds, which the engine's own reader takes for a stop
       options.nativeRemoteHLS = true
+      // It opens the station a second time to check its video. There is none, and providers limit connections
+      options.nativeRemoteHLSIngestFallback = false
+      // Providers send it in bursts, up to 18 seconds apart, and the usual 12 seconds behind live run out. This is as far
+      // back as most stations' lists go, and it still starts at once
+      options.liveEdgeCushionSeconds = 30
+      options.liveRebufferResumeSeconds = 8
     } else {
       options.audioOnly = audioOnly
     }
@@ -209,6 +215,8 @@ final class AetherPlayback: @preconcurrency PlaybackEngine {
     engine.selectSubtitleTrack(index: track.id)
   }
 
+  func liftSubtitles(_ share: Double) { subtitles.lift = share }
+
   func layout(in bounds: CGRect) {
     surface.frame = bounds
     subtitles.frame = bounds
@@ -230,6 +238,10 @@ final class AetherPlayback: @preconcurrency PlaybackEngine {
 /// The engine hands over subtitles as words or pictures and leaves the drawing to the app.
 private final class SubtitleView: UIView {
   private var cues: [SubtitleCue] = []
+  /// How far up those at the bottom go, as a share of the height.
+  var lift = 0.0 {
+    didSet { if lift != oldValue { draw() } }
+  }
 
   init() {
     super.init(frame: .zero)
@@ -253,7 +265,7 @@ private final class SubtitleView: UIView {
     subviews.forEach { $0.removeFromSuperview() }
     guard bounds.height > 0 else { return }
     var top = bounds.height * 0.06
-    var bottom = bounds.height * 0.94
+    var bottom = bounds.height * (0.94 - lift)
     for cue in cues {
       switch cue.body {
       case .image(let image):
@@ -314,9 +326,10 @@ private final class SubtitleView: UIView {
     let scale = min(bounds.width / shape.width, bounds.height / shape.height)
     let canvas = CGSize(width: shape.width * scale, height: shape.height * scale)
     let view = UIImageView(image: UIImage(cgImage: image.cgImage))
+    let up = image.position.midY > 0.5 ? bounds.height * lift : 0
     view.frame = CGRect(
       x: (bounds.width - canvas.width) / 2 + image.position.minX * canvas.width,
-      y: (bounds.height - canvas.height) / 2 + image.position.minY * canvas.height,
+      y: (bounds.height - canvas.height) / 2 + image.position.minY * canvas.height - up,
       width: image.position.width * canvas.width,
       height: image.position.height * canvas.height
     )

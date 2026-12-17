@@ -5,13 +5,14 @@ import { useStore, selectVisibleChannels } from '../../../src/store/useStore';
 import { useVodStore } from '../../../src/store/useVodStore';
 import { matcher } from '../../../src/utils/searchMatch';
 import { findProgrammes, getCurrentAndNextProgram } from '../shims/xmltvParser';
-import { Field, Focusable, Message, Spinner, Txt } from '../ui/kit';
+import { Field, Focusable, Message, outlined, Spinner, Txt } from '../ui/kit';
 import { CardRow, itemKey, Picture, PosterCard, POSTER_ROW_H, titleProgress } from '../ui/poster';
 import { color, SAFE_X } from '../ui/theme';
-import { searchLibrary } from '../data/library';
+import { searchLibrary, useLibrary } from '../data/library';
+import { useTrending } from '../data/rows';
 import { channelMenu, playChannel } from './Live';
 import { openTitle, titleMenu } from './Library';
-import { StationCard } from './Radio';
+import { STATION_H, STATION_W, StationCard } from './Radio';
 import { songOn, useStations } from '../data/radio';
 
 const MIN = 2;
@@ -24,16 +25,30 @@ const ChannelCard = ({ channel }) => {
     return (
         <Focusable
             grow={1.08} label={channel.name} outerStyle={{ width: CHANNEL_W }} onPress={() => playChannel(channel)} onLongPress={() => channelMenu(channel, current)}
-            style={(f) => ({ height: 210, borderRadius: 16, padding: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: f ? color.focus : color.surface })}
+            style={(f) => ({ height: 210, borderRadius: 16, padding: 16, alignItems: 'center', justifyContent: 'center', ...outlined(f, color.surface) })}
         >
             {(f) => (
                 <>
                     <Picture src={channel.logo} icon="tv" fit="contain" style={{ width: 180, height: 90, backgroundColor: 'transparent' }} />
-                    <Txt s="small" bold c={f ? color.onFocus : color.text} numberOfLines={1} style={{ marginTop: 12 }}>{channel.name}</Txt>
-                    <Txt s={19} c={f ? '#555' : color.subtle} numberOfLines={1}>{current?.title || channel.group}</Txt>
+                    <Txt s="small" bold numberOfLines={1} style={{ marginTop: 12 }}>{channel.name}</Txt>
+                    <Txt s={19} c={f ? color.muted : color.subtle} numberOfLines={1}>{current?.title || channel.group}</Txt>
                 </>
             )}
         </Focusable>
+    );
+};
+
+/** Before anything is typed: this week's titles that are in the library. */
+const Trending = ({ type, title }) => {
+    const { index } = useLibrary(type);
+    const items = useTrending(type, index);
+    const progress = useVodStore((s) => s.progress);
+    if (!items.length) return null;
+    return (
+        <CardRow
+            title={title} data={items} keyOf={itemKey} height={POSTER_ROW_H}
+            renderCard={(x) => <PosterCard item={x} onPress={openTitle} onLongPress={titleMenu} progress={titleProgress(x, progress)} />}
+        />
     );
 };
 
@@ -45,7 +60,9 @@ export const Search = () => {
     const progress = useVodStore((s) => s.progress);
     const radioOn = useVodStore((s) => s.radioEnabled);
     const { stations, details } = useStations(false);
+    const vodOn = useVodStore((s) => s.vodEnabled);
     const favorites = useStore((s) => s.radioFavorites);
+    const favoriteChannels = useStore((s) => s.favorites);
     const playing = useStore((s) => s.radioPlaying?.station.url);
     const paused = useStore((s) => s.radioPaused);
     useEffect(() => {
@@ -62,6 +79,10 @@ export const Search = () => {
         ));
         return () => { cancelled = true; };
     }, [term]);
+    const starred = useMemo(() => {
+        const names = new Set(favoriteChannels);
+        return channels.filter((c) => names.has(c.name)).slice(0, 40);
+    }, [channels, favoriteChannels]);
     const matched = useMemo(() => {
         if (!term) return [];
         const test = matcher(term);
@@ -80,17 +101,23 @@ export const Search = () => {
             renderCard={(x) => <PosterCard item={x} onPress={openTitle} onLongPress={titleMenu} progress={titleProgress(x, progress)} />}
         />
     );
+    const channelRow = (title, list) => (
+        <CardRow title={title} data={list} keyOf={(c, i) => `${c.url}|${i}`} cardWidth={CHANNEL_W} height={280} renderCard={(c) => <ChannelCard channel={c} />} />
+    );
     return (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 10, paddingBottom: 60 }}>
-            <View style={{ width: 1100, alignSelf: 'center' }}>
-                <Field title="Search channels, radio, movies and series" value={text} onChangeText={setText} />
+            {/* From the left edge: coming down from the tabs, the TV goes to what's nearest that corner */}
+            <View style={{ paddingHorizontal: SAFE_X }}>
+                <Field label="Search channels, radio, movies and series" placeholder="Search channels, radio, movies and series" value={text} onChangeText={setText} />
             </View>
-            {!term && <Txt c={color.subtle} style={{ textAlign: 'center', marginTop: 120 }}>Type two or more letters.</Txt>}
-            {matched.length > 0 && <CardRow title="Channels" data={matched} keyOf={(c, i) => `${c.url}|${i}`} cardWidth={CHANNEL_W} height={280} renderCard={(c) => <ChannelCard channel={c} />} />}
+            {!term && starred.length > 0 && channelRow('Favorite channels', starred)}
+            {!term && vodOn && <Trending type="movie" title="Trending movies" />}
+            {!term && vodOn && <Trending type="series" title="Trending series" />}
+            {matched.length > 0 && channelRow('Channels', matched)}
             {radio.length > 0 && (
                 <CardRow
-                    title="Radio" data={radio} keyOf={(s) => s.url} cardWidth={430} height={190}
-                    renderCard={(s) => <StationCard station={s} details={details.get(s.url)} song={songOn(s, details.get(s.url))} on={playing === s.url} paused={paused} favorite={favorites.includes(s.url)} queue={() => radio} width={430} />}
+                    title="Radio" data={radio} keyOf={(s) => s.url} cardWidth={STATION_W} height={STATION_H + 60}
+                    renderCard={(s) => <StationCard station={s} details={details.get(s.url)} song={songOn(s, details.get(s.url))} on={playing === s.url} paused={paused} favorite={favorites.includes(s.url)} queue={() => radio} />}
                 />
             )}
             {titles('Movies', found.movie)}

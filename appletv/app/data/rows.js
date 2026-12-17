@@ -1,6 +1,6 @@
 /** The rows of the Movies and Series pages: the website's discovery lists, narrowed to what the library has. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useVodStore, continueWatching } from '../../../src/store/useVodStore';
+import { useVodStore, continueWatching, resumeGroup } from '../../../src/store/useVodStore';
 import { rowsFor, rowEntries, useTmdbReady } from '../../../src/utils/discovery';
 import { matchEntries } from '../../../src/utils/libraryIndex';
 import { useAddonItem } from '../../../src/utils/vodSources';
@@ -68,6 +68,27 @@ export const useDiscoverRows = (type, index) => {
     return { rows: shown, loading: tmdbReady === null || rows.some((r) => !entries[r.id]) };
 };
 
+/** What's trending this week that the library has. Just the one list, for Search. */
+export const useTrending = (type, index) => {
+    const settings = useVodStore((s) => s.discover);
+    const tmdbReady = useTmdbReady(settings);
+    const [items, setItems] = useState([]);
+    useEffect(() => {
+        const [row] = tmdbReady === null || !index ? [] : rowsFor(type, settings, tmdbReady);
+        if (!row) return undefined;
+        let cancelled = false;
+        rowEntries(row, type, settings).then(
+            (list) => !cancelled && setItems(matchEntries(index, list).filter((m) => m.item).slice(0, ROW_SIZE).map(discoverCard)), () => {},
+        );
+        return () => { cancelled = true; };
+    }, [type, index, settings, tmdbReady]);
+    return items;
+};
+
+// An entry at 0 is an episode gone back to, which is next (see history.js). The website's list leaves out what's barely
+// started, so it's given those as further on
+const asStarted = (progress) => Object.fromEntries(Object.entries(progress).map(([key, e]) => [key, e.pos === 0 && e.series ? { ...e, pos: 31, dur: Math.max(e.dur, 60), unstarted: true } : e]));
+
 /** Continue watching: unfinished titles, and the next episode of series whose last one was finished. */
 export const useResume = (type) => {
     const progress = useVodStore((s) => s.progress);
@@ -75,7 +96,7 @@ export const useResume = (type) => {
     const servers = useVodStore((s) => s.mediaServers);
     const off = useMemo(() => new Set(servers.filter((x) => x.off).map((x) => `server:${x.id}`)), [servers]);
     const entries = useMemo(
-        () => continueWatching(progress, hidden)
+        () => continueWatching(asStarted(progress), hidden)
             .filter((e) => !off.has(e.series?.source || e.source) && (type === 'movie' ? e.type === 'movie' : e.type === 'episode')).slice(0, ROW_SIZE),
         [progress, hidden, type, off],
     );
@@ -87,8 +108,19 @@ export const useResume = (type) => {
             nextEpisode(e).catch(() => null).then((item) => setNextUp((m) => ({ ...m, [e.key]: item })));
         });
     }, [entries]);
-    return useMemo(() => entries.flatMap((entry) => {
-        if (!entry.finished) return [{ entry, item: { ...entry, startAt: entry.pos }, upNext: false }];
-        return nextUp[entry.key] ? [{ entry, item: nextUp[entry.key], upNext: true }] : [];
-    }), [entries, nextUp]);
+    const before = useRef(new Map()); // group -> its card, which stays while the next episode is looked up
+    return useMemo(() => {
+        const cards = entries.flatMap((entry) => {
+            const group = resumeGroup(entry);
+            if (entry.unstarted) {
+                const { unstarted, ...item } = entry;
+                return [{ group, entry, item: { ...item, pos: 0, startAt: 0 }, upNext: true }];
+            }
+            if (!entry.finished) return [{ group, entry, item: { ...entry, startAt: entry.pos }, upNext: false }];
+            if (nextUp[entry.key]) return [{ group, entry, item: nextUp[entry.key], upNext: true }];
+            return nextUp[entry.key] === undefined && before.current.has(group) ? [before.current.get(group)] : [];
+        });
+        before.current = new Map(cards.map((c) => [c.group, c]));
+        return cards;
+    }, [entries, nextUp]);
 };

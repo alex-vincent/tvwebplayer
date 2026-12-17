@@ -82,6 +82,7 @@ public final class PlexifyTVModule: Module {
       Events("onState", "onTime", "onTracks")
       Prop("source") { (view: PlexVideoView, source: VideoSource?) in view.source = source }
       Prop("paused") { (view: PlexVideoView, paused: Bool?) in view.paused = paused ?? false }
+      Prop("subtitleLift") { (view: PlexVideoView, share: Double?) in view.subtitleLift = share ?? 0 }
       OnViewDidUpdateProps { view in view.update() }
       AsyncFunction("seek") { (view: PlexVideoView, seconds: Double) in view.seek(seconds) }
       AsyncFunction("selectAudio") { (view: PlexVideoView, id: Int) in view.selectAudio(id) }
