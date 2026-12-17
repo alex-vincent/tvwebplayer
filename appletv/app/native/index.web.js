@@ -36,6 +36,7 @@ export const loadGuide = async (request, onProgress) => {
 export const findSong = async () => { throw new Error('Not in the browser preview'); };
 export const songSignature = async () => { throw new Error('Not in the browser preview'); };
 export const keepAwake = () => {};
+export const showKeyboard = () => {};
 export const phoneSetup = {
     start: async () => ({ url: 'http://192.168.1.20:50123/', code: '123456', stop: () => {} }),
     answer: () => {},

@@ -2,7 +2,7 @@
  * What the Android TV app needs beyond Expo's own settings:
  *  - the Apple TV layout, 1920 points wide, on every TV (TvScale in modules/plexify-tv/android)
  *  - a black window, so nothing white shows as it opens
- *  - room for big guides (largeHeap)
+ *  - room for big guides (largeHeap), and providers' http:// addresses
  *  - release signing from a keystore given by the build (see .github/workflows/androidtv.yml)
  */
 const { withAndroidManifest, withAndroidStyles, withAppBuildGradle, withMainActivity, withMainApplication, AndroidConfig } = require('expo/config-plugins');
@@ -48,6 +48,8 @@ const withScaledApplication = (config) => withMainApplication(config, (c) => {
 const withManifest = (config) => withAndroidManifest(config, (c) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(c.modResults);
     app.$['android:largeHeap'] = 'true';
+    // Many providers only have http:// addresses
+    app.$['android:usesCleartextTraffic'] = 'true';
     app.$['android:allowBackup'] = 'false';
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(c.modResults);
     activity.$['android:screenOrientation'] = 'landscape';

@@ -39,8 +39,6 @@ module.exports = {
         package: androidPackage,
         versionCode,
         icon: image('android-icon-512'),
-        // Many providers only have http:// addresses
-        usesCleartextTraffic: true,
         permissions: ['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'WAKE_LOCK'],
         blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.RECORD_AUDIO', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
     },

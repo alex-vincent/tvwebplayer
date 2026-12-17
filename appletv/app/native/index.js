@@ -49,6 +49,9 @@ export const songSignature = (bytes, kind) => Native.songSignature(bytes, kind);
 
 export const keepAwake = (on) => { Native.keepAwake(on).catch(() => {}); };
 
+/** Android TV: opens the keyboard for the text box with the focus (tvOS opens its own when OK is pressed). */
+export const showKeyboard = () => { Native.showKeyboard?.().catch(() => {}); };
+
 /** The sign-in page for phones: start(html) gives { url, code }; what the phone sends arrives at `onMessage(id, body)`. */
 export const phoneSetup = {
     start: async (page, onMessage) => {

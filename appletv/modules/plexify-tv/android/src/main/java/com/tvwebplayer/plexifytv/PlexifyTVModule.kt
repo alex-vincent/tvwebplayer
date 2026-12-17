@@ -118,6 +118,17 @@ class PlexifyTVModule : Module() {
       if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }.runOnQueue(Queues.MAIN)
 
+    // The app's text boxes don't open it as the remote lands on them, only when OK is pressed (see Field in app/ui/kit.js)
+    AsyncFunction("showKeyboard") {
+      val activity = appContext.currentActivity
+      val view = activity?.currentFocus
+      if (activity != null && view != null) {
+        val keyboard = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        keyboard.showSoftInput(view, 0)
+      }
+      null
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("startSetup") { page: String ->
       setup?.stop()
       val server = SetupServer(page) { id, body -> sendEvent("onSetupMessage", mapOf("id" to id, "body" to body)) }
