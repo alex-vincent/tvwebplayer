@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.source         = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks     = 'AVFoundation', 'AVKit', 'Network', 'Security', 'CryptoKit'
+  s.frameworks     = 'AVFoundation', 'AVKit', 'Network', 'Security', 'CryptoKit', 'ShazamKit'
   s.libraries      = 'compression'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.source_files   = '*.swift'

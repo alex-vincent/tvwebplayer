@@ -61,6 +61,18 @@ public final class PlexifyTVModule: Module {
       return ["json": try GuideLoader.json(guide), "bytes": Double(data.count)]
     }
 
+    AsyncFunction("findSong") { (audio: Data, kind: String) async throws -> [String: Any]? in
+      guard let song = try await SongFinder.find(audio: audio, kind: kind) else { return nil }
+      return [
+        "title": song.item.title ?? "", "artist": song.item.artist ?? song.item.subtitle ?? "", "art": song.item.artworkURL?.absoluteString ?? "",
+        "apple": song.item.appleMusicURL?.absoluteString ?? "", "offset": song.item.matchOffset, "start": song.start,
+      ]
+    }
+    AsyncFunction("songSignature") { (audio: Data, kind: String) throws -> [String: Any] in
+      let made = try SongSignature.make(audio: audio, kind: kind)
+      return ["uri": made.uri, "samplems": made.milliseconds, "start": made.start]
+    }
+
     AsyncFunction("keepAwake") { (on: Bool) in UIApplication.shared.isIdleTimerDisabled = on }.runOnQueue(.main)
 
     AsyncFunction("startSetup") { (page: String) async throws -> [String: String] in

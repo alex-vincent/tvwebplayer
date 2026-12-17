@@ -100,9 +100,9 @@ final class PlexVideoView: ExpoView, PlaybackEngineDelegate {
     onState(["state": state.rawValue, "message": message ?? ""])
   }
 
-  func engine(_ engine: PlaybackEngine, position: Double, duration: Double, buffered: Double) {
+  func engine(_ engine: PlaybackEngine, position: Double, duration: Double, buffered: Double, date: Date?) {
     guard engine === self.engine else { return }
-    onTime(["position": position, "duration": duration, "buffered": buffered])
+    onTime(["position": position, "duration": duration, "buffered": buffered, "date": date?.timeIntervalSince1970 ?? 0])
   }
 
   func engineTracksChanged(_ engine: PlaybackEngine, audio: [MediaTrack], subtitles: [MediaTrack]) {
