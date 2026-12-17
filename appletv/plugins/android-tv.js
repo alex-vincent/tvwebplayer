@@ -15,7 +15,11 @@ const withScaledActivity = (config) => withMainActivity(config, (c) => {
     let source = addImport(c.modResults.contents);
     if (!source.includes('TvScale.apply(this)')) {
         source = source.replace('super.onCreate(null)', 'super.onCreate(null)\n    TvScale.apply(this)');
-        source = source.replace(/(class MainActivity : ReactActivity\(\) \{\n)/, `$1  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        source = source.replace(/(class MainActivity : ReactActivity\(\) \{\n)/, `$1  override fun attachBaseContext(base: android.content.Context) {
+    super.attachBaseContext(TvScale.wrap(base))
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
     super.onConfigurationChanged(newConfig)
     TvScale.apply(this)
   }
