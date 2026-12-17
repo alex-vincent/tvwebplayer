@@ -54,6 +54,7 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
   private var wantsToPlay = true
   private var finished = false
   private var opened = false
+  private var retriedSurface = false
   private var asHls = false // tried again as HLS: an address with no ending that says what it is
   private var subtitles = listOf<MediaItem.SubtitleConfiguration>()
   private var audioTracks = listOf<Pair<Tracks.Group, Int>>()
@@ -92,6 +93,7 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
 
   /** The surface the picture is drawn on: see PlaybackEngine.setCompact. */
   private fun attachPicture() {
+    if (request.audioOnly) return
     val frame = frame ?: return
     val player = player ?: return
     val old = picture
@@ -158,7 +160,12 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
       }
     })
     picture = null
-    attachPicture()
+    if (request.audioOnly) {
+      // Radio: a station that sends a picture too has it left alone
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+    } else {
+      attachPicture()
+    }
 
     val item = MediaItem.Builder().setUri(Uri.parse(request.uri)).setSubtitleConfigurations(subtitles)
     if (asHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -190,6 +197,15 @@ class ExoEngine(private val context: Context, private val request: PlaybackReque
       if (finished) return
       val player = player ?: return
       val position = if (request.live) 0.0 else maxOf(0.0, player.currentPosition / 1000.0)
+      // The picture's surface went as it was being swapped (see setCompact): carry on with a new one
+      val surfaceGone = generateSequence(error as Throwable) { it.cause }.any { it is IllegalArgumentException && it.message?.contains("surface", true) == true }
+      if (surfaceGone && !retriedSurface) {
+        retriedSurface = true
+        player.clearVideoSurface()
+        attachPicture()
+        player.prepare()
+        return
+      }
       when (error.errorCode) {
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> {
           if (!asHls && !request.uri.substringBefore('?').lowercase().endsWith(".m3u8")) {

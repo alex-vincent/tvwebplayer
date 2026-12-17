@@ -64,7 +64,9 @@ module.exports = {
         ['expo-build-properties', {
             ios: { deploymentTarget: '17.4', enableSceneSupport: true },
             // Android TV 7 and later; most TVs still run 32-bit apps, so those are built too
-            android: { minSdkVersion: 24, compileSdkVersion: 36, targetSdkVersion: 36, buildArchs: ['armeabi-v7a', 'arm64-v8a', 'x86_64'], enableMinifyInReleaseBuilds: false },
+            android: { minSdkVersion: 24, compileSdkVersion: 36, targetSdkVersion: 36, buildArchs: ['armeabi-v7a', 'arm64-v8a', 'x86_64'], enableMinifyInReleaseBuilds: false,
+                // Native code compressed in the APK: half the download (VLC alone is 43 MB per kind of TV)
+                useLegacyPackaging: true },
         }],
     ],
 };
