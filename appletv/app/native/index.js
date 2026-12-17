@@ -1,8 +1,16 @@
 import { requireNativeModule } from 'expo';
+import { Platform } from 'react-native';
 
 const Native = requireNativeModule('PlexifyTV');
 
 export const locale = Native.locale || 'en-US';
+/** What the app calls the device in what it says: "this Apple TV", "this TV". */
+export const deviceName = Platform.OS === 'android' ? 'TV' : 'Apple TV';
+/** The players it uses, for the credits in Settings. */
+export const playerCredits = Platform.OS === 'android'
+    ? 'Plays video with Media3 (Apache 2.0) and VLC (LGPL 2.1).'
+    : 'Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).';
+export const appName = Platform.OS === 'android' ? 'TVWebplayer for Android TV' : 'TVWebplayer for Apple TV';
 export const appVersion = [Native.version, Native.build && `(${Native.build})`].filter(Boolean).join(' ');
 
 /** "English" for "en", from the system, where Intl.DisplayNames is missing (Android). */

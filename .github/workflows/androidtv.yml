@@ -101,7 +101,8 @@ jobs:
         run: ./gradlew :plexify-tv:testReleaseUnitTest
       - name: Build for every TV
         working-directory: appletv/android
-        run: ./gradlew assembleRelease bundleRelease
+        # Every Android TV and Google TV is ARM: x86_64 is only for the emulator
+        run: ./gradlew assembleRelease bundleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
       - name: Name the files
         id: files
         run: |

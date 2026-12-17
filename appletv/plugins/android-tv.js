@@ -92,12 +92,15 @@ const SIGNING = `
         buildTypes.release.signingConfig signingConfigs.release
     }
 
-    // One APK for every TV, as well as one each for 32 and 64-bit TVs
+    // One APK for every TV, as well as one each for 32 and 64-bit TVs. Releases leave out x86_64, which only the
+    // emulator needs: -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+    def tvArchs = (findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,arm64-v8a,x86_64').split(',').collect { it.trim() }
+    defaultConfig { ndk { abiFilters(*tvArchs) } }
     splits {
         abi {
             enable true
             reset()
-            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            include(*tvArchs)
             universalApk true
         }
     }
