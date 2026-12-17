@@ -5,13 +5,48 @@
  * and put back when the file is gone. Channels, guides and catalogs then load again from the provider.
  */
 import { files, local, secret } from '../native';
+import { breather } from '../slowly';
+
+// A movie library can be 130,000 titles, which would stop the app for a moment to read or write in one go. Something with
+// that many `items` is a file of lines instead: this mark, the rest of it, then its items some at a time
+const IN_LINES = '#lines';
+const LINE = 1000; // items
+
+const readLines = async (text) => {
+    const pause = breather();
+    let at = IN_LINES.length + 1;
+    const next = () => {
+        const end = text.indexOf('\n', at);
+        const line = text.slice(at, end < 0 ? text.length : end);
+        at = end < 0 ? text.length : end + 1;
+        return JSON.parse(line);
+    };
+    const { count, ...value } = next();
+    const items = [];
+    while (at < text.length) {
+        for (const item of next()) items.push(item);
+        await pause();
+    }
+    if (items.length !== count) throw new Error('cut short');
+    return { ...value, items };
+};
+
+const writeLines = async ({ items, ...value }) => {
+    const pause = breather();
+    const lines = [IN_LINES, JSON.stringify({ ...value, count: items.length })];
+    for (let i = 0; i < items.length; i += LINE) {
+        lines.push(JSON.stringify(items.slice(i, i + LINE)));
+        await pause();
+    }
+    return lines.join('\n');
+};
 
 export const idbGet = async (key) => {
     const text = await files.read(key);
     if (text == null) return undefined;
-    try { return JSON.parse(text); } catch { return undefined; } // cut short: as if it weren't there
+    try { return text.startsWith(IN_LINES) ? await readLines(text) : JSON.parse(text); } catch { return undefined; } // cut short: as if it weren't there
 };
-export const idbSet = (key, value) => files.write(key, JSON.stringify(value));
+export const idbSet = async (key, value) => files.write(key, value?.items?.length > LINE ? await writeLines(value) : JSON.stringify(value));
 export const idbDel = (key) => files.remove(key);
 
 const pick = (state, keys) => Object.fromEntries(keys.filter((k) => state[k] !== undefined).map((k) => [k, state[k]]));

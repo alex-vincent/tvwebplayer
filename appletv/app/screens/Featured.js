@@ -27,6 +27,7 @@ const HEIGHT = 380;
 const ART_H = TABS_H + HEIGHT + 250;
 const SHOWN = 5;
 const TRIED = 10; // titles asked about, to find that many with artwork
+const AT_ONCE = 3;
 const SETTLE_MS = 250; // on a poster, before its details are asked for
 const PATIENCE_MS = 700; // then its name shows without them
 
@@ -61,8 +62,12 @@ const useFeatured = (items) => {
         let cancelled = false;
         (async () => {
             const list = [];
-            for (const item of items.slice(0, TRIED)) {
-                const info = await loadDetails(item);
+            const tried = items.slice(0, TRIED);
+            const asked = [];
+            for (const [i, item] of tried.entries()) {
+                // The next few are asked about meanwhile, and still shown in order
+                for (let n = i; n < Math.min(i + AT_ONCE, tried.length); n++) asked[n] ??= loadDetails(tried[n]);
+                const info = await asked[i];
                 if (cancelled) return;
                 if (!info?.backdrop) continue;
                 list.push({ item, info });
