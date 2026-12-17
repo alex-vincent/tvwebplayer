@@ -65,6 +65,12 @@ final class AetherPlayback: @preconcurrency PlaybackEngine {
     if audioOnly, url.pathExtension.lowercased() == "m3u8" {
       // Radio playlists may only be renewed every 20 seconds, which the engine's own reader takes for a stop
       options.nativeRemoteHLS = true
+      // It opens the station a second time to check its video. There is none, and providers limit connections
+      options.nativeRemoteHLSIngestFallback = false
+      // Providers send it in bursts, up to 18 seconds apart, and the usual 12 seconds behind live run out. This is as far
+      // back as most stations' lists go, and it still starts at once
+      options.liveEdgeCushionSeconds = 30
+      options.liveRebufferResumeSeconds = 8
     } else {
       options.audioOnly = audioOnly
     }
