@@ -5,6 +5,9 @@ const Native = requireNativeModule('PlexifyTV');
 export const locale = Native.locale || 'en-US';
 export const appVersion = [Native.version, Native.build && `(${Native.build})`].filter(Boolean).join(' ');
 
+/** "English" for "en", from the system, where Intl.DisplayNames is missing (Android). */
+export const languageName = Native.languageName ? (code) => Native.languageName(code) : null;
+
 /** Small values, kept for good (Apple allows 500 KB in all). */
 export const local = {
     get: (key) => Native.localGet(key),

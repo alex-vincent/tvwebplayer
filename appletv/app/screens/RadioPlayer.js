@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../../src/store/useStore';
 import { useFeedTrack, useSongDetails } from '../../../src/components/Radio/useRadioTrack';
 import VideoView from '../native/VideoView';
-import { useRemote } from '../ui/remote';
+import { togglesPlay, useRemote } from '../ui/remote';
 import { useStationDetails, useRadioStatus } from '../data/radio';
 import { heard, stationAddress, useListening } from '../data/listen';
 import { useNav } from '../nav';
@@ -22,7 +22,7 @@ export const RadioPlayer = () => {
         const movie = useNav.subscribe((s, was) => { if (s.pages !== was.pages && s.pages.some((p) => p.name === 'movie')) stop(); });
         return () => { channel(); movie(); };
     }, []);
-    useRemote((button) => { if (button === 'playPause') useStore.getState().setRadioPaused(!useStore.getState().radioPaused); }, !!station);
+    useRemote((button) => { if (togglesPlay(button, useStore.getState().radioPaused)) useStore.getState().setRadioPaused(!useStore.getState().radioPaused); }, !!station);
     if (!station) return null;
     return <Station key={station.url} station={station} paused={paused} />;
 };

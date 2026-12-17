@@ -9,7 +9,7 @@ import { languageLabel } from '../../../src/utils/mkvSubtitles';
 import VideoView from '../native/VideoView';
 import { Bar, Button, Focusable, IconButton, Message, Txt, useEvent } from '../ui/kit';
 import { useBack } from '../ui/layers';
-import { useRemote } from '../ui/remote';
+import { togglesPlay, useRemote } from '../ui/remote';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav } from '../nav';
 import { nextEpisode } from '../data/playItems';
@@ -172,11 +172,15 @@ export const MoviePlayer = ({ item }) => {
     const togglePause = () => { setPaused((v) => !v); controls.show(); };
     useRemote((button, { ended } = {}) => {
         if (error || countdown != null) return;
-        if (button === 'playPause') { togglePause(); return; }
+        if (togglesPlay(button, paused)) { togglePause(); return; }
+        // Android TV remotes' own skip buttons
+        if (button === 'rewind' || button === 'fastForward') { skip(button === 'rewind' ? -10 : 10); controls.show(); return; }
         const skips = !controls.visible || onBar.current;
-        if (button === 'longLeft' || button === 'longRight') {
+        if (button === 'longLeft' || button === 'longRight' || button === 'longRewind' || button === 'longFastForward') {
             clearInterval(holding.current);
-            if (!ended && skips) holding.current = setInterval(() => { skip(button === 'longLeft' ? -30 : 30); controls.show(); }, 250);
+            const back = button === 'longLeft' || button === 'longRewind';
+            const ownButton = button === 'longRewind' || button === 'longFastForward'; // skips wherever the focus is
+            if (!ended && (skips || ownButton)) holding.current = setInterval(() => { skip(back ? -30 : 30); controls.show(); }, 250);
             return;
         }
         if (['left', 'right', 'up', 'down'].includes(button)) controls.show();

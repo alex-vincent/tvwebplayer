@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 
 /**
@@ -132,7 +133,7 @@ class VlcEngine(private val context: Context, private val request: PlaybackReque
   }
 
   override fun addSubtitle(uri: String) {
-    player?.addSlave(Media.Slave.Type.Subtitle, Uri.parse(uri), true)
+    player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uri), true)
   }
 
   override fun liftSubtitles(share: Double) {

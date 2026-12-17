@@ -25,6 +25,8 @@ class GuideRequest : Record {
 
 class PlexifyError(message: String) : CodedException(message)
 
+private fun noShazamKit(): Map<String, Any>? = throw PlexifyError("ShazamKit is only on Apple devices.")
+
 /** The Android TV side of PlexifyTVModule.swift: the same names, so the app's JavaScript is the same. */
 class PlexifyTVModule : Module() {
   private var setup: SetupServer? = null
@@ -45,6 +47,12 @@ class PlexifyTVModule : Module() {
       val c = appContext.reactContext ?: return@Constant ""
       val info = c.packageManager.getPackageInfo(c.packageName, 0)
       (if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()).toString()
+    }
+
+    // Hermes has no Intl.DisplayNames on Android: "English" for "en", in the TV's language (see app/globals.js)
+    Function("languageName") { code: String ->
+      val name = Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault())
+      if (name.isEmpty() || name.equals(code, true)) null else name.replaceFirstChar { it.titlecase(Locale.getDefault()) }
     }
 
     // Small things, read straight away
@@ -95,9 +103,7 @@ class PlexifyTVModule : Module() {
     }
 
     // Android has no ShazamKit: the app asks Shazam the way the website does, with songSignature
-    AsyncFunction("findSong") { _: ByteArray, _: String ->
-      throw PlexifyError("ShazamKit is only on Apple devices.")
-    }
+    AsyncFunction("findSong") { _: ByteArray, _: String -> noShazamKit() }
     AsyncFunction("songSignature") { audio: ByteArray, kind: String ->
       val made = try {
         SongSignature.make(audio, kind, context.cacheDir)
