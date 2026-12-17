@@ -1,9 +1,9 @@
 /**
  * Live TV, laid out as on the website (Sidebar.jsx, EPGGrid.jsx): the channel being watched, what has the focus described,
- * and the guide. Its categories are a panel on the left, there while the focus is in it: going left from the channels
- * slides it in, with everything else moving over.
+ * and the guide. Its categories are a panel on the left, there as the page opens and while the focus is in it: going to
+ * the channels slides it away, and left from them brings it back, with everything else moving over.
  */
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import FocusGuide from '../ui/FocusGuide';
@@ -16,7 +16,7 @@ import { Picture } from '../ui/poster';
 import { color, GUIDE_EDGE as EDGE, GUIDE_SHIFT, TABS_H } from '../ui/theme';
 import { useRemote } from '../ui/remote';
 import { focusNode, useLayer } from '../ui/layers';
-import { away, shifted, slideAway, slideTo, slidIn } from '../ui/slide';
+import { away, shifted, slideAway, slideIn, slideTo, slidIn } from '../ui/slide';
 import { GUIDE_HEAD as HEAD_H, ROW_CHOICES, setGuideRows, useGuideSize } from '../ui/guideSize';
 import { useGuideStatus } from '../data/guide';
 import { nav } from '../nav';
@@ -190,7 +190,7 @@ const Row = memo(({ at, rowH, channel, programmes, from, to, now, first, shifted
 Row.displayName = 'Row';
 
 /** Over the guide: where the channel being watched plays (see ChannelPlayer), and what has the focus described. */
-const Spot = memo(({ now }) => {
+const Spot = memo(({ now, open }) => {
     const { preview } = useGuideSize();
     const { channel, programme } = useSpot();
     const guide = useStore((s) => s.xmltvData);
@@ -199,6 +199,7 @@ const Spot = memo(({ now }) => {
     const on = p && isOn(p, now);
     const room = 1920 - EDGE * 2 - preview.width - 30;
     const big = room - GUIDE_SHIFT < 600;
+    const wide = open && !big ? room - GUIDE_SHIFT : room; // for what's on a line of its own: all there is, with the categories away
     const lines = Math.max(1, Math.floor((preview.height - 198) / 31)); // of its description
     const minutes = on && Math.max(1, Math.round((p.endMs - now) / 60000));
     return (
@@ -208,14 +209,14 @@ const Spot = memo(({ now }) => {
                 <Txt s={23} c={color.subtle} style={{ textAlign: 'center' }}>Pick a channel from the guide below to start watching</Txt>
             </View>
             {channel && (
-                // As wide as it can be with the categories in, so its words don't move about as they come and go. Beside
-                // a big picture that's no room at all: there it fades as they do come
+                // As wide as it can be with the categories in, so the description's words don't move about as they come and
+                // go. Beside a big picture that's no room at all: there it fades as they do come
                 <Animated.View key={big} style={{ width: big ? room : room - GUIDE_SHIFT, opacity: big ? away : 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingRight: CLOCK_W }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20, width: wide, paddingRight: CLOCK_W }}>
                         <Logo channel={channel} size={76} />
                         <View style={{ flex: 1 }}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                                <Txt s={32} bold numberOfLines={big ? 2 : 1} style={{ flexShrink: 1 }}>{channel.name}</Txt>
+                                <Txt s={32} bold numberOfLines={big || open ? 2 : 1} style={{ flexShrink: 1, lineHeight: 34 }}>{channel.name}</Txt>
                                 {favorite && <Icon name="star" s={24} c={shade.favorite} fill />}
                             </View>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -228,7 +229,7 @@ const Spot = memo(({ now }) => {
                     {p ? (
                         <>
                             <Txt s={20} c={color.subtle} style={{ marginTop: 18 }}>{on ? 'On now' : p.startMs > now ? `On later${dayLabel(p.startMs) && `  ·  ${dayLabel(p.startMs).replace(', ', '')}`}` : 'Earlier'}</Txt>
-                            <Txt s={31} bold numberOfLines={big ? 2 : 1}>{p.title}</Txt>
+                            <Txt s={31} bold numberOfLines={big ? 2 : 1} style={{ width: wide }}>{p.title}</Txt>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 4 }}>
                                 <Txt s={20} c={color.muted}>{formatProgramTime(p.startMs)}{on ? '' : ` - ${formatProgramTime(p.endMs)}`}</Txt>
                                 {on && <Bar value={(now - p.startMs) / (p.endMs - p.startMs)} style={{ width: 280, flexShrink: 1 }} tint="rgba(237,237,237,0.7)" />}
@@ -410,9 +411,13 @@ Category.displayName = 'Category';
 
 const HEADING_H = 32;
 
-/** The website's glass panel: its edge catches the light at the top left, and again at the bottom right. */
-const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, onEnter, onLeave }) => {
+/**
+ * The website's glass panel: its edge catches the light at the top left, and again at the bottom right. `fromPicked`:
+ * those over the picked one can't have the focus. Coming down from the tabs, the TV goes to the first that can.
+ */
+const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, fromPicked, onEnter, onLeave }) => {
     const list = useRef(null);
+    const start = useRef(Math.max(0, names.indexOf(picked) * (CATEGORY_H + 2) - 300)).current; // the picked one in sight as it opens
     // Once it's away: back to the picked one, for the next time
     useEffect(() => {
         if (open) return undefined;
@@ -428,10 +433,11 @@ const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, on
                 <FocusGuide autoFocus onFocusEnter={onEnter} onFocusLeave={onLeave} style={{ flex: 1, borderRadius: 28.5, backgroundColor: shade.panel, overflow: 'hidden' }}>
                     <FlatList
                         ref={list}
+                        contentOffset={{ x: 0, y: start }}
                         data={names}
                         keyExtractor={(g) => g}
-                        extraData={[picked, counts, open]}
-                        renderItem={({ item }) => <Category name={item} count={counts.get(item) || 0} picked={item === picked} at={item === picked ? pickedRow : undefined} onPick={onPick} open={open} />}
+                        extraData={[picked, counts, open, fromPicked]}
+                        renderItem={({ item, index }) => <Category name={item} count={counts.get(item) || 0} picked={item === picked} at={item === picked ? pickedRow : undefined} onPick={onPick} open={open && (!fromPicked || index >= names.indexOf(picked))} />}
                         ListHeaderComponent={<Txt s={19} c={color.subtle} style={{ height: HEADING_H, marginLeft: 20 }}>Categories</Txt>}
                         ListFooterComponent={hidden > 0 && (
                             <Focusable disabled={!open} label="Hidden categories" onPress={() => nav.open('categories')} style={(f) => ({ height: CATEGORY_H, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 17, borderRadius: 13, ...outlined(f) })}>
@@ -440,7 +446,7 @@ const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, on
                             </Focusable>
                         )}
                         showsVerticalScrollIndicator={false}
-                        initialNumToRender={16}
+                        initialNumToRender={Math.max(16, Math.ceil(start / (CATEGORY_H + 2)) + 16)} // as far as the picked one
                         windowSize={7}
                         removeClippedSubviews={false}
                         contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 20, paddingBottom: 24 }}
@@ -478,8 +484,9 @@ export const Live = () => {
 
     const { active } = useLayer();
     const top = useGuideSize((s) => s.top);
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(true);
     const inPanel = useRef(false);
+    const [arrived, setArrived] = useState(false); // the focus has come down from the tabs
     // What's reached by going left from the channels. Only from there, or coming down from the tabs would find it too;
     // and until the categories have the focus, as without it the focus would go back to the guide
     const [door, setDoor] = useState(false);
@@ -492,11 +499,14 @@ export const Live = () => {
     const firstRow = useRef(null);
     const toGuide = useRef(false); // a category was picked: the focus goes to its channels once they're there
     const show = useEvent((to) => { if (to !== open) { setOpen(to); slideTo(to); } });
-    useEffect(() => slideAway, []);
+    useLayoutEffect(() => { slideIn(); return slideAway; }, []);
     // Nothing in the category (no favorites yet): the panel is all there is to go to
     useEffect(() => { if (!list.length) show(true); }, [list, show]);
+    const opening = useRef(true);
     useEffect(() => {
-        if (!open || !list.length) return undefined;
+        const first = opening.current;
+        opening.current = false;
+        if (first || !open || !list.length) return undefined; // as the page opens, the focus stays on the tabs
         // Asked for until it's there: it can't have the focus while it's still off the screen
         const tries = [40, 110, 180, 260, 350].map((ms) => setTimeout(() => { if (!inPanel.current) focusNode(pickedRow.current); }, ms));
         return () => tries.forEach(clearTimeout);
@@ -527,17 +537,17 @@ export const Live = () => {
     return (
         <View style={{ flex: 1 }}>
             <Animated.View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 1920, transform: [{ translateX: shifted }] }}>
-                <View style={{ position: 'absolute', left: EDGE, right: EDGE, top: 0 }}><Spot now={now} /></View>
+                <View style={{ position: 'absolute', left: EDGE, right: EDGE, top: 0 }}><Spot now={now} open={open} /></View>
                 <View style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0, paddingLeft: EDGE, backgroundColor: shade.guide, borderTopWidth: 1, borderColor: color.border }}>
                     {list.length
-                        ? <Guide channels={list} name={group} favorites={favoriteSet} at={setGuide} open={open} within={door} firstRow={firstRow} onEnter={() => { setDoor(true); show(false); }} onLeave={leftGuide} onLeft={() => show(true)} />
+                        ? <Guide channels={list} name={group} favorites={favoriteSet} at={setGuide} open={open} within={door} firstRow={firstRow} onEnter={() => { setArrived(true); setDoor(true); show(false); }} onLeave={leftGuide} onLeft={() => show(true)} />
                         : <Message style={{ paddingLeft: 60, paddingRight: 60 + GUIDE_SHIFT }} icon="star" title="Nothing here" text="Hold the middle of the remote on a channel to add it to your favorites." />}
                 </View>
             </Animated.View>
             <Clock now={now} />
             <Categories
-                names={names} counts={counts} hidden={hidden.length} picked={group} onPick={pick} open={open} pickedRow={pickedRow}
-                onEnter={() => { inPanel.current = true; setDoor(false); }}
+                names={names} counts={counts} hidden={hidden.length} picked={group} onPick={pick} open={open} pickedRow={pickedRow} fromPicked={!arrived}
+                onEnter={() => { inPanel.current = true; setArrived(true); setDoor(false); }}
                 onLeave={() => { inPanel.current = false; if (active && list.length) show(false); }} // not as a page opens over this one
             />
             {open && (
