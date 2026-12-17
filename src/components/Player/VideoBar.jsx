@@ -11,6 +11,7 @@ import VodPlayer from '../Vod/VodPlayer';
 import { videoHost, VideoSlot } from './videoHost';
 import { useWheelVolume } from '../Shared/useWheelVolume';
 import { useCast } from '../../utils/cast';
+import { pipSupported } from '../../utils/pip';
 import { SEEK_GRAB_PX, SEEK_MOVE_PX } from '../../utils/useSeekDrag';
 import { Play, Pause, X, Volume2, VolumeX, AlertCircle, PictureInPicture, Maximize2, RotateCcw, SkipForward, History, Cast } from 'lucide-react';
 
@@ -223,7 +224,6 @@ const VideoBar = ({ kind }) => {
     const volume = status?.volume ?? 1;
     const duration = status?.duration || 0;
     const current = status?.current || 0;
-    const pipSupported = typeof document !== 'undefined' && document.pictureInPictureEnabled;
     const label = kind === 'live' ? 'Live TV' : vodItem.type === 'movie' ? 'Movies' : 'Series';
     const nextStream = () => useStore.getState().setSelectedChannel(streams.next);
 
@@ -317,7 +317,7 @@ const VideoBar = ({ kind }) => {
                         </button>
                     )}
                     {pipSupported && (
-                        <button onClick={() => controls?.togglePip()} aria-label="Picture in picture" title="Picture in picture" className={`${iconBtn} hidden sm:flex`}>
+                        <button onClick={() => controls?.togglePip()} aria-label="Picture in picture" title="Picture in picture" className={iconBtn}>
                             <PictureInPicture size={17} />
                         </button>
                     )}
