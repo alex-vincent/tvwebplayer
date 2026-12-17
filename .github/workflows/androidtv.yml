@@ -1,0 +1,138 @@
+name: Android TV
+
+# Checks the Android TV app (appletv/, the same code as the Apple TV app) and releases it:
+#  - every push that changes it: the tests, and a build for 64-bit TVs
+#  - a tag like androidtv-1, or Run workflow: a signed release for every TV, attached to a GitHub release
+# See appletv/README.md for the signing key the release needs.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['appletv/**', 'src/**', '.github/workflows/androidtv.yml']
+    tags: ['androidtv-*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build a signed release and attach it to a GitHub release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: androidtv-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: appletv
+
+env:
+  EXPO_TV: 1
+  EXPO_NO_TELEMETRY: 1
+  CI: 1
+  TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+
+jobs:
+  check:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: appletv/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund
+      - name: The app's code compiles for Android
+        run: npx expo export:embed --platform android --dev false --entry-file index.js --minify false --bundle-output build/check/android.js --assets-dest build/check/assets
+      - run: npx expo prebuild --clean --platform android --no-install
+      - name: Guide reader and song signatures
+        working-directory: appletv/android
+        run: ./gradlew :plexify-tv:testReleaseUnitTest -PreactNativeArchitectures=arm64-v8a
+      - name: Build for 64-bit TVs
+        working-directory: appletv/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+      - name: Test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: androidtv-tests, path: appletv/modules/plexify-tv/android/build/reports, retention-days: 5 }
+
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/androidtv-') || (github.event_name == 'workflow_dispatch' && inputs.release) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # to make the GitHub release
+    env:
+      # Each release numbered higher than the last, so TVs take it as an update
+      ANDROIDTV_BUILD_NUMBER: ${{ github.run_number }}
+      ANDROIDTV_PACKAGE: ${{ vars.ANDROIDTV_PACKAGE || 'com.tvwebplayer.androidtv' }}
+      KEYSTORE: ${{ secrets.ANDROIDTV_KEYSTORE_BASE64 }}
+      ANDROIDTV_KEYSTORE_PASSWORD: ${{ secrets.ANDROIDTV_KEYSTORE_PASSWORD }}
+      ANDROIDTV_KEY_ALIAS: ${{ secrets.ANDROIDTV_KEY_ALIAS }}
+      ANDROIDTV_KEY_PASSWORD: ${{ secrets.ANDROIDTV_KEY_PASSWORD }}
+    steps:
+      - name: Is the signing key there?
+        working-directory: .
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$ANDROIDTV_KEYSTORE_PASSWORD" ]; then exit 0; fi
+          case "$GITHUB_REF" in
+            refs/tags/androidtv-dry*) echo "No signing key: trying the build, signed with the debug key." ;;
+            *) echo "::error::Can't sign a release yet. Add ANDROIDTV_KEYSTORE_BASE64 and ANDROIDTV_KEYSTORE_PASSWORD. See appletv/README.md."; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: appletv/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund
+      - run: npx expo prebuild --clean --platform android --no-install
+      - name: Signing key
+        if: env.KEYSTORE != ''
+        run: |
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROIDTV_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Tests
+        working-directory: appletv/android
+        run: ./gradlew :plexify-tv:testReleaseUnitTest
+      - name: Build for every TV
+        working-directory: appletv/android
+        run: ./gradlew assembleRelease bundleRelease
+      - name: Name the files
+        id: files
+        run: |
+          version=$(node -p "require('./package.json').version")
+          name="TVWebplayer-$version-$ANDROIDTV_BUILD_NUMBER"
+          mkdir -p build/release
+          out=android/app/build/outputs
+          cp $out/apk/release/app-universal-release.apk "build/release/$name.apk"
+          cp $out/apk/release/app-armeabi-v7a-release.apk "build/release/$name-32bit.apk"
+          cp $out/apk/release/app-arm64-v8a-release.apk "build/release/$name-64bit.apk"
+          cp $out/bundle/release/app-release.aab "build/release/$name.aab"
+          (cd build/release && sha256sum * > SHA256SUMS.txt)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ steps.files.outputs.name }}', path: appletv/build/release, retention-days: 30 }
+      - name: GitHub release
+        if: env.KEYSTORE != ''
+        working-directory: appletv/build/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('androidtv-{0}', github.run_number) }}
+        run: |
+          cat > notes.md <<NOTES
+          TVWebplayer for Android TV, version ${{ steps.files.outputs.version }} (${ANDROIDTV_BUILD_NUMBER}).
+
+          - **${{ steps.files.outputs.name }}.apk** works on every Android TV and Google TV (Android 7 or later). Use this one if unsure.
+          - **-64bit.apk** and **-32bit.apk** are smaller, for one kind of TV each.
+          - **.aab** is for the Google Play Console.
+
+          See appletv/README.md for how to install it on a TV.
+          NOTES
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TVWebplayer for Android TV ${{ steps.files.outputs.version }} (${ANDROIDTV_BUILD_NUMBER})" \
+            --notes-file notes.md *.apk *.aab SHA256SUMS.txt
