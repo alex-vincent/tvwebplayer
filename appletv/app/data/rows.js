@@ -19,11 +19,19 @@ export const discoverCard = ({ entry, item }) => ({
     imdb: item.imdb || entry.imdb || null,
 });
 
+const recentOf = new WeakMap(); // index -> its newest titles
+
 /** The newest titles, found in one pass: sorting a big library takes long enough here to notice. */
 export const recentlyAdded = (index, count) => {
+    if (!index) return [];
+    if (!recentOf.has(index)) recentOf.set(index, newestIn(index, count));
+    return recentOf.get(index);
+};
+
+const newestIn = (index, count) => {
     const newest = []; // newest first
     const keep = count * 3; // copies of one title fold into one
-    for (const item of index?.items || []) {
+    for (const item of index.items) {
         const added = item.added || 0;
         if (newest.length === keep && added <= (newest[keep - 1].added || 0)) continue;
         let at = newest.length;
@@ -34,13 +42,31 @@ export const recentlyAdded = (index, count) => {
     return mergeVersions(newest).slice(0, count);
 };
 
+// What the rows had last, so a tab gone back to has them at once
+const last = { settings: null, movie: {}, series: {} }; // type -> row id -> entries
+const matched = { movie: new Map(), series: new Map() }; // type -> row id -> { index, list, addonItem, items }: not matched again unless something changed
+const lastEntries = (type, settings) => {
+    if (last.settings !== settings) Object.assign(last, { settings, movie: {}, series: {} });
+    return last[type];
+};
+
+/** Has the rows' lists before the tabs are opened. */
+export const readyLists = () => {
+    const { discover: settings } = useVodStore.getState();
+    for (const type of ['movie', 'series']) {
+        Promise.all(rowsFor(type, settings, true).map((row) => rowEntries(row, type, settings).then((list) => [row.id, list], () => null))).then((lists) => {
+            if (useVodStore.getState().discover === settings) last[type] = { ...Object.fromEntries(lists.filter(Boolean)), ...lastEntries(type, settings) };
+        });
+    }
+};
+
 /** [{ id, title, items, row? }] with only rows that have something; loading until the lists have arrived. */
 export const useDiscoverRows = (type, index) => {
     const settings = useVodStore((s) => s.discover);
     const addonItem = useAddonItem();
     const tmdbReady = useTmdbReady(settings);
     const rows = useMemo(() => rowsFor(type, settings, tmdbReady), [type, settings, tmdbReady]);
-    const [entries, setEntries] = useState({}); // row id -> entries
+    const [entries, setEntries] = useState(() => lastEntries(type, settings)); // row id -> entries
     useEffect(() => {
         let cancelled = false;
         // All at once when they arrive together, as they mostly do (one request holds the usual rows)
@@ -48,23 +74,22 @@ export const useDiscoverRows = (type, index) => {
         let timer = null;
         const put = (id, list) => {
             batch[id] = list;
-            timer ||= setTimeout(() => { timer = null; const ready = batch; batch = {}; if (!cancelled) setEntries((e) => ({ ...e, ...ready })); }, 80);
+            timer ||= setTimeout(() => { timer = null; const ready = batch; batch = {}; if (cancelled) return; last[type] = { ...lastEntries(type, settings), ...ready }; setEntries(last[type]); }, 80);
         };
-        setEntries({});
+        setEntries(lastEntries(type, settings));
         rows.forEach((row) => rowEntries(row, type, settings).then((list) => put(row.id, list), () => put(row.id, [])));
         return () => { cancelled = true; clearTimeout(timer); };
     }, [rows, type, settings]);
 
-    const matched = useRef(new Map()); // row id -> { index, list, addonItem, items }: a row isn't matched again unless something changed
     const shown = useMemo(() => rows.map((row) => {
         const list = entries[row.id];
         if (!list || !index) return null;
-        const last = matched.current.get(row.id);
-        const same = last && last.index === index && last.list === list && last.addonItem === addonItem;
-        const items = same ? last.items : matchEntries(index, list, addonItem).filter((m) => m.item).slice(0, ROW_SIZE).map(discoverCard);
-        if (!same) matched.current.set(row.id, { index, list, addonItem, items });
+        const before = matched[type].get(row.id);
+        const same = before && before.index === index && before.list === list && before.addonItem === addonItem;
+        const items = same ? before.items : matchEntries(index, list, addonItem).filter((m) => m.item).slice(0, ROW_SIZE).map(discoverCard);
+        if (!same) matched[type].set(row.id, { index, list, addonItem, items });
         return items.length ? { id: row.id, title: row.title, items, row } : null;
-    }).filter(Boolean), [rows, entries, index, addonItem]);
+    }).filter(Boolean), [type, rows, entries, index, addonItem]);
     return { rows: shown, loading: tmdbReady === null || rows.some((r) => !entries[r.id]) };
 };
 

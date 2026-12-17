@@ -171,7 +171,10 @@ final class AetherPlayback: @preconcurrency PlaybackEngine {
   private func reportTime() {
     guard opened, !finished, let engine else { return }
     let buffered = engine.clock.bufferedPosition
-    delegate?.engine(self, position: engine.clock.currentTime, duration: live ? 0 : engine.duration, buffered: buffered.isFinite ? buffered : 0)
+    delegate?.engine(
+      self, position: engine.clock.currentTime, duration: live ? 0 : engine.duration, buffered: buffered.isFinite ? buffered : 0,
+      date: audioOnly ? engine.currentAVPlayerItem?.currentDate() : nil
+    )
   }
 
   private func reportTracks() {

@@ -10,28 +10,32 @@ import { cleanTitle, mergeVersions, titleKey } from '../../../src/utils/vodTitle
 import { matcher, rankTitles } from '../../../src/utils/searchMatch';
 import { useStore } from '../../../src/store/useStore';
 import { useVodStore } from '../../../src/store/useVodStore';
+import { breather } from '../slowly';
 
-const SLICE_MS = 12; // work this long, then let the screen catch up
-const pause = () => new Promise((resolve) => { setTimeout(resolve, 0); });
-
+/**
+ * Unlike the website's, only titles with no TMDB id are found by name: working out the plain names of a big library takes
+ * many times longer than all the rest, and the lists have ids to find the others by.
+ */
 export const buildIndexSlowly = async (lists, cancelled = () => false) => {
     const byTmdb = new Map();
     const byTitle = new Map();
     const byKey = new Map();
     const items = lists.flat();
     const add = (map, key, item) => { const list = map.get(key); if (list) list.push(item); else map.set(key, [item]); };
-    let started = Date.now();
+    const pause = breather();
     for (let i = 0; i < items.length; i++) {
         const item = items[i];
         byKey.set(`${item.source || 'xtream'}|${item.id}`, item);
-        if (item.tmdb) add(byTmdb, item.tmdb, item);
-        const { title, year: nameYear } = cleanTitle(item.name);
-        const year = item.year || nameYear;
-        if (year) add(byTitle, `${titleKey(title)}|${year}`, item);
-        if (i % 50 === 0 && Date.now() - started > SLICE_MS) {
+        if (item.tmdb) {
+            add(byTmdb, item.tmdb, item);
+        } else {
+            const { title, year: nameYear } = cleanTitle(item.name);
+            const year = item.year || nameYear;
+            if (year) add(byTitle, `${titleKey(title)}|${year}`, item);
+        }
+        if (i % 50 === 0) {
             await pause();
             if (cancelled()) return null;
-            started = Date.now();
         }
     }
     return { byTmdb, byTitle, byKey, items, size: items.length };
@@ -46,11 +50,13 @@ const signatureOf = (creds, servers, addons) => JSON.stringify([
     addons.map((a) => [a.id, a.updated]),
 ]);
 
-const running = { movie: null, series: null }; // type -> { signature, at }
+const running = { movie: null, series: null }; // type -> { signature, at, savedOnly }
 const STALE_MS = 6 * 60 * 60 * 1000;
+const built = {}; // type -> { lists, index }: the same catalogs aren't indexed again
 
-const load = async (type, signature) => {
-    const run = { signature, at: Date.now() };
+/** `savedOnly`: just what's on this Apple TV, with nothing asked of the provider or servers. */
+const load = async (type, signature, savedOnly = false) => {
+    const run = { signature, at: Date.now(), savedOnly };
     running[type] = run;
     const cancelled = () => running[type] !== run;
     const { sources } = useLibraryStore.getState();
@@ -69,14 +75,18 @@ const load = async (type, signature) => {
         building = true;
         while (dirty && !cancelled()) {
             dirty = false;
-            const index = await buildIndexSlowly(sources.map((s) => lists[s.id]).filter(Boolean), cancelled);
-            if (index) set({ index });
+            const now = sources.map((s) => lists[s.id]).filter(Boolean);
+            const last = built[type];
+            const same = last?.lists.length === now.length && now.every((l, i) => l === last.lists[i]);
+            const index = same ? last.index : await buildIndexSlowly(now, cancelled);
+            if (index) { built[type] = { lists: now, index }; set({ index }); }
         }
         building = false;
     };
     await Promise.all(sources.map(async (source) => {
         const saved = await source.saved?.(type).catch(() => null);
         if (saved && !lists[source.id]) { lists[source.id] = saved; waiting.delete(source.id); await rebuild(); set({ loading: waiting.size > 0 }); }
+        if (savedOnly) return;
         try {
             const items = source.all ? await source.all(type) : [];
             if (items !== lists[source.id]) { lists[source.id] = items; await rebuild(); }
@@ -103,7 +113,8 @@ export const useLibrary = (type) => {
 export const libraryIndex = (type) => useLibraryStore.getState()[type].index;
 
 let sourcesFor = null;
-export const ensureLibrary = (type, force = false) => {
+/** Has the sources of what's signed in to now; what was loaded from others goes. Gives their signature. */
+const currentSources = () => {
     const { mediaServers, stremioAddons } = useVodStore.getState();
     const creds = useStore.getState().xtreamCredentials;
     const signature = signatureOf(creds, mediaServers, stremioAddons);
@@ -111,11 +122,27 @@ export const ensureLibrary = (type, force = false) => {
         sourcesFor = signature;
         running.movie = null;
         running.series = null;
+        built.movie = null;
+        built.series = null;
         useLibraryStore.setState({ sources: buildSources(creds, mediaServers, stremioAddons), movie: EMPTY, series: EMPTY });
     }
+    return signature;
+};
+
+export const ensureLibrary = (type, force = false) => {
+    const signature = currentSources();
     const now = running[type];
-    if (!force && now?.signature === signature && Date.now() - now.at < STALE_MS) return;
+    if (!force && now?.signature === signature && !now.savedOnly && Date.now() - now.at < STALE_MS) return;
     load(type, signature);
+};
+
+/** Gets the saved libraries ready before their tabs are opened, one after the other. */
+export const readyLibraries = async () => {
+    for (const type of ['movie', 'series']) {
+        if (running[type] || !useVodStore.getState().vodEnabled) continue;
+        currentSources();
+        await load(type, sourcesFor, true);
+    }
 };
 
 /** Resolves with a type's index once there is one, or null when its sources have all failed. */
@@ -138,13 +165,12 @@ export const searchLibrary = async (type, query, cancelled) => {
     if (!index) return [];
     const fits = matcher(query);
     const found = [];
-    let started = Date.now();
+    const pause = breather();
     for (let i = 0; i < index.items.length && found.length < MOST; i++) {
         if (fits(index.items[i].name)) found.push(index.items[i]);
-        if (i % 50 === 0 && Date.now() - started > SLICE_MS) {
+        if (i % 50 === 0) {
             await pause();
             if (cancelled()) return null;
-            started = Date.now();
         }
     }
     return rankTitles(mergeVersions(found), query);

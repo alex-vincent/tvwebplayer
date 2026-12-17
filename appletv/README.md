@@ -13,7 +13,8 @@ press **+**, choose **App IDs → App**, and enter:
 - Description: `TVWebplayer Apple TV`
 - Bundle ID (Explicit): `com.tvwebplayer.appletv`
 
-Leave the capabilities as they are. If that id is taken, choose another and add it in step 4.
+Leave the capabilities as they are, but under **App Services** turn on **ShazamKit**, which names the songs on the radio. (Without it
+the app asks Shazam the way the website does.) If that id is taken, choose another and add it in step 4.
 
 **2. Create the app.** At [App Store Connect → Apps](https://appstoreconnect.apple.com/apps) press **+ → New App**: platform **tvOS**,
 any free name (names are unique across the App Store), the bundle id from step 1, and any SKU, such as `tvwebplayer`.

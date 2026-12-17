@@ -1,5 +1,5 @@
 /** Radio: the playlist's stations, and the page of the one that's on, with its song and lyrics. */
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
@@ -9,6 +9,7 @@ import { Chip, Focusable, Icon, IconButton, Message, outlined, Spinner, Txt, use
 import { Picture } from '../ui/poster';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { genresText, playStation, songOn, stepStation, useRadioStatus, useStationDetails, useStations } from '../data/radio';
+import { songAt } from '../data/listen';
 import { nav } from '../nav';
 
 const COLUMNS = 6;
@@ -161,7 +162,47 @@ const OnNow = ({ station }) => {
     );
 };
 
-/** The words, in verses the focus can move down through. */
+const EARLY = 0.2; // seconds a line lights up before it's sung
+
+/** The words as they're sung, the line that's on in the middle. They move by themselves, so the focus doesn't come here. */
+const SungLyrics = ({ lines, track }) => {
+    const [at, setAt] = useState(-1); // the line that's on
+    const view = useRef(null);
+    const height = useRef(0);
+    const places = useRef([]);
+    useEffect(() => {
+        const look = () => {
+            const now = songAt(track);
+            if (now == null) return; // paused, or tuning in again: they stay where they are
+            let on = -1;
+            while (on + 1 < lines.length && lines[on + 1].t <= now + EARLY) on += 1;
+            setAt(on);
+        };
+        look();
+        const t = setInterval(look, 150);
+        return () => clearInterval(t);
+    }, [lines, track.mediaStart]); // eslint-disable-line react-hooks/exhaustive-deps
+    const centre = (animated) => {
+        const place = places.current[Math.max(0, at)];
+        if (place) view.current?.scrollTo({ y: Math.max(0, place.y + place.height / 2 - height.current / 2), animated });
+    };
+    useEffect(() => { centre(true); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
+    return (
+        <ScrollView
+            ref={view} scrollEnabled={false} showsVerticalScrollIndicator={false} onLayout={(e) => { height.current = e.nativeEvent.layout.height; }}
+            onContentSizeChange={() => centre(false)} contentContainerStyle={{ paddingVertical: 460, gap: 26 }}
+        >
+            {lines.map((line, i) => (
+                <View key={i} onLayout={(e) => { places.current[i] = e.nativeEvent.layout; if (i === Math.max(0, at)) centre(false); }}>
+                    <Txt s={40} bold c={i === at ? color.text : i < at ? '#5c5c5c' : '#8a8a8a'} style={{ lineHeight: 52 }}>{line.text || '♪'}</Txt>
+                </View>
+            ))}
+            <Txt s="tiny" c={color.subtle}>Lyrics from LRCLIB</Txt>
+        </ScrollView>
+    );
+};
+
+/** The words: as they're sung when it's known how far into the song we are, else in verses the focus can move down through. */
 const Lyrics = ({ track }) => {
     const key = `${track.artist}\n${track.title}`;
     const [found, setFound] = useState({ key: null });
@@ -181,6 +222,7 @@ const Lyrics = ({ track }) => {
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
     if (found.key !== key) return <Spinner style={{ flex: 1 }} />;
     const { lyrics, error } = found;
+    if (lyrics?.synced?.length && track.mediaStart != null) return <SungLyrics key={key} lines={lyrics.synced} track={track} />;
     const text = lyrics?.plain || lyrics?.synced?.map((l) => l.text).join('\n');
     if (!text) return <Message icon="radio" text={error || (lyrics?.instrumental ? 'An instrumental: no words.' : 'No lyrics found for this song.')} style={{ paddingHorizontal: 40 }} />;
     const verses = text.split(/\n\s*\n/).flatMap((v) => { const lines = v.split('\n'); return lines.length <= 8 ? [v] : Array.from({ length: Math.ceil(lines.length / 6) }, (_, i) => lines.slice(i * 6, i * 6 + 6).join('\n')); }).filter((v) => v.trim());
@@ -203,6 +245,14 @@ export const RadioPage = () => {
     useEffect(() => { if (!station) nav.close(); }, [station]);
     return station ? <NowPlaying station={station} /> : null;
 };
+
+/** While there's no song to show. */
+const LISTENING = {
+    listening: 'Finding out what\'s playing…',
+    nomatch: 'Couldn\'t recognize what\'s playing. It may be talk or an ad. Checking again in a minute.',
+    error: 'Couldn\'t reach Shazam. Trying again in a couple of minutes.',
+};
+
 const NowPlaying = ({ station }) => {
     const details = useStationDetails(station);
     const track = useStore((s) => s.radioTrack);
@@ -210,8 +260,9 @@ const NowPlaying = ({ station }) => {
     const several = useStore((s) => s.radioPlaying.queue.length > 1);
     const favorite = useStore((s) => s.radioFavorites.includes(station.url));
     const state = useRadioStatus((s) => s.state);
+    const listening = useRadioStatus((s) => s.listening);
     const { setRadioPaused, stopRadio, toggleRadioFavorite } = useStore.getState();
-    const line = state === 'error' ? 'This station isn\'t playing. Press play to try again.' : paused ? 'Paused' : state === 'loading' ? 'Tuning in…' : '';
+    const line = state === 'error' ? 'This station isn\'t playing. Press play to try again.' : paused ? 'Paused' : state === 'loading' ? 'Tuning in…' : track?.by ? `Recognized by ${track.by}` : (!track && LISTENING[listening]) || '';
     return (
         <View style={{ flex: 1, flexDirection: 'row', gap: 90, backgroundColor: color.bg, paddingHorizontal: SAFE_X + 40, paddingVertical: SAFE_Y }}>
             <View style={{ width: track ? 720 : '100%', justifyContent: 'center', alignItems: track ? 'flex-start' : 'center' }}>

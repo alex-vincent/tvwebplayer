@@ -26,7 +26,8 @@ public enum PlaybackState: String {
 
 public protocol PlaybackEngineDelegate: AnyObject {
   func engine(_ engine: PlaybackEngine, state: PlaybackState, message: String?)
-  func engine(_ engine: PlaybackEngine, position: Double, duration: Double, buffered: Double)
+  /// `date`: the moment that's heard, where a radio station gives times.
+  func engine(_ engine: PlaybackEngine, position: Double, duration: Double, buffered: Double, date: Date?)
   func engineTracksChanged(_ engine: PlaybackEngine, audio: [MediaTrack], subtitles: [MediaTrack])
 }
 

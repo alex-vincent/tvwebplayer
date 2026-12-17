@@ -5,6 +5,7 @@ import { useFeedTrack, useSongDetails } from '../../../src/components/Radio/useR
 import VideoView from '../native/VideoView';
 import { useRemote } from '../ui/remote';
 import { useStationDetails, useRadioStatus } from '../data/radio';
+import { heard, stationAddress, useListening } from '../data/listen';
 import { useNav } from '../nav';
 
 const STALL_MS = 20000;
@@ -34,10 +35,24 @@ const Station = ({ station, paused }) => {
     const state = useRadioStatus((s) => s.state);
     const set = (next) => useRadioStatus.setState({ state: next });
 
-    // The song on now, for SiriusXM stations, then its cover and album
+    const from = sources[attempt];
+    const opening = `${from}|${again}|${paused}`;
+    const [found, setFound] = useState({}); // where that really is, looked up each time it's opened
+    const address = found.opening === opening ? found.uri : null;
+    useEffect(() => {
+        let cancelled = false;
+        heard.forget();
+        if (!paused) stationAddress(from).then((uri) => !cancelled && setFound({ opening, uri }));
+        return () => { cancelled = true; };
+    }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => { heard.forget(); useRadioStatus.setState({ listening: null }); }, []);
+
+    // The song on now: heard, or until then what's told of SiriusXM stations. Then its cover and album
     const details = useStationDetails(station);
     const track = useStore((s) => s.radioTrack);
-    useFeedTrack(useRef(null), details?.deeplink, state === 'playing' && !paused);
+    const audible = state === 'playing' && !paused;
+    useFeedTrack(useRef(heard), details?.deeplink, audible);
+    useListening(address, audible);
     useSongDetails(track);
 
     const failed = () => {
@@ -60,13 +75,14 @@ const Station = ({ station, paused }) => {
         return () => clearTimeout(t);
     }); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const uri = sources[attempt];
-    const source = useMemo(() => ({ uri, live: true, audioOnly: true, startAt: 0, headers: {}, attempt: attempt * 100 + again }), [uri, attempt, again]);
-    if (paused) return null;
+    const source = useMemo(() => ({ uri: address, live: true, audioOnly: true, startAt: 0, headers: {}, attempt: attempt * 100 + again }), [address, attempt, again]);
+    if (paused || !address) return null;
     return (
         <VideoView
             source={source} paused={false} style={{ position: 'absolute', width: 2, height: 2, opacity: 0 }}
+            onTime={({ nativeEvent: e }) => { if (useRadioStatus.getState().state === 'playing') heard.told(e.date); }}
             onState={({ nativeEvent: e }) => {
+                if (e.state !== 'playing') heard.stopped();
                 if (e.state === 'playing') { drops.current.playedAt ||= Date.now(); set('playing'); }
                 else if (e.state === 'failed' || e.state === 'ended') failed();
                 else if (e.state !== 'paused') set('loading');

@@ -16,7 +16,7 @@ import { Bar, Button, Focusable, Icon, IconButton, Message, Txt, useEvent, useNo
 import { Picture } from '../ui/poster';
 import { Layer, useBack } from '../ui/layers';
 import { useRemote } from '../ui/remote';
-import { shifted } from '../ui/slide';
+import { playerShifted } from '../ui/slide';
 import { useGuideSize } from '../ui/guideSize';
 import { color, PREVIEW, SAFE_X, SAFE_Y } from '../ui/theme';
 import { nav, useNav } from '../nav';
@@ -138,7 +138,7 @@ const Player = ({ channel, full, active, restart }) => {
     const loading = !failed && (p.state === 'loading' || p.state === 'buffering' || p.state === 'failed');
     return (
         <>
-            <Animated.View collapsable={false} pointerEvents="none" style={[styles.video, full ? StyleSheet.absoluteFill : [styles.preview, inLive && [styles.guide, overGuide]], { transform: [{ translateX: shifted }] }]}>
+            <Animated.View collapsable={false} pointerEvents="none" style={[styles.video, full ? StyleSheet.absoluteFill : [styles.preview, inLive && [styles.guide, overGuide]], { transform: [{ translateX: playerShifted }] }]}>
                 <VideoView {...p.handlers} source={source} paused={paused} subtitleLift={full && controlsShow ? ABOVE_CONTROLS : 0} style={StyleSheet.absoluteFill} />
                 {loading && <Busy text={full && p.state !== 'buffering' ? channel.name : ''} />}
                 {!full && (failed || paused) && (

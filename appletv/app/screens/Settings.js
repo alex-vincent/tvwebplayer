@@ -114,7 +114,7 @@ export const Settings = () => {
                     onPress={() => nav.confirm('Clear watch history?', 'Clear', 'Continue watching and watched marks go from this Apple TV.', () => useVodStore.getState().clearProgress())}
                 />
             </Section>
-            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>TVWebplayer for Apple TV {appVersion}. Movie and series details, lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist, lyrics from LRCLIB. Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).</Txt>
+            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>TVWebplayer for Apple TV {appVersion}. Movie and series details, lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist and Shazam, lyrics from LRCLIB. Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).</Txt>
         </ScrollView>
     );
 };

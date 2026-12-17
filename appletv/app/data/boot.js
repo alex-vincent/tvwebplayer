@@ -1,12 +1,16 @@
 /** Starting up: the saved state, then whatever is missing or old. */
 import { useStore, loadSavedState } from '../../../src/store/useStore';
-import { loadVodState } from '../../../src/store/useVodStore';
+import { loadVodState, useVodStore } from '../../../src/store/useVodStore';
 import { alignVodToPlaylist, reloadPlaylist } from '../../../src/store/playlists';
 import { flushPersistStorage } from '../shims/idbStorage';
 import { local } from '../native';
 import { connect } from './connect';
 import { refreshGuide } from './guide';
+import { readyLibraries } from './library';
+import { readyLists } from './rows';
 import { AppState } from 'react-native';
+
+const READY_AFTER_MS = 1500;
 
 /** A playlist given as the app is started ("kind|url|user|pass"), so the simulator tests don't have to type one. */
 const addSeed = async () => {
@@ -29,6 +33,12 @@ export const boot = async () => {
             .finally(() => useStore.setState({ isSyncing: false }));
     }
     refreshGuide();
+    // Movies and Series open without a wait. Once Live TV has settled: it's what opens first
+    setTimeout(() => {
+        if (!useVodStore.getState().vodEnabled) return;
+        readyLists();
+        readyLibraries().catch((err) => console.warn('Getting the movies ready:', err));
+    }, READY_AFTER_MS);
 };
 
 // A new playlist, or more channels than the saved guide was read for

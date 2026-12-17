@@ -35,6 +35,15 @@ export const loadGuide = async (request, onProgress) => {
     }
 };
 
+/**
+ * The song in some sound, from ShazamKit: { title, artist, art, apple, offset (how far into the song it is), start (how far
+ * into the sound that's for) }, or null. Rejects when Apple refuses. `kind`: aac or mp3.
+ */
+export const findSong = (bytes, kind) => Native.findSong(bytes, kind);
+
+/** What Shazam knows a song by, from some of its sound: { uri, samplems, start (how far into it, in seconds) }. `kind`: aac or mp3. */
+export const songSignature = (bytes, kind) => Native.songSignature(bytes, kind);
+
 export const keepAwake = (on) => { Native.keepAwake(on).catch(() => {}); };
 
 /** The sign-in page for phones: start(html) gives { url, code }; what the phone sends arrives at `onMessage(id, body)`. */

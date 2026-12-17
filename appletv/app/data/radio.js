@@ -5,8 +5,11 @@ import { useStore, selectRadioStations } from '../../../src/store/useStore';
 import { genreLabel, loadSiriusXmChannels, looksLikeSiriusXm, siriusXmChannelFor, siriusXmVersion, stationLogos, subscribeSiriusXm } from '../../../src/utils/siriusxm';
 import { startSxmNowPlaying, subscribeSxmNowPlaying, sxmNowPlayingFor, sxmNowPlayingVersion } from '../../../src/utils/sxmNowPlaying';
 
-/** 'loading' | 'playing' | 'error': how the station that's on is doing (see RadioPlayer). */
-export const useRadioStatus = create(() => ({ state: 'loading' }));
+/**
+ * How the station that's on is doing. state: 'loading' | 'playing' | 'error' (see RadioPlayer). listening: how finding its
+ * song is going: null | 'listening' | 'found' | 'nomatch' | 'error' | 'unsupported' (see listen.js).
+ */
+export const useRadioStatus = create(() => ({ state: 'loading', listening: null }));
 
 /** A station's name without the label providers put in front: "Radio: The Pulse" -> "The Pulse". */
 export const stationTitle = (name) => {
