@@ -1,0 +1,33 @@
+// The native part of the Android TV app: players, guide loading, storage and phone sign-in. The Kotlin
+// files match the Swift ones in ../ios, one for one.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.tvwebplayer.plexifytv'
+version = '1.0.0'
+
+def media3 = '1.8.0'
+
+android {
+  namespace 'com.tvwebplayer.plexifytv'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+  testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation "androidx.media3:media3-exoplayer:$media3"
+  implementation "androidx.media3:media3-exoplayer-hls:$media3"
+  implementation "androidx.media3:media3-exoplayer-dash:$media3"
+  implementation "androidx.media3:media3-datasource-okhttp:$media3"
+  implementation "androidx.media3:media3-ui:$media3"
+  implementation "androidx.media3:media3-extractor:$media3"
+  // For what the TV can't decode (MPEG-2 video, MP2 and DTS sound, odd containers): VLC brings its own FFmpeg
+  implementation 'org.videolan.android:libvlc-all:3.6.0'
+  testImplementation 'junit:junit:4.13.2'
+}

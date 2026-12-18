@@ -4,6 +4,10 @@ const store = window.localStorage;
 
 export const locale = navigator.language || 'en-US';
 export const appVersion = 'browser preview';
+export const languageName = null;
+export const deviceName = 'Apple TV';
+export const playerCredits = 'Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).';
+export const appName = 'TVWebplayer for Apple TV';
 export const local = {
     get: (k) => store.getItem(key(k)),
     set: (k, v) => (v == null ? store.removeItem(key(k)) : store.setItem(key(k), v)),
@@ -35,6 +39,7 @@ export const loadGuide = async (request, onProgress) => {
 export const findSong = async () => { throw new Error('Not in the browser preview'); };
 export const songSignature = async () => { throw new Error('Not in the browser preview'); };
 export const keepAwake = () => {};
+export const showKeyboard = () => {};
 export const phoneSetup = {
     start: async () => ({ url: 'http://192.168.1.20:50123/', code: '123456', stop: () => {} }),
     answer: () => {},

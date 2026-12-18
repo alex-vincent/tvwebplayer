@@ -2,8 +2,15 @@ import { useEffect, useRef } from 'react';
 import { TVEventHandler } from 'react-native';
 import { useLayer } from './layers';
 
-// A swipe on the remote's touch surface counts as a press that way
-const NAMES = { swipeUp: 'up', swipeDown: 'down', swipeLeft: 'left', swipeRight: 'right' };
+// A swipe on the remote's touch surface counts as a press that way. Android TV remotes have Channel Up and Down,
+// which work as Page Up and Down do on the website
+const NAMES = {
+    swipeUp: 'up', swipeDown: 'down', swipeLeft: 'left', swipeRight: 'right',
+    channelUp: 'pageUp', channelDown: 'pageDown', longChannelUp: 'pageUp', longChannelDown: 'pageDown',
+};
+
+/** Whether `button` should play or pause something that is `paused`: Android TV remotes have Play and Pause apart. */
+export const togglesPlay = (button, paused) => button === 'playPause' || (button === 'play' && paused) || (button === 'pause' && !paused);
 
 /** Calls `handler(name)` for the remote's buttons ('up', 'left', 'playPause', 'longRight'…) while this layer is on top. */
 export const useRemote = (handler, on = true) => {

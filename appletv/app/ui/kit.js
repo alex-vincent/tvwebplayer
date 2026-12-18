@@ -1,14 +1,19 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 import { color, size } from './theme';
 import { useLayer } from './layers';
+import { useRemote } from './remote';
+import { showKeyboard } from '../native';
+import ActivityIndicator from './ActivityIndicator';
 
 /* ---------- Text ---------- */
 
 export const Txt = ({ s = 'body', c = color.text, bold, style, ...props }) => (
     <RNText style={[{ fontSize: size[s] || s, color: c, fontWeight: bold ? '600' : '400' }, style]} {...props} />
 );
+
+const ANDROID = Platform.OS === 'android';
 
 /* ---------- Focus ---------- */
 
@@ -182,6 +187,17 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
     // and then the words again, it shows them.
     const [emptied, setEmptied] = useState(false);
     useEffect(() => { if (emptied) setEmptied(false); }, [emptied]);
+    // tvOS turns the box white as the remote lands on it. Android TV draws nothing, so the app does the same there
+    const [focused, setFocused] = useState(false);
+    const lit = ANDROID && focused;
+    // And as on tvOS, the keyboard opens when OK is pressed on the box, not as the remote lands on it. Android TV's text
+    // boxes don't take hasTVPreferredFocus either: the first one is given the focus as it appears
+    useEffect(() => {
+        if (!ANDROID || !preferred) return undefined;
+        const t = setTimeout(() => input.current?.focus(), 80);
+        return () => clearTimeout(t);
+    }, [preferred]);
+    useRemote((button) => { if (button === 'select') showKeyboard(); }, ANDROID && focused);
     return (
         <View style={{ marginBottom: 22 }}>
             {title ? <Txt s="small" c={color.muted} style={{ marginBottom: 8 }}>{title}</Txt> : null}
@@ -193,7 +209,7 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
                 onSubmitEditing={onSubmit}
                 secureTextEntry={secure}
                 placeholder={placeholder}
-                placeholderTextColor="#808080" // read on the dark box, and on the white it turns
+                placeholderTextColor={lit ? '#6b6b6b' : '#808080'} // read on the dark box, and on the white it turns
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType={keyboardType}
@@ -204,8 +220,12 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
                 testID={label}
                 // Called as typing starts, not as the remote lands on it: the TV draws that itself, and its keyboard
                 // shows the words in this color on black
-                onFocus={() => layer.remember(input.current)}
-                style={styles.field}
+                onFocus={() => { setFocused(true); layer.remember(input.current); }}
+                onBlur={() => setFocused(false)}
+                showSoftInputOnFocus={!ANDROID}
+                cursorColor={color.onFocus}
+                underlineColorAndroid="transparent"
+                style={[styles.field, ANDROID && styles.androidField, lit && styles.androidFocused]}
             />
         </View>
     );
@@ -263,4 +283,7 @@ const styles = StyleSheet.create({
     listRow: { flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 80, paddingVertical: 9, paddingHorizontal: 25, borderRadius: 16, marginBottom: 6 },
     // The TV draws a pill over it: another shape would show behind its corners
     field: { height: 76, borderRadius: 38, fontSize: size.body, color: color.text, backgroundColor: color.hover },
+    // tvOS sets the words in from the edge itself
+    androidField: { paddingHorizontal: 34, paddingVertical: 0, textAlignVertical: 'center' },
+    androidFocused: { backgroundColor: color.focus, color: color.onFocus, transform: [{ scale: 1.04 }] },
 });

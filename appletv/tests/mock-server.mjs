@@ -3,6 +3,7 @@
  * names come from the website's public lists, so the rows have something to match.
  *   node tests/mock-server.mjs [folder with the test videos] [port]
  * Any username and password work, except the password "wrong". Videos: see make-test-videos.sh.
+ * MOCK_RADIO=1 adds radio stations, which the Apple TV simulator's walk-through doesn't expect.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,6 +19,13 @@ const channels = CATEGORIES.flatMap((cat, c) => Array.from({ length: 12 }, (_, i
     num: c * 12 + i + 1, name: `${WORDS[cat][i % 3]}${i > 2 ? ` ${Math.floor(i / 3) + 1}` : ''}`, stream_type: 'live', stream_id: 1000 + c * 12 + i, category_id: String(c + 1),
     stream_icon: '', epg_channel_id: i % 5 === 4 ? '' : `ch${c * 12 + i}`, tv_archive: i % 2 === 0 ? 1 : 0, tv_archive_duration: i % 2 === 0 ? 3 : 0,
 })));
+
+// Radio stations come in the same list as channels, with their own stream type
+if (process.env.MOCK_RADIO) {
+    ['Rock FM', 'Jazz Radio', 'News Talk', 'Classical 24'].forEach((name, i) => channels.push({
+        num: 900 + i, name, stream_type: 'radio_streams', stream_id: 2000 + i, category_id: '', stream_icon: '', epg_channel_id: '', tv_archive: 0, tv_archive_duration: 0,
+    }));
+}
 
 const lists = {};
 for (const type of ['movie', 'series']) {
@@ -69,15 +77,15 @@ const send = (req, res, file, type) => {
     fs.createReadStream(file, { start: from, end: to }).pipe(res);
 };
 
-const SEGMENTS = () => fs.readdirSync(path.join(videos, 'hls')).filter((f) => f.endsWith('.ts')).sort();
-/** A live playlist that goes round and round over the same few segments. */
-const livePlaylist = (base) => {
-    const files = SEGMENTS();
+const SEGMENTS = (folder = 'hls') => fs.readdirSync(path.join(videos, folder)).filter((f) => f.endsWith('.ts')).sort();
+/** A live playlist that goes round and round over the same few segments. Radio: sound only, when it's been made. */
+const livePlaylist = (base, folder = 'hls') => {
+    const files = SEGMENTS(folder);
     const at = Math.floor(Date.now() / 4000);
     const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', `#EXT-X-MEDIA-SEQUENCE:${at - 5}`, `#EXT-X-DISCONTINUITY-SEQUENCE:${Math.floor((at - 5) / files.length)}`];
     for (let i = at - 5; i <= at; i++) {
         if (i % files.length === 0) lines.push('#EXT-X-DISCONTINUITY');
-        lines.push('#EXTINF:4.0,', `${base}/hls/${files[i % files.length]}`);
+        lines.push('#EXTINF:4.0,', `${base}/${folder}/${files[i % files.length]}`);
     }
     return lines.join('\n');
 };
@@ -113,13 +121,18 @@ http.createServer((req, res) => {
     }
     if (url.pathname === '/xmltv.php') { res.setHeader('Content-Type', 'application/xml'); return res.end(guide()); }
     if (/^\/live\/.+\/1003\.(m3u8|ts)$/.test(url.pathname)) { res.writeHead(404); return res.end(); } // one that's off the air
-    if (/^\/live\/.+\.m3u8$/.test(url.pathname)) { res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); return res.end(livePlaylist(base)); }
+    if (/^\/live\/.+\.m3u8$/.test(url.pathname)) {
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+        const radio = /\/2\d{3}\.m3u8$/.test(url.pathname) && fs.existsSync(path.join(videos, 'radio'));
+        return res.end(livePlaylist(base, radio ? 'radio' : 'hls'));
+    }
     if (/^\/timeshift\/.+\.m3u8$/.test(url.pathname)) {
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         const files = SEGMENTS();
         return res.end(['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-PLAYLIST-TYPE:VOD', ...files.flatMap((f) => ['#EXTINF:4.0,', `${base}/hls/${f}`]), '#EXT-X-ENDLIST'].join('\n'));
     }
     if (url.pathname.startsWith('/hls/')) return send(req, res, path.join(videos, 'hls', path.basename(url.pathname)), 'video/mp2t');
+    if (url.pathname.startsWith('/radio/')) return send(req, res, path.join(videos, 'radio', path.basename(url.pathname)), 'video/mp2t');
     const ext = path.extname(url.pathname).slice(1);
     if (/^\/(movie|series)\//.test(url.pathname) && EXT.includes(ext)) return send(req, res, path.join(videos, `movie.${ext}`), ext === 'mkv' ? 'video/x-matroska' : 'video/mp4');
     res.writeHead(404);
