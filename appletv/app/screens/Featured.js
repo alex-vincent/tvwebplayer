@@ -168,7 +168,7 @@ export const Art = ({ shown: { item, info }, top = 0 }) => {
 };
 
 /** What plays, and what its button says: from where it was left, or a series' next episode. */
-const playOf = ({ item, info }, progress) => {
+export const playOf = ({ item, info }, progress) => {
     if (item.type === 'series') {
         const { ep, startAt } = upNextIn(item.id, (info?.seasons || []).flatMap((s) => s.episodes), progress);
         return ep && { label: `${startAt ? 'Resume' : 'Play'} S${ep.season}:E${ep.episode}`, item: episodeItem(seriesOf(item, info), ep, startAt) };
