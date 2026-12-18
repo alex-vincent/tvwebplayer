@@ -1,5 +1,5 @@
 /** What a long press on a title offers to do with its watch history. */
-import { useVodStore, progressFraction, resumeGroup, WATCHED_AT } from '../../../src/store/useVodStore';
+import { useVodStore, isOfMovie, progressFraction, resumeGroup, WATCHED_AT } from '../../../src/store/useVodStore';
 import { displayName } from '../../../src/utils/vodTitles';
 import { episodeBeside, movieItem } from './playItems';
 import { nav } from '../nav';
@@ -10,9 +10,10 @@ const isWatched = (entry) => progressFraction(entry) >= WATCHED_AT;
 /** A title's watch history, the latest first: of every copy of it, and all of a series' episodes. */
 const entriesOf = (title) => {
     const copies = new Set((title.versions?.length ? title.versions : [title]).map(keyOf));
+    const ofMovie = isOfMovie(title);
     return Object.entries(useVodStore.getState().progress)
         .map(([key, e]) => ({ ...e, key }))
-        .filter((e) => (title.type === 'series' ? e.series && copies.has(keyOf({ source: e.series.source || e.source, id: e.series.id })) : e.type === 'movie' && copies.has(keyOf(e))))
+        .filter((e) => (title.type === 'series' ? e.series && copies.has(keyOf({ source: e.series.source || e.source, id: e.series.id })) : ofMovie(e)))
         .sort((a, b) => b.updated - a.updated);
 };
 

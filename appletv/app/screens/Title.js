@@ -2,7 +2,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, FlatList, StyleSheet, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
-import { useVodStore, progressFraction, WATCHED_AT } from '../../../src/store/useVodStore';
+import { useVodStore, isOfMovie, movieEntry, progressFraction, WATCHED_AT } from '../../../src/store/useVodStore';
 import { formatClock, formatDuration, vodKey } from '../../../src/utils/xtreamVod';
 import { getSource } from '../../../src/utils/vodSources';
 import { displayName, versionLabel } from '../../../src/utils/vodTitles';
@@ -23,6 +23,16 @@ import { openTitle, titleMenu } from './Library';
 import { nav } from '../nav';
 
 const sourceKey = (x) => `${x.source || 'xtream'}|${x.id}`;
+
+/**
+ * Where a movie's page starts: on the copy, and file, it was left part way through, so Resume goes on with the same one.
+ * Otherwise the best copy, and the file that plays best.
+ */
+const startingCopy = (item) => {
+    const entry = item.type === 'movie' && item.versions?.length > 1 ? movieEntry(item, useVodStore.getState().progress) : null;
+    const copy = entry && progressFraction(entry) < WATCHED_AT && item.versions.find((v) => sourceKey(v) === sourceKey(entry));
+    return copy ? { copy, fileId: entry.fileId || null } : { copy: item, fileId: null };
+};
 
 /** Loads something for `key`: { value, error, loading, retry }. What was loaded for another key never shows. */
 const useLoad = (key, load) => {
@@ -138,7 +148,8 @@ const Other = ({ shown, lines }) => (
 export const Title = ({ item }) => {
     const isSeries = item.type === 'series';
     // The copy of the title being shown: the library can have it in several places
-    const [copy, setCopy] = useState(item);
+    const [start] = useState(() => startingCopy(item));
+    const [copy, setCopy] = useState(start.copy);
     const title = useMemo(() => ({ ...item, ...copy, versions: item.versions, name: item.name }), [item, copy]);
     const source = getSource(title.source);
     const progress = useVodStore((s) => s.progress);
@@ -196,31 +207,71 @@ export const Title = ({ item }) => {
 
     const playId = isSeries ? focusEp?.id : title.id;
     const files = useLoad(source?.fileVersions && playId != null ? `${sourceKey(title)}|${playId}` : null, () => source.fileVersions(isSeries ? 'episode' : 'movie', playId).catch(() => []));
-    const [fileId, setFileId] = useState(null);
+    const [fileId, setFileId] = useState(start.fileId);
     const [quality, setQuality] = useState(null); // carries over to other episodes
     const list = files.value || [];
     const file = list.find((f) => f.fileId === fileId) || defaultFile(list.filter((f) => quality && f.resolution === quality)) || defaultFile(list);
 
     const versions = title.versions?.length > 1 ? title.versions : [];
-    const chooseVersion = () => nav.menu('Which copy to play', [
-        ...(list.length ? list.map((f) => ({
-            title: fileLabel(f), detail: versions.length ? source?.label : '', selected: f.fileId === file?.fileId, onPress: () => { setFileId(f.fileId); setQuality(f.resolution); },
-        })) : versions.length ? [{ title: versionLabel(title, source?.label) || source?.label || 'This copy', selected: true, onPress: () => {} }] : []),
-        ...versions.filter((v) => sourceKey(v) !== sourceKey(title)).map((v) => ({
-            title: versionLabel(v, getSource(v.source)?.label) || getSource(v.source)?.label || 'Another copy', detail: getSource(v.source)?.label,
-            onPress: () => { setFileId(null); setPicked(null); setSeason(null); setCopy(v); },
-        })),
-    ]);
 
     /* ---------- Playing ---------- */
 
-    const entry = isSeries ? focusEp && progress[vodKey('episode', focusEp.id)] : progress[vodKey('movie', title.id)];
+    // A movie's copies share one place: the latest of them
+    const movieWas = useMemo(() => (isSeries ? null : movieEntry(title, progress)), [isSeries, title, progress]);
+    const entry = isSeries ? focusEp && progress[vodKey('episode', focusEp.id)] : movieWas;
     const watched = progressFraction(entry) >= WATCHED_AT;
     const resumeAt = entry && entry.pos > 30 && !watched ? entry.pos : 0;
     const itemAt = (startAt) => (isSeries ? episodeItem(series, full(focusEp), startAt, quality || file?.resolution, file) : movieItem(title, info, file, startAt));
     const play = (startAt) => nav.open('movie', { item: itemAt(startAt) });
     const ready = isSeries ? !!focusEp && !files.loading : !files.loading && (!!info || !!title.ext);
-    const toggleWatched = () => (watched ? markUnwatched([itemAt(0).key]) : markWatched([itemAt(0)]));
+    const toggleWatched = () => {
+        if (!watched) { markWatched([itemAt(0)]); return; }
+        markUnwatched(isSeries ? [itemAt(0).key] : Object.entries(progress).filter(([, e]) => isOfMovie(title)(e)).map(([key]) => key));
+    };
+
+    /* ---------- Sources ---------- */
+
+    // Another copy chosen to play, which plays once its details (and a series' episodes) are in: { copy, startAt, season, episode }
+    const [pending, setPending] = useState(null);
+    const playFile = (f, startAt) => {
+        setFileId(f.fileId);
+        setQuality(f.resolution);
+        nav.open('movie', { item: isSeries ? episodeItem(series, full(focusEp), startAt, f.resolution, f) : movieItem(title, info, f, startAt) });
+    };
+    const playCopy = (v, startAt) => {
+        setFileId(null); setPicked(null); setSeason(null); setCopy(v);
+        setPending({ copy: sourceKey(v), startAt, season: focusEp?.season, episode: focusEp?.episode });
+    };
+    const goOn = useEvent(() => {
+        if (sourceKey(title) !== pending.copy) return;
+        if (error) { setPending(null); return; }
+        if (asking) return;
+        if (isSeries) {
+            const ep = episodes.find((x) => x.season === pending.season && x.episode === pending.episode);
+            if (!ep) {
+                setPending(null);
+                nav.menu(`This source doesn't have S${pending.season}:E${pending.episode}`, [{ title: 'OK' }]);
+                return;
+            }
+            if (focusEp !== ep) { setPicked(ep); return; }
+        }
+        if (!ready) return;
+        setPending(null);
+        play(pending.startAt);
+    });
+    useEffect(() => { if (pending) goOn(); }, [pending, title, error, asking, episodes, focusEp, ready, goOn]);
+
+    const hasSources = list.length > 1 || versions.length > 1;
+    /** Every source of what's on show; the one chosen plays straight away, from where it was left. */
+    const chooseSource = () => nav.menu('Which source to play', [
+        ...(list.length ? list.map((f) => ({
+            title: fileLabel(f), detail: versions.length ? source?.label : '', selected: f.fileId === file?.fileId, onPress: () => playFile(f, resumeAt),
+        })) : versions.length ? [{ title: versionLabel(title, source?.label) || source?.label || 'This copy', selected: true, onPress: () => ready && play(resumeAt) }] : []),
+        ...versions.filter((v) => sourceKey(v) !== sourceKey(title)).map((v) => ({
+            title: versionLabel(v, getSource(v.source)?.label) || getSource(v.source)?.label || 'Another copy', detail: getSource(v.source)?.label,
+            onPress: () => playCopy(v, resumeAt),
+        })),
+    ], resumeAt ? `It plays from ${formatClock(resumeAt)}.` : undefined);
 
     const onEpisode = useEvent((ep) => {
         if (ep.id === focusEp?.id) { play(resumeAt); return; }
@@ -232,7 +283,7 @@ export const Title = ({ item }) => {
         const upTo = episodes.slice(0, episodes.indexOf(sourceOf(ep)) + 1);
         nav.menu(`${ep.episode}. ${ep.title}`, [
             { title: 'Play', icon: 'play', onPress: () => onEpisode(ep) },
-            { title: 'Choose its copy', icon: 'layers', detail: 'Shows it at the top of the page', onPress: () => setPicked(sourceOf(ep)) },
+            { title: 'Choose its source', icon: 'layers', detail: 'Shows it at the top of the page', onPress: () => setPicked(sourceOf(ep)) },
             { title: done ? 'Mark as not watched' : 'Mark as watched', icon: 'check', onPress: () => (done ? markUnwatched([vodKey('episode', ep.id)]) : markWatched([episodeItem(series, ep)])) },
             { title: 'Mark watched up to here', icon: 'check', onPress: () => markWatched(upTo.map((x) => episodeItem(series, x))) },
         ]);
@@ -291,9 +342,14 @@ export const Title = ({ item }) => {
             ) : null}
             {/* They're this page's own, not the other title's. Hidden, the focus couldn't go up to them: it needn't when there are episodes */}
             <FocusGuide autoFocus style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 18, height: 100, opacity: !other ? 1 : episodes.length ? 0 : 0.35 }}>
-                <Button ref={playButton} first icon="play" fillIcon title={playLabel} busy={!ready && !error} onPress={() => ready && play(resumeAt)} />
-                {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready} onPress={() => play(0)} />}
-                {(list.length > 1 || versions.length > 1) && <IconButton icon="layers" title="Copies" onPress={chooseVersion} />}
+                {/* A long press asks which source to play */}
+                <Button
+                    ref={playButton} first icon="play" fillIcon title={playLabel} busy={(!ready && !error) || !!pending}
+                    onPress={() => ready && !pending && play(resumeAt)}
+                    onLongPress={() => !pending && (hasSources ? chooseSource() : ready && play(resumeAt))}
+                />
+                {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready || !!pending} onPress={() => play(0)} />}
+                {hasSources && <IconButton icon="layers" title="Sources" onPress={() => !pending && chooseSource()} />}
                 <IconButton
                     icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
                     onPress={() => toggleMyList({ ...title, year: info?.year || title.year, rating: info?.rating || title.rating, poster: title.poster || info?.poster })}

@@ -8,8 +8,8 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { create } from 'zustand';
 import FocusGuide from '../ui/FocusGuide';
-import { useVodStore, progressFraction, WATCHED_AT } from '../../../src/store/useVodStore';
-import { formatDuration, vodKey } from '../../../src/utils/xtreamVod';
+import { useVodStore, movieEntry, progressFraction, WATCHED_AT } from '../../../src/store/useVodStore';
+import { formatDuration } from '../../../src/utils/xtreamVod';
 import { getSource } from '../../../src/utils/vodSources';
 import { displayName, tidyList } from '../../../src/utils/vodTitles';
 import { Button, IconButton, Txt, useEvent } from '../ui/kit';
@@ -174,9 +174,11 @@ const playOf = ({ item, info }, progress) => {
         return ep && { label: `${startAt ? 'Resume' : 'Play'} S${ep.season}:E${ep.episode}`, item: episodeItem(seriesOf(item, info), ep, startAt) };
     }
     if (!info && !item.ext) return null;
-    const entry = progress[vodKey('movie', item.id)];
+    // Whichever of its copies it was left part way through, that one goes on
+    const entry = movieEntry(item, progress);
     const startAt = entry && entry.pos > 30 && progressFraction(entry) < WATCHED_AT ? entry.pos : 0;
-    return { label: startAt ? 'Resume' : 'Play', item: movieItem(item, info, null, startAt) };
+    if (startAt) return { label: 'Resume', item: { ...entry, startAt } };
+    return { label: 'Play', item: movieItem(item, info, null, 0) };
 };
 
 /** `items`: what to choose the week's titles from. */

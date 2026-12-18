@@ -294,10 +294,40 @@ export const progressFraction = (entry) => (entry?.dur ? Math.min(1, entry.pos /
 /** The Continue watching group of a progress entry: its series, or the movie. */
 export const resumeGroup = (entry) => (entry.series ? `series:${entry.series.source || entry.source || 'xtream'}:${entry.series.id}` : entry.key);
 
+const copyKey = (x) => `${x.source || 'xtream'}|${x.id}`;
+
+/**
+ * Whether a watch history entry is of `title` (a movie, with its `versions`), whichever of its copies
+ * was played: they're the same film, so they share one place.
+ */
+export const isOfMovie = (title) => {
+    const copies = new Set((title.versions?.length ? title.versions : [title]).map(copyKey));
+    const tmdb = title.tmdb ? String(title.tmdb) : null;
+    return (e) => e.type === 'movie'
+        && (copies.has(copyKey(e)) || !!e.copies?.some((c) => copies.has(copyKey(c))) || (!!tmdb && String(e.tmdb || '') === tmdb));
+};
+
+/** A movie's place, `{ ...entry, key }`: the latest of any of its copies. Null when none has been played. */
+export const movieEntry = (title, progress) => {
+    const mine = isOfMovie(title);
+    let latest = null;
+    for (const [key, e] of Object.entries(progress)) {
+        if (mine(e) && (!latest || e.updated > latest.updated)) latest = { ...e, key };
+    }
+    return latest;
+};
+
+/** Names an entry goes by in Continue watching: other copies of the same title are the same one. */
+const sameAs = (e) => (e.series
+    ? [resumeGroup(e), ...(e.series.copies || []).map((c) => `series:${copyKey(c).replace('|', ':')}`), e.series.tmdb && `series:tmdb:${e.series.tmdb}`]
+    : [e.key, `movie:${copyKey(e)}`, ...(e.copies || []).map((c) => `movie:${copyKey(c)}`), e.tmdb && `movie:tmdb:${e.tmdb}`]
+).filter(Boolean);
+
 /**
  * Continue watching, most recent first, one entry per series: its latest episode. Unfinished
  * movies and episodes, plus series whose latest episode was finished (`finished: true`: the
  * home page looks up the next one). Titles taken off the row stay off until watched again.
+ * A title played from several of its copies is there once, as the copy played last.
  */
 export const continueWatching = (progress, hidden = {}) => {
     const seen = new Set();
@@ -306,9 +336,9 @@ export const continueWatching = (progress, hidden = {}) => {
         .filter((e) => e.dur)
         .sort((a, b) => b.updated - a.updated)
         .filter((e) => {
-            const group = resumeGroup(e);
-            if (seen.has(group)) return false;
-            seen.add(group);
+            const names = sameAs(e);
+            if (names.some((n) => seen.has(n))) return false;
+            names.forEach((n) => seen.add(n));
             return true;
         })
         .filter((e) => !(hidden[resumeGroup(e)] >= e.updated))
