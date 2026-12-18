@@ -3,6 +3,7 @@ name: Android TV
 # Checks the Android TV app (appletv/, the same code as the Apple TV app) and releases it:
 #  - every push that changes it: the tests, and a build for 64-bit TVs
 #  - a tag like androidtv-1, or Run workflow: a signed release for every TV, attached to a GitHub release
+#  - a push whose commit message has [release androidtv-N]: the same, tagged androidtv-N, for when tags can't be pushed
 # See appletv/README.md for the signing key the release needs.
 on:
   push:
@@ -61,7 +62,7 @@ jobs:
         with: { name: androidtv-tests, path: appletv/modules/plexify-tv/android/build/reports, retention-days: 5 }
 
   release:
-    if: ${{ startsWith(github.ref, 'refs/tags/androidtv-') || (github.event_name == 'workflow_dispatch' && inputs.release) }}
+    if: ${{ startsWith(github.ref, 'refs/tags/androidtv-') || (github.event_name == 'workflow_dispatch' && inputs.release) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release androidtv-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -77,10 +78,15 @@ jobs:
     steps:
       - name: Is the signing key there?
         working-directory: .
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          # Asked for in a commit message: [release androidtv-N]
+          asked=$(printf '%s' "$MESSAGE" | grep -oE '\[release androidtv-[0-9A-Za-z.-]+\]' | head -1 | sed -E 's/^\[release (.*)\]$/\1/')
+          if [ -n "$asked" ]; then echo "RELEASE_TAG=$asked" >> "$GITHUB_ENV"; fi
           if [ -n "$KEYSTORE" ] && [ -n "$ANDROIDTV_KEYSTORE_PASSWORD" ]; then exit 0; fi
-          case "$GITHUB_REF" in
-            refs/tags/androidtv-dry*) echo "No signing key: trying the build, signed with the debug key." ;;
+          case "${RELEASE_TAG:-$GITHUB_REF}" in
+            refs/tags/androidtv-dry*|androidtv-dry*) echo "No signing key: trying the build, signed with the debug key." ;;
             *) echo "::error::Can't sign a release yet. Add ANDROIDTV_KEYSTORE_BASE64 and ANDROIDTV_KEYSTORE_PASSWORD. See appletv/README.md."; exit 1 ;;
           esac
       - uses: actions/checkout@v4
@@ -126,6 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('androidtv-{0}', github.run_number) }}
         run: |
+          TAG=${RELEASE_TAG:-$TAG}
           cat > notes.md <<NOTES
           TVWebplayer for Android TV, version ${{ steps.files.outputs.version }} (${ANDROIDTV_BUILD_NUMBER}).
 
