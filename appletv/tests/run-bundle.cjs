@@ -1,13 +1,17 @@
-// Runs the Apple TV bundle in Node with stand-ins for everything native, to find mistakes at startup.
+// Runs the app's bundle (Apple TV's, or with "android" after it, Android TV's) in Node with stand-ins for everything native, to find mistakes at startup.
 const fs = require('fs');
 const vm = require('vm');
 const any = (name) => new Proxy(function () {}, {
     get: (t, k) => (k === Symbol.toPrimitive ? () => name : k === 'getConstants' ? () => any('constants') : k === 'then' ? undefined : any(`${name}.${String(k)}`)),
     apply: () => undefined, construct: () => ({}),
 });
+const version = { isTesting: false, reactNativeVersion: { major: 0, minor: 86, patch: 3 }, isDisableAnimations: false };
+const constants = process.argv[3] === 'android'
+    ? { ...version, Version: 34, Release: '14', uiMode: 'tv', Model: 'TV', Brand: 'x', Manufacturer: 'x', Fingerprint: '', Serial: '' }
+    : { ...version, osVersion: '18', systemName: 'tvOS', interfaceIdiom: 'tv', forceTouchAvailable: false };
 const g = {
     console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval, setImmediate, queueMicrotask, performance, TextDecoder, TextEncoder,
-    __turboModuleProxy: (name) => (/^Expo/.test(name) ? null : name === 'PlatformConstants' ? { getConstants: () => ({ isTesting: false, reactNativeVersion: { major: 0, minor: 86, patch: 3 }, osVersion: '18', systemName: 'tvOS', interfaceIdiom: 'tv', isDisableAnimations: false, forceTouchAvailable: false }) } : any(name)),
+    __turboModuleProxy: (name) => (/^Expo/.test(name) ? null : name === 'PlatformConstants' ? { getConstants: () => constants } : any(name)),
     nativeModuleProxy: new Proxy({}, { get: (t, k) => (/^NativeUnimoduleProxy$|^EX|^Expo/.test(String(k)) ? undefined : any(String(k))) }), nativeFabricUIManager: any('fabric'), RN$Bridgeless: true,
     RN$registerCallableModule: (name, get) => { g.callable[name] = get; }, callable: {},
     expo: { modules: new Proxy({}, { get: (_, name) => (name === 'ExpoObserve' || name === 'NativeModulesProxy' ? undefined : new Proxy({ addListener: () => ({ remove() {} }), localGet: () => null, secretGet: () => null, locale: 'en-US' }, { get: (t, k) => t[k] ?? function () {} })) }), EventEmitter: class {}, NativeModule: class {}, SharedObject: class {}, SharedRef: class {} },

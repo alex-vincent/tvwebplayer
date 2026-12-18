@@ -1,0 +1,30 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.plexify.tv'
+version = '1.0.0'
+
+android {
+  namespace "com.plexify.tv"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+def media3 = '1.11.1'
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation "com.squareup.okhttp3:okhttp:${expoModule.safeExtGet('okHttpVersion', '4.9.2')}"
+
+  // Plays nearly everything, with the TV's own decoders
+  implementation "androidx.media3:media3-exoplayer:$media3"
+  implementation "androidx.media3:media3-exoplayer-hls:$media3"
+  // Plays the rest: sound and video the TV has no decoder for. LGPL 2.1
+  implementation 'org.videolan.android:libvlc-all:3.7.8'
+
+  testImplementation 'junit:junit:4.13.2'
+}

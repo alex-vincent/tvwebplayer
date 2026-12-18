@@ -1,9 +1,13 @@
 import { requireNativeModule } from 'expo';
+import { findNodeHandle } from 'react-native';
 
 const Native = requireNativeModule('PlexifyTV');
 
 export const locale = Native.locale || 'en-US';
 export const appVersion = [Native.version, Native.build && `(${Native.build})`].filter(Boolean).join(' ');
+
+/** "French" for "fr"; '' where the TV isn't asked (Apple's). */
+export const languageName = (code) => Native.languageName?.(code) || '';
 
 /** Small values, kept for good (Apple allows 500 KB in all). */
 export const local = {
@@ -43,6 +47,9 @@ export const findSong = (bytes, kind) => Native.findSong(bytes, kind);
 
 /** What Shazam knows a song by, from some of its sound: { uri, samplems, start (how far into it, in seconds) }. `kind`: aac or mp3. */
 export const songSignature = (bytes, kind) => Native.songSignature(bytes, kind);
+
+/** Puts the focus on a text box without opening the keyboard. Android only: elsewhere it has a property for it. */
+export const focusField = (node) => { const tag = node && findNodeHandle(node); if (tag) Native.focusView?.(tag).catch(() => {}); };
 
 export const keepAwake = (on) => { Native.keepAwake(on).catch(() => {}); };
 

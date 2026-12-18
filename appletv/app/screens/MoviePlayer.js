@@ -173,12 +173,18 @@ export const MoviePlayer = ({ item }) => {
     useRemote((button, { ended } = {}) => {
         if (error || countdown != null) return;
         if (button === 'playPause') { togglePause(); return; }
-        const skips = !controls.visible || onBar.current;
-        if (button === 'longLeft' || button === 'longRight') {
+        if (button === 'next') { if (next) playNext(); return; }
+        if (button === 'captions') { if (subtitles.length || extraSubtitles.length) menu('subtitles'); return; }
+        // Remotes with buttons of their own for it skip wherever the focus is
+        const own = /rewind|fastForward/i.test(button);
+        const back = /left|rewind/i.test(button);
+        const skips = own || !controls.visible || onBar.current;
+        if (/^long(Left|Right|Rewind|FastForward)$/.test(button)) {
             clearInterval(holding.current);
-            if (!ended && skips) holding.current = setInterval(() => { skip(button === 'longLeft' ? -30 : 30); controls.show(); }, 250);
+            if (!ended && skips) holding.current = setInterval(() => { skip(back ? -30 : 30); controls.show(); }, 250);
             return;
         }
+        if (own) { controls.show(); skip(back ? -10 : 10); return; }
         if (['left', 'right', 'up', 'down'].includes(button)) controls.show();
         if (skips && button === 'left') skip(-10);
         if (skips && button === 'right') skip(10);

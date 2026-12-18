@@ -176,6 +176,13 @@ const Controls = ({ channel, replay, p, paused, failed, togglePause, skip, resta
     useRemote((button) => {
         if (failed) return;
         if (button === 'playPause') { togglePause(); controls.show(); return; }
+        if (button === 'captions') { if (p.tracks.subtitles.length) tracksMenu('subtitles'); return; }
+        if (button === 'info') { controls.show(); return; }
+        if (replay && (button === 'rewind' || button === 'fastForward')) {
+            skip(button === 'rewind' ? -15 : 15);
+            controls.show();
+            return;
+        }
         const sideways = button === 'left' || button === 'right';
         if (controls.visible) {
             controls.show(); // each press keeps them up

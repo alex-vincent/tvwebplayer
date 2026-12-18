@@ -8,6 +8,7 @@ import { Button, Field, Icon, ListRow, Message, Spinner, Txt } from '../ui/kit';
 import { color, SAFE_X } from '../ui/theme';
 import { connect, KINDS } from '../data/connect';
 import { phonePage } from '../data/phonePage';
+import { THIS_TV } from '../device';
 import { nav } from '../nav';
 
 const Qr = ({ text, size = 380 }) => {
@@ -108,7 +109,7 @@ export const PhoneSetup = () => {
             <Qr text={`${server.url}#code=${server.code}`} />
             <View style={{ width: 800 }}>
                 <Txt s="title" bold>Set up from your phone</Txt>
-                <Txt c={color.muted} style={{ marginTop: 18, lineHeight: 44 }}>Scan this with your phone&apos;s camera. Your phone needs to be on the same Wi-Fi as this Apple TV.</Txt>
+                <Txt c={color.muted} style={{ marginTop: 18, lineHeight: 44 }}>Scan this with your phone&apos;s camera. Your phone needs to be on the same Wi-Fi as this {THIS_TV}.</Txt>
                 <Txt c={color.subtle} style={{ marginTop: 28 }}>Or open this address, and type the code:</Txt>
                 <Txt s="heading" bold style={{ marginTop: 8 }}>{server.url.replace(/^http:\/\/|\/$/g, '')}</Txt>
                 <Txt s="title" bold style={{ marginTop: 8, letterSpacing: 12 }}>{server.code}</Txt>

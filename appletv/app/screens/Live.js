@@ -20,6 +20,7 @@ import { away, shifted, slideAway, slideIn, slideTo, slidIn } from '../ui/slide'
 import { GUIDE_HEAD as HEAD_H, ROW_CHOICES, setGuideRows, useGuideSize } from '../ui/guideSize';
 import { useGuideStatus } from '../data/guide';
 import { nav } from '../nav';
+import { android } from '../device';
 
 const SLOT = 30 * 60 * 1000;
 const SLOTS = 5; // half hours across the guide
@@ -363,7 +364,7 @@ const Guide = ({ channels, name, favorites, at, open, within, firstRow, onEnter,
             onFocusLeave={() => { inside.current = false; onLeave(); }}
         >
             <View style={{ flexDirection: 'row', alignItems: 'center', height: HEAD_H, zIndex: 1 }}>
-                <Corner name={name} count={channels.length} open={open} sizes={<Sizes on={within} onFocus={() => { spot.current = null; }} />} />
+                <Corner name={name} count={channels.length} open={open} sizes={<Sizes on={within && ahead === 0} onFocus={() => { spot.current = null; }} />} />
                 {Array.from({ length: SLOTS }, (_, i) => {
                     const at = from + i * SLOT;
                     const day = (i === 0 || new Date(at).getHours() + new Date(at).getMinutes() === 0) && dayLabel(at);
@@ -412,8 +413,9 @@ Category.displayName = 'Category';
 const HEADING_H = 32;
 
 /**
- * The website's glass panel: its edge catches the light at the top left, and again at the bottom right. `fromPicked`:
- * those over the picked one can't have the focus. Coming down from the tabs, the TV goes to the first that can.
+ * The website's glass panel: its edge catches the light at the top left, and again at the bottom right. Android looks for
+ * where the focus goes by where things were laid out, not where they've been moved to: away, it would still be in the way.
+ * `fromPicked`: those over the picked one can't have the focus. Coming down from the tabs, the TV goes to the first that can.
  */
 const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, fromPicked, onEnter, onLeave }) => {
     const list = useRef(null);
@@ -430,7 +432,7 @@ const Categories = ({ names, counts, hidden, picked, onPick, open, pickedRow, fr
                 colors={['rgba(255,255,255,0.5)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.3)']} locations={[0, 0.28, 0.64, 1]}
                 start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, borderRadius: 30, padding: 1.5 }}
             >
-                <FocusGuide autoFocus onFocusEnter={onEnter} onFocusLeave={onLeave} style={{ flex: 1, borderRadius: 28.5, backgroundColor: shade.panel, overflow: 'hidden' }}>
+                <FocusGuide autoFocus {...(android && { focusable: open })} onFocusEnter={onEnter} onFocusLeave={onLeave} style={{ flex: 1, borderRadius: 28.5, backgroundColor: shade.panel, overflow: 'hidden' }}>
                     <FlatList
                         ref={list}
                         contentOffset={{ x: 0, y: start }}

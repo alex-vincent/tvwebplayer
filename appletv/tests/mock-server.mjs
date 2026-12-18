@@ -18,6 +18,12 @@ const channels = CATEGORIES.flatMap((cat, c) => Array.from({ length: 12 }, (_, i
     num: c * 12 + i + 1, name: `${WORDS[cat][i % 3]}${i > 2 ? ` ${Math.floor(i / 3) + 1}` : ''}`, stream_type: 'live', stream_id: 1000 + c * 12 + i, category_id: String(c + 1),
     stream_icon: '', epg_channel_id: i % 5 === 4 ? '' : `ch${c * 12 + i}`, tv_archive: i % 2 === 0 ? 1 : 0, tv_archive_duration: i % 2 === 0 ? 3 : 0,
 })));
+if (process.env.MOCK_RADIO) { // stations too, which bring the Radio tab
+    CATEGORIES.push('Radio');
+    for (const [i, name] of ['Radio: The Pulse', 'Radio: Night Jazz', 'Radio: Talk Now'].entries()) {
+        channels.push({ num: 900 + i, name, stream_type: 'live', stream_id: 2000 + i, category_id: String(CATEGORIES.length), stream_icon: '', epg_channel_id: '', tv_archive: 0, tv_archive_duration: 0 });
+    }
+}
 
 const lists = {};
 for (const type of ['movie', 'series']) {

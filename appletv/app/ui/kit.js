@@ -1,8 +1,11 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 import { color, size } from './theme';
 import { useLayer } from './layers';
+import { android } from '../device';
+import { focusField } from '../native';
+import { Wheel } from './Wheel';
 
 /* ---------- Text ---------- */
 
@@ -108,7 +111,7 @@ export const Button = forwardRef(({ icon, title, onPress, first, disabled, busy,
             const c = f ? color.onFocus : color.text;
             return (
                 <>
-                    {busy ? <ActivityIndicator color={c} /> : icon && <Icon name={icon} c={c} fill={fillIcon} />}
+                    {busy ? <Wheel color={c} /> : icon && <Icon name={icon} c={c} fill={fillIcon} />}
                     {title ? <Txt c={c} bold numberOfLines={1} style={{ flexShrink: 1 }}>{title}</Txt> : null}
                     {note ? <Txt s="small" c={f ? '#555' : color.subtle} numberOfLines={1} style={{ flexShrink: 1 }}>{note}</Txt> : null}
                 </>
@@ -178,6 +181,9 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
     const layer = useLayer();
     const input = useRef(null);
     const [preferred] = useState(!!first && layer.active);
+    const [focused, setFocused] = useState(false); // Apple TV draws that itself; on Android it's drawn here, the same
+    const lit = android && focused;
+    useEffect(() => { if (android && preferred) focusField(input.current); }, [preferred]);
     // Back closes the TV's keyboard as a cancel: the box goes back to what it had, without saying so. Given nothing
     // and then the words again, it shows them.
     const [emptied, setEmptied] = useState(false);
@@ -189,7 +195,7 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
                 ref={input}
                 value={emptied ? '' : value}
                 onChangeText={onChangeText}
-                onEndEditing={(e) => { if (e.nativeEvent.text !== value) setEmptied(true); }}
+                onEndEditing={android ? undefined : (e) => { if (e.nativeEvent.text !== value) setEmptied(true); }}
                 onSubmitEditing={onSubmit}
                 secureTextEntry={secure}
                 placeholder={placeholder}
@@ -204,8 +210,12 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
                 testID={label}
                 // Called as typing starts, not as the remote lands on it: the TV draws that itself, and its keyboard
                 // shows the words in this color on black
-                onFocus={() => layer.remember(input.current)}
-                style={styles.field}
+                onFocus={() => { setFocused(true); layer.remember(input.current); }}
+                onBlur={() => setFocused(false)}
+                cursorColor={android ? color.progress : undefined}
+                selectionColor={android ? 'rgba(59,130,246,0.35)' : undefined}
+                underlineColorAndroid="transparent"
+                style={[styles.field, android && styles.androidField, lit && styles.litField]}
             />
         </View>
     );
@@ -213,7 +223,7 @@ export const Field = ({ title, label = title, value, onChangeText, secure, place
 
 export const Spinner = ({ text, style }) => (
     <View style={[{ alignItems: 'center', justifyContent: 'center', gap: 20, padding: 40 }, style]}>
-        <ActivityIndicator size="large" color={color.text} />
+        <Wheel large color={color.text} />
         {text ? <Txt c={color.subtle}>{text}</Txt> : null}
     </View>
 );
@@ -262,5 +272,7 @@ const styles = StyleSheet.create({
     iconLabel: { position: 'absolute', top: 80, width: 320, textAlign: 'center' },
     listRow: { flexDirection: 'row', alignItems: 'center', gap: 20, minHeight: 80, paddingVertical: 9, paddingHorizontal: 25, borderRadius: 16, marginBottom: 6 },
     // The TV draws a pill over it: another shape would show behind its corners
+    androidField: { paddingHorizontal: 26, paddingVertical: 0 },
+    litField: { backgroundColor: color.focus, color: color.onFocus },
     field: { height: 76, borderRadius: 38, fontSize: size.body, color: color.text, backgroundColor: color.hover },
 });

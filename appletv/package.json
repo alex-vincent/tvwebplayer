@@ -6,7 +6,9 @@
   "scripts": {
     "web": "expo start --web --port 8099",
     "prebuild": "cross-env EXPO_TV=1 expo prebuild --clean --platform ios --no-install",
+    "prebuild:android": "cross-env EXPO_TV=1 expo prebuild --clean --platform android --no-install",
     "bundle": "cross-env EXPO_TV=1 expo export:embed --platform ios --dev false --entry-file index.js --minify false --bundle-output build/check/main.js --assets-dest build/check/assets && node tests/run-bundle.cjs build/check/main.js",
+    "bundle:android": "cross-env EXPO_TV=1 expo export:embed --platform android --dev false --entry-file index.js --minify false --bundle-output build/check/android.js --assets-dest build/check/assets && node tests/run-bundle.cjs build/check/android.js android",
     "test": "node --test tests/"
   },
   "dependencies": {
