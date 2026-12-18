@@ -122,7 +122,7 @@ export const supports = (addon, resource, type, id) => {
     return true;
 };
 
-/** The resources Plexify uses from an addon (for movies or series), for Settings: ['stream', 'subtitles']. */
+/** The resources TVWebplayer uses from an addon (for movies or series), for Settings: ['stream', 'subtitles']. */
 export const usedResources = (addon) => ['stream', 'subtitles'].filter((name) => {
     const r = addon.resources?.find((x) => x.name === name);
     return r && (r.types || addon.types || []).some((t) => TYPES.includes(t));

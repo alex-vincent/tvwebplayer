@@ -216,7 +216,7 @@ const StorageStatus = () => {
                         : 'The browser may clear saved data if the device runs low on space.'}
                     {declined && (
                         <span className="block text-xs text-tv-subtle mt-1">
-                            The browser said no for now. It usually agrees once Plexify is bookmarked, installed as an app, or used regularly. Try again later.
+                            The browser said no for now. It usually agrees once TVWebplayer is bookmarked, installed as an app, or used regularly. Try again later.
                         </span>
                     )}
                 </span>
@@ -359,7 +359,7 @@ const MediaServers = () => {
     };
 
     const remove = (server) => {
-        if (!confirm(`Remove ${server.name}? Its movies and series disappear from Plexify (nothing changes on the server).`)) return;
+        if (!confirm(`Remove ${server.name}? Its movies and series disappear from TVWebplayer (nothing changes on the server).`)) return;
         (server.kind === 'silo' && server.accessToken ? signOutSilo : signOutJellyfin)(server);
         if (server.kind === 'silo') forgetSavedCatalogs(server);
         removeMediaServer(server.id);
@@ -498,7 +498,7 @@ const StremioAddons = () => {
                 setState({ adding: null, error: `${addon.name} needs setting up first. Open its setup page, then paste the link it gives you here.`, configure: configureUrl(addon) });
                 return;
             }
-            if (!usedResources(addon).length) throw new Error(`${addon.name} has nothing Plexify uses: no streams or subtitles for movies or series. Catalogs come from your TMDB and MDBList rows instead.`);
+            if (!usedResources(addon).length) throw new Error(`${addon.name} has nothing TVWebplayer uses: no streams or subtitles for movies or series. Catalogs come from your TMDB and MDBList rows instead.`);
             const existing = addons.find((a) => a.id === addon.id);
             if (existing?.url === addon.url) throw new Error(`${addon.name} is already added.`);
             if (existing && !confirm(`${addon.name} is already added. Replace it with this one? Its settings may be different.`)) {
@@ -528,7 +528,7 @@ const StremioAddons = () => {
     };
 
     const remove = (addon) => {
-        if (!confirm(`Remove ${addon.name}? Its streams and subtitles disappear from Plexify.`)) return;
+        if (!confirm(`Remove ${addon.name}? Its streams and subtitles disappear from TVWebplayer.`)) return;
         removeStremioAddon(addon.id);
     };
 

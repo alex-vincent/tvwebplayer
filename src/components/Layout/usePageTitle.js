@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { findProgrammes, getCurrentAndNextProgram } from '../../utils/xmltvParser';
 
-const APP_NAME = 'Plexify';
+const APP_NAME = 'TVWebplayer';
 
 /** What a movie or episode is called in the title: "Show S1:E2 · Episode" or the movie's name. */
 const vodTitle = (item) => (item.series
@@ -11,7 +11,7 @@ const vodTitle = (item) => (item.series
 
 /**
  * Names what's playing in the browser tab (and the desktop app's window), the way YouTube shows
- * the video's title: "What's on · Channel - Plexify". Just "Plexify" with nothing playing.
+ * the video's title: "What's on · Channel - TVWebplayer". Just "TVWebplayer" with nothing playing.
  *
  * liveChannel: the Live TV channel playing, if any. vodItem: the movie or episode playing.
  * Both keep playing on every tab (in the bar at the bottom), as does the radio.

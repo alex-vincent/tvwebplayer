@@ -76,7 +76,7 @@ const TopBar = ({ vodOnScreen, liveOnScreen }) => {
                         {isSidebarOpen ? <PanelLeftClose size={19} aria-hidden="true" /> : <PanelLeftOpen size={19} aria-hidden="true" />}
                     </span>
                     <span className="sm:hidden md:block px-1.5 sm:pr-3 text-base font-semibold text-tv-text whitespace-nowrap">
-                        Plexify
+                        TVWebplayer
                     </span>
                 </button>
             </div>
