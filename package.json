@@ -43,7 +43,7 @@
   },
   "build": {
     "appId": "com.iptvpro.app",
-    "productName": "Plexify",
+    "productName": "TVWebplayer",
     "directories": {
       "output": "release"
     },
