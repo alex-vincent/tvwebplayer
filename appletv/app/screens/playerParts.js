@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Txt } from '../ui/kit';
-import { Wheel } from '../ui/Wheel';
 import { color } from '../ui/theme';
 import { keepAwake } from '../native';
 import { languageLabel } from '../../../src/utils/mkvSubtitles';
+import ActivityIndicator from '../ui/ActivityIndicator';
 
 /** State of one video: what it's doing, where it is and its tracks, from VideoView's events. */
 export const usePlayback = () => {
@@ -59,7 +59,7 @@ export const Shade = () => (
 
 export const Busy = ({ text }) => (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 22 }}>
-        <Wheel large color="#fff" />
+        <ActivityIndicator size="large" color="#fff" />
         {text ? <Txt c={color.muted}>{text}</Txt> : null}
     </View>
 );

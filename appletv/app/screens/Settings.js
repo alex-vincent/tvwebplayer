@@ -6,8 +6,7 @@ import { KIND_LABELS, playlistDetail, playlistName, reloadPlaylist, removePlayli
 import { forgetSavedCatalogs, SERVER_KINDS } from '../../../src/utils/vodSources';
 import { signOut as signOutSilo } from '../../../src/utils/siloClient';
 import { signOut as signOutJellyfin } from '../../../src/utils/jellyfinClient';
-import { appVersion } from '../native';
-import { APP_NAME, PLAYER_CREDITS, THIS_TV, android } from '../device';
+import { appName, appVersion, deviceName, playerCredits } from '../native';
 import { Button, Field, ListRow, Txt, useNow } from '../ui/kit';
 import { color } from '../ui/theme';
 import { guideUrl, refreshGuide, useGuideStatus } from '../data/guide';
@@ -54,7 +53,7 @@ export const Settings = () => {
         { title: 'Reload its channels', icon: 'back', onPress: () => run(p.id, 'Loading channels…', () => reloadPlaylist(p.id)) },
         {
             title: 'Remove', icon: 'trash', danger: true,
-            onPress: () => nav.confirm(`Remove ${playlistName(p)}?`, 'Remove', `Its channels and favorites go from this ${THIS_TV}.`, () => run(p.id, 'Removing…', () => removePlaylist(p.id))),
+            onPress: () => nav.confirm(`Remove ${playlistName(p)}?`, 'Remove', `Its channels and favorites go from this ${deviceName}.`, () => run(p.id, 'Removing…', () => removePlaylist(p.id))),
         },
     ].filter(Boolean));
     const serverMenu = (s) => {
@@ -63,7 +62,7 @@ export const Settings = () => {
             { title: s.off ? 'Turn on' : 'Turn off', detail: s.off ? '' : 'Keeps its sign-in, hides its titles', onPress: () => setMediaServerOn(s.id, !!s.off) },
             {
                 title: 'Remove', icon: 'trash', danger: true,
-                onPress: () => nav.confirm(`Remove ${s.name || SERVER_KINDS[s.kind]}?`, 'Remove', `This ${THIS_TV} signs out of it.`, () => {
+                onPress: () => nav.confirm(`Remove ${s.name || SERVER_KINDS[s.kind]}?`, 'Remove', `This ${deviceName} signs out of it.`, () => {
                     (s.kind === 'silo' ? signOutSilo : signOutJellyfin)(s);
                     forgetSavedCatalogs(s);
                     removeMediaServer(s.id);
@@ -112,10 +111,10 @@ export const Settings = () => {
             <Section title="Movies and series">
                 <ListRow
                     icon="trash" title="Clear watch history"
-                    onPress={() => nav.confirm('Clear watch history?', 'Clear', `Continue watching and watched marks go from this ${THIS_TV}.`, () => useVodStore.getState().clearProgress())}
+                    onPress={() => nav.confirm('Clear watch history?', 'Clear', `Continue watching and watched marks go from this ${deviceName}.`, () => useVodStore.getState().clearProgress())}
                 />
             </Section>
-            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>{APP_NAME} {appVersion}. Movie and series details, lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist{android ? '' : ' and Shazam'}, lyrics from LRCLIB. {PLAYER_CREDITS}</Txt>
+            <Txt s="tiny" c={color.subtle} style={{ marginLeft: 28 }}>{appName} {appVersion}. Movie and series details, lists and artwork from TMDB, which doesn&apos;t endorse this app. Scores from ESPN, songs from xmplaylist and Shazam, lyrics from LRCLIB. {playerCredits}</Txt>
         </ScrollView>
     );
 };

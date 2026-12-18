@@ -1,6 +1,5 @@
 // What the shared code expects from a browser and Hermes doesn't have. Imported before everything else.
 import { randomUUID } from 'expo-crypto';
-import { android } from './device';
 import { languageName, local, locale } from './native';
 
 if (!global.crypto) global.crypto = {};
@@ -17,16 +16,16 @@ if (typeof global.localStorage === 'undefined') {
     };
 }
 
+// Hermes on Android has no Intl.DisplayNames, which names the languages of sound and subtitles. Only languages are asked for
+if (typeof Intl !== 'undefined' && !Intl.DisplayNames && languageName) {
+    Intl.DisplayNames = class DisplayNames {
+        of(code) { return languageName(String(code)) || undefined; }
+    };
+}
+
 if (!global.navigator) global.navigator = {};
 if (!global.navigator.language) {
     try { Object.defineProperty(global.navigator, 'language', { value: locale, configurable: true }); } catch { /* keep going without it */ }
-}
-
-// Names subtitles and audio tracks by their language
-if (android && typeof Intl !== 'undefined' && !Intl.DisplayNames) {
-    Intl.DisplayNames = class {
-        of(code) { return languageName(code) || code; }
-    };
 }
 
 if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {

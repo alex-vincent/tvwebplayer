@@ -5,8 +5,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { BackHandler, Platform, StyleSheet, TVEventControl, View } from 'react-native';
 import { create } from 'zustand';
-import { android } from '../device';
-import { focusField } from '../native';
 
 const LayerContext = createContext({ active: true, remember: () => {}, forget: () => {} });
 export const useLayer = () => useContext(LayerContext);
@@ -14,7 +12,6 @@ export const useLayer = () => useContext(LayerContext);
 export const focusNode = (node) => {
     if (!node) return;
     if (node.requestTVFocus) node.requestTVFocus();
-    else if (android) focusField(node);
     else node.focus?.();
 };
 
@@ -55,7 +52,7 @@ const handlers = [];
 const useBackCount = create(() => ({ count: 0 }));
 const setCount = () => {
     useBackCount.setState({ count: handlers.length });
-    if (Platform.OS !== 'ios') return; // Android leaves the app when no handler takes it
+    if (!Platform.isTV) return;
     if (handlers.length) TVEventControl.enableTVMenuKey();
     else TVEventControl.disableTVMenuKey();
 };
@@ -89,7 +86,7 @@ export const goBack = () => {
 
 export const useBackButton = () => {
     useEffect(() => {
-        if (Platform.OS === 'web') {
+        if (!Platform.isTV) {
             const onKey = (e) => { if (e.key === 'Escape') goBack(); };
             window.addEventListener('keydown', onKey);
             return () => window.removeEventListener('keydown', onKey);

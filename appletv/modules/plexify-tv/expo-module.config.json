@@ -1,5 +1,5 @@
 {
   "platforms": ["apple", "android"],
   "apple": { "modules": ["PlexifyTVModule"] },
-  "android": { "modules": ["com.plexify.tv.PlexifyTVModule"] }
+  "android": { "modules": ["com.tvwebplayer.plexifytv.PlexifyTVModule"] }
 }

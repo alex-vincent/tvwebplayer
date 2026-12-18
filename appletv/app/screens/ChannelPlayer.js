@@ -15,7 +15,7 @@ import VideoView from '../native/VideoView';
 import { Bar, Button, Focusable, Icon, IconButton, Message, Txt, useEvent, useNow } from '../ui/kit';
 import { Picture } from '../ui/poster';
 import { Layer, useBack } from '../ui/layers';
-import { useRemote } from '../ui/remote';
+import { togglesPlay, useRemote } from '../ui/remote';
 import { playerShifted } from '../ui/slide';
 import { useGuideSize } from '../ui/guideSize';
 import { color, PREVIEW, SAFE_X, SAFE_Y } from '../ui/theme';
@@ -133,7 +133,7 @@ const Player = ({ channel, full, active, restart }) => {
     };
 
     // In the guide, the remote's own button still pauses it
-    useRemote((button) => { if (button === 'playPause' && !failed) togglePause(); }, !full && active);
+    useRemote((button) => { if (togglesPlay(button, paused) && !failed) togglePause(); }, !full && active);
 
     const loading = !failed && (p.state === 'loading' || p.state === 'buffering' || p.state === 'failed');
     return (
@@ -175,14 +175,8 @@ const Controls = ({ channel, replay, p, paused, failed, togglePause, skip, resta
     const onBar = useRef(false); // the progress bar has the focus
     useRemote((button) => {
         if (failed) return;
-        if (button === 'playPause') { togglePause(); controls.show(); return; }
-        if (button === 'captions') { if (p.tracks.subtitles.length) tracksMenu('subtitles'); return; }
-        if (button === 'info') { controls.show(); return; }
-        if (replay && (button === 'rewind' || button === 'fastForward')) {
-            skip(button === 'rewind' ? -15 : 15);
-            controls.show();
-            return;
-        }
+        if (togglesPlay(button, paused)) { togglePause(); controls.show(); return; }
+        if (replay && (button === 'rewind' || button === 'fastForward')) { skip(button === 'rewind' ? -15 : 15); controls.show(); return; }
         const sideways = button === 'left' || button === 'right';
         if (controls.visible) {
             controls.show(); // each press keeps them up

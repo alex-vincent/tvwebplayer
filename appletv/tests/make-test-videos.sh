@@ -18,4 +18,8 @@ done
 ffmpeg -y -v error -f lavfi -i "$pattern" -f lavfi -i "sine=frequency=220:sample_rate=48000" -f lavfi -i "sine=frequency=550:sample_rate=48000" -i "$out/subs.srt" -t 120 \
     -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 60 -c:a ac3 -ac 2 -c:s srt \
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=fre -metadata:s:s:0 language=eng "$out/movie.mkv"
+# A radio station's sound: AAC in MPEG-TS, as stations send it
+mkdir -p "$out/radio"
+ffmpeg -y -v error -f lavfi -i "sine=frequency=262:sample_rate=44100:beep_factor=4" -f lavfi -i "sine=frequency=392:sample_rate=44100" -filter_complex amix=inputs=2 -t 40 -c:a aac -b:a 128k \
+    -f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename "$out/radio/seg%03d.ts" "$out/radio/all.m3u8"
 ls -la "$out"

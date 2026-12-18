@@ -1,15 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { TVEventHandler } from 'react-native';
-import { android } from '../device';
 import { useLayer } from './layers';
 
+// A swipe on the remote's touch surface counts as a press that way. Android TV remotes have Channel Up and Down,
+// which work as Page Up and Down do on the website
 const NAMES = {
-    // A swipe on the Apple TV remote's touch surface counts as a press that way
     swipeUp: 'up', swipeDown: 'down', swipeLeft: 'left', swipeRight: 'right',
-    // Buttons other remotes have
-    play: 'playPause', pause: 'playPause', channelUp: 'pageUp', channelDown: 'pageDown',
+    channelUp: 'pageUp', channelDown: 'pageDown', longChannelUp: 'pageUp', longChannelDown: 'pageDown',
 };
-const ARROWS = new Set(['up', 'down', 'left', 'right']);
+
+/** Whether `button` should play or pause something that is `paused`: Android TV remotes have Play and Pause apart. */
+export const togglesPlay = (button, paused) => button === 'playPause' || (button === 'play' && paused) || (button === 'pause' && !paused);
 
 /** Calls `handler(name)` for the remote's buttons ('up', 'left', 'playPause', 'longRight'…) while this layer is on top. */
 export const useRemote = (handler, on = true) => {
@@ -23,9 +24,6 @@ export const useRemote = (handler, on = true) => {
             if (event.eventType === 'menu') return;
             // Long presses come twice, as they start (0) and end (1)
             const long = event.eventType?.startsWith('long');
-            // On Android every press does. The arrows count as they go down, which is when the focus moves; the others as
-            // they come up, as while held they keep going down
-            if (android && !long && event.eventKeyAction !== (ARROWS.has(event.eventType) ? 0 : 1)) return;
             latest.current(NAMES[event.eventType] || event.eventType, long ? { ended: event.eventKeyAction === 1 } : {});
         });
         return () => sub?.remove();

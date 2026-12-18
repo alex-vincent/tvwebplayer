@@ -1,17 +1,17 @@
 /** Radio: the playlist's stations, and the page of the one that's on, with its song and lyrics. */
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import FocusGuide from '../ui/FocusGuide';
 import { useStore } from '../../../src/store/useStore';
 import { genreLabel } from '../../../src/utils/siriusxm';
 import { fetchLyrics } from '../../../src/utils/radioTrack';
 import { Chip, Focusable, Icon, IconButton, Message, outlined, Spinner, Txt, useEvent } from '../ui/kit';
-import { Wheel } from '../ui/Wheel';
 import { Picture } from '../ui/poster';
 import { color, SAFE_X, SAFE_Y } from '../ui/theme';
 import { genresText, playStation, songOn, stepStation, useRadioStatus, useStationDetails, useStations } from '../data/radio';
 import { songAt } from '../data/listen';
 import { nav } from '../nav';
+import ActivityIndicator from '../ui/ActivityIndicator';
 
 const COLUMNS = 6;
 const GAP = 26;
@@ -156,7 +156,7 @@ const OnNow = ({ station }) => {
                         <Txt s={20} bold c={f ? color.onFocus : color.text} numberOfLines={1}>{track?.title || details.title}</Txt>
                         <Txt s={17} c={f ? '#555' : color.subtle} numberOfLines={1}>{state === 'error' ? 'Not playing' : track?.title ? [track.artist, details.title].filter(Boolean).join(' · ') : details.number != null ? `Ch ${details.number}` : station.group}</Txt>
                     </View>
-                    {state === 'loading' && !paused ? <Wheel color={f ? color.onFocus : color.text} /> : <Icon name={paused ? 'play' : 'radio'} s={24} c={f ? color.onFocus : color.text} />}
+                    {state === 'loading' && !paused ? <ActivityIndicator color={f ? color.onFocus : color.text} /> : <Icon name={paused ? 'play' : 'radio'} s={24} c={f ? color.onFocus : color.text} />}
                 </>
             )}
         </Focusable>

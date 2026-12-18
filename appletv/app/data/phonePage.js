@@ -1,6 +1,6 @@
-/** The page a phone opens to type the sign-in, served by the TV itself (see SetupServer.swift and SetupServer.kt). */
+/** The page a phone opens to type the sign-in, served by the TV itself (see SetupServer.swift). */
 import { KINDS } from './connect';
-import { THIS_TV } from '../device';
+import { deviceName } from '../native';
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -30,7 +30,7 @@ button:disabled{opacity:.5}.code{letter-spacing:.3em;font-size:22px;font-weight:
 .detail{margin-top:-4px}
 </style></head><body><main>
 <h1>Set up your TV</h1>
-<p>What you type goes straight to your ${THIS_TV} over your own Wi-Fi.</p>
+<p>What you type goes straight to your ${deviceName} over your own Wi-Fi.</p>
 <label>Code on your TV<input id="code" class="code" inputmode="numeric" maxlength="6" autocomplete="off"></label>
 <label>What to add<select id="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${escape(v.title)}</option>`).join('')}</select></label>
 ${Object.entries(KINDS).map(form).join('\n')}

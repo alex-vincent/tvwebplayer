@@ -2,7 +2,9 @@
 import { useEffect, useRef } from 'react';
 import { useLayer } from './layers';
 
-const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ' ': 'playPause', Enter: 'select' };
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', PageUp: 'pageUp', PageDown: 'pageDown', ' ': 'playPause', Enter: 'select' };
+
+export const togglesPlay = (button, paused) => button === 'playPause' || (button === 'play' && paused) || (button === 'pause' && !paused);
 
 export const useRemote = (handler, on = true) => {
     const { active } = useLayer();

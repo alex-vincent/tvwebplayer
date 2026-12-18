@@ -1,8 +1,8 @@
-# TVWebplayer for Apple TV
+# TVWebplayer for Apple TV and Android TV
 
-Live TV with the guide and catch-up, sports, radio, movies, series and search, made for the Apple TV remote. It's a
+Live TV with the guide and catch-up, sports, radio, movies, series and search, made for a TV remote. It's a
 separate app from the website, but shares its code for providers, media servers, the library and watch
-history (`../src`).
+history (`../src`). The same app runs on Apple TV and on Android TV and Google TV: see [Android TV](#android-tv) below.
 
 ## Getting it on TestFlight
 
@@ -46,6 +46,73 @@ Once this is on `main`, **Actions → Apple TV → Run workflow** does the same.
 **TestFlight** from the App Store on the Apple TV, signed in with the same Apple account. Internal testers need no review from Apple.
 
 A TestFlight build stops working after 90 days; send another before then.
+
+## Android TV
+
+The same screens and the same JavaScript as on the Apple TV, with an Android version of the native part
+(`modules/plexify-tv/android`). It runs on Android TV and Google TV 7 or later: Google TV Streamer, Chromecast with Google TV,
+NVIDIA Shield, and TVs from Sony, TCL, Hisense, Philips and others. Fire TV sticks take the same APK.
+
+### Making a signing key, once
+
+Android only installs an update signed with the same key as the app already on the TV, so make one key and keep it safe.
+With Java installed (Android Studio has it), in PowerShell:
+
+```powershell
+keytool -genkeypair -v -keystore tvwebplayer.jks -alias tvwebplayer -keyalg RSA -keysize 4096 -validity 36500
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("tvwebplayer.jks")) | Set-Clipboard
+```
+
+Then in the repository, **Settings → Secrets and variables → Actions → Secrets**:
+
+| Name | Value |
+|---|---|
+| `ANDROIDTV_KEYSTORE_BASE64` | what the second command copied |
+| `ANDROIDTV_KEYSTORE_PASSWORD` | the password you gave keytool |
+| `ANDROIDTV_KEY_ALIAS` | `tvwebplayer` (only needed if you chose another) |
+| `ANDROIDTV_KEY_PASSWORD` | only if you gave the key a password of its own |
+
+### Making a release
+
+Push a tag that starts with `androidtv-`, a new one each time:
+
+```powershell
+git tag androidtv-1; git push origin androidtv-1
+```
+
+Once this is on `main`, **Actions → Android TV → Run workflow** does the same. In about 20 minutes a GitHub release appears
+with the APKs: `TVWebplayer-….apk` works on every TV; the `-64bit` and `-32bit` ones are smaller. The `.aab` is for the
+Google Play Console, if you publish it there.
+
+### Installing it on a TV
+
+- **Downloader** (free, in the TV's app store): turn on **Settings → Device Preferences → Security & restrictions →
+  Unknown sources** for Downloader, then open the release's APK link in it.
+- **From a computer**: turn on **Developer options** (Settings → Device Preferences → About → press **Build** 7 times) and
+  **Network debugging**, then `adb connect <TV's address>` and `adb install -r TVWebplayer-….apk`.
+
+An update installs over the app as it is, keeping logins, favorites and history.
+
+### How it differs from the Apple TV app
+
+- Videos play with the TV's own decoders (Media3), which pass HDR, Dolby Vision and Dolby sound through to the TV. What
+  the TV can't decode (MPEG-2 on some TVs, MP2 and DTS sound) plays with VLC instead, without asking.
+- There's no ShazamKit: songs on the radio are found the way the website finds them, with the signature made natively
+  (`SongSignature.kt`, checked against the website's to the byte by `SongSignatureTest`).
+- Remotes' Channel Up and Down change channel, as Page Up and Down do on the website. Play, Pause, Rewind and
+  Fast-forward do what they say.
+- The app is laid out for a screen 1920 points wide, as on the Apple TV, whatever the TV (`TvScale.kt`).
+
+To build it yourself you need Node 22, Java 21 and the Android SDK:
+
+```powershell
+cd appletv; npm install
+$env:EXPO_TV=1; npx expo prebuild --platform android
+cd android; ./gradlew assembleRelease     # app/build/outputs/apk/release
+./gradlew :plexify-tv:testReleaseUnitTest  # guide reader and song signatures
+```
+
+After changing `src/utils/shazam.js`, run `node tests/android/signature-fixture.mjs` so the test checks against the new one.
 
 ## Working on it
 

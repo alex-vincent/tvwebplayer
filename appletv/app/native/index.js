@@ -1,13 +1,20 @@
 import { requireNativeModule } from 'expo';
-import { findNodeHandle } from 'react-native';
+import { Platform } from 'react-native';
 
 const Native = requireNativeModule('PlexifyTV');
 
 export const locale = Native.locale || 'en-US';
+/** What the app calls the device in what it says: "this Apple TV", "this TV". */
+export const deviceName = Platform.OS === 'android' ? 'TV' : 'Apple TV';
+/** The players it uses, for the credits in Settings. */
+export const playerCredits = Platform.OS === 'android'
+    ? 'Plays video with Media3 (Apache 2.0) and VLC (LGPL 2.1).'
+    : 'Plays video with AetherEngine (LGPL 3.0) and FFmpeg (LGPL 2.1).';
+export const appName = Platform.OS === 'android' ? 'TVWebplayer for Android TV' : 'TVWebplayer for Apple TV';
 export const appVersion = [Native.version, Native.build && `(${Native.build})`].filter(Boolean).join(' ');
 
-/** "French" for "fr"; '' where the TV isn't asked (Apple's). */
-export const languageName = (code) => Native.languageName?.(code) || '';
+/** "English" for "en", from the system, where Intl.DisplayNames is missing (Android). */
+export const languageName = Native.languageName ? (code) => Native.languageName(code) : null;
 
 /** Small values, kept for good (Apple allows 500 KB in all). */
 export const local = {
@@ -48,10 +55,10 @@ export const findSong = (bytes, kind) => Native.findSong(bytes, kind);
 /** What Shazam knows a song by, from some of its sound: { uri, samplems, start (how far into it, in seconds) }. `kind`: aac or mp3. */
 export const songSignature = (bytes, kind) => Native.songSignature(bytes, kind);
 
-/** Puts the focus on a text box without opening the keyboard. Android only: elsewhere it has a property for it. */
-export const focusField = (node) => { const tag = node && findNodeHandle(node); if (tag) Native.focusView?.(tag).catch(() => {}); };
-
 export const keepAwake = (on) => { Native.keepAwake(on).catch(() => {}); };
+
+/** Android TV: opens the keyboard for the text box with the focus (tvOS opens its own when OK is pressed). */
+export const showKeyboard = () => { Native.showKeyboard?.().catch(() => {}); };
 
 /** The sign-in page for phones: start(html) gives { url, code }; what the phone sends arrives at `onMessage(id, body)`. */
 export const phoneSetup = {
