@@ -8,7 +8,8 @@ const androidPackage = process.env.ANDROIDTV_PACKAGE || 'com.tvwebplayer.android
 const versionCode = Number(process.env.ANDROIDTV_BUILD_NUMBER || 1);
 
 module.exports = {
-    // Names the Xcode project, which the build scripts expect. People see CFBundleDisplayName below
+    // Names the Xcode project, which the build scripts expect. People see CFBundleDisplayName below, and on Android
+    // the name plugins/android-tv.js gives it
     name: 'Plexify',
     slug: 'plexify-appletv',
     version: require('./package.json').version,
