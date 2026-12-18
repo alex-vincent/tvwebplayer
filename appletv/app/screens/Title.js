@@ -12,13 +12,13 @@ import { matchEntries, tmdbIdOf } from '../../../src/utils/libraryIndex';
 import { Bar, Button, Focusable, IconButton, Icon, Message, Spinner, Txt, useEvent } from '../ui/kit';
 import { CardRow, Frame, itemKey, Picture, PosterCard, POSTER_ROW_H, thumb, titleProgress } from '../ui/poster';
 import { color, SAFE_X, TABS_H } from '../ui/theme';
-import { focusNode } from '../ui/layers';
+import { focusNode, useBack, useLayer } from '../ui/layers';
 import { PageRow, RowsPage } from '../ui/rows';
 import { useLibrary } from '../data/library';
 import { discoverCard } from '../data/rows';
 import { episodeItem, episodeTitle, movieItem, seriesOf, upNextIn } from '../data/playItems';
 import { tmdbIdIn, useTmdbSeason, useTmdbTitle, withTmdb } from '../data/tmdb';
-import { Art, Facts, knownDetails, Name, useHighlighter } from './Featured';
+import { Art, Facts, knownDetails, Name, playOf, useHighlighter } from './Featured';
 import { openTitle, titleMenu } from './Library';
 import { nav } from '../nav';
 
@@ -57,6 +57,10 @@ const EPISODE_W = 440;
 const EPISODE_H = 248;
 const EPISODE_GAP = 30;
 
+const styles = StyleSheet.create({
+    buttons: { flexDirection: 'row', alignItems: 'flex-start', gap: 24, height: 100 },
+});
+
 /** Just its picture, number, length and name: the top of the page tells what it's about. */
 const Episode = memo(({ ep, entry, current, onFocus, onPress, onLongPress }) => {
     const fraction = progressFraction(entry);
@@ -85,7 +89,7 @@ const Episode = memo(({ ep, entry, current, onFocus, onPress, onLongPress }) => 
 });
 Episode.displayName = 'Episode';
 
-const MoreLikeThis = ({ title, onHighlight }) => {
+const MoreLikeThis = ({ title, onHighlight, onEnter, onLeave }) => {
     const { index } = useLibrary(title.type);
     const settings = useVodStore((s) => s.discover);
     const progress = useVodStore((s) => s.progress);
@@ -98,7 +102,7 @@ const MoreLikeThis = ({ title, onHighlight }) => {
     }, [entries, index, title]);
     if (!items.length) return null;
     return (
-        <FocusGuide onFocusLeave={() => onHighlight(null)}>
+        <FocusGuide onFocusEnter={onEnter} onFocusLeave={onLeave}>
             <CardRow
                 title="More like this" data={items} keyOf={itemKey} height={POSTER_ROW_H}
                 renderCard={(x) => <PosterCard item={x} onFocus={onHighlight} onPress={openTitle} onLongPress={titleMenu} progress={titleProgress(x, progress)} />}
@@ -144,6 +148,36 @@ const Other = ({ shown, lines }) => (
         <Txt s="small" c={color.muted} numberOfLines={lines} style={{ marginTop: lines > 3 ? 20 : 10, maxWidth: 1180, lineHeight: 36 }}>{shown.info?.plot || (shown.loading ? 'Loading…' : '')}</Txt>
     </View>
 );
+
+/** The buttons of the title highlighted in More like this, over the page's own while it's shown at the top. */
+const OtherButtons = ({ shown, onEnter, onLeave }) => {
+    const { item, info, loading } = shown;
+    const progress = useVodStore((s) => s.progress);
+    const saved = useVodStore((s) => s.myList.some((x) => x.type === item.type && String(x.id) === String(item.id)));
+    const { toggleMyList, markWatched, markUnwatched } = useVodStore.getState();
+    const play = playOf(shown, progress);
+    const startAt = play?.item.startAt || 0;
+    const label = !play ? 'Play' : item.type === 'movie' && startAt ? `Resume from ${formatClock(startAt)}` : play.label;
+    const isMovie = item.type === 'movie';
+    const watched = isMovie && progressFraction(movieEntry(item, progress)) >= WATCHED_AT;
+    const open = (at) => play && nav.open('movie', { item: { ...play.item, startAt: at } });
+    const toggleWatched = () => (watched
+        ? markUnwatched(Object.entries(progress).filter(([, e]) => isOfMovie(item)(e)).map(([key]) => key))
+        : markWatched([movieItem(item, info, null, 0)]));
+    return (
+        <FocusGuide autoFocus onFocusEnter={onEnter} onFocusLeave={onLeave} style={[StyleSheet.absoluteFill, styles.buttons]}>
+            <Button icon="play" fillIcon title={label} busy={loading} disabled={!play && !loading} onPress={() => open(startAt)} />
+            {startAt > 0 && <Button icon="back" title="Start over" onPress={() => open(0)} />}
+            {/* Its sources, and all the rest, are on its own page */}
+            <Button title="More info" onPress={() => nav.open('title', { item })} />
+            <IconButton
+                icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
+                onPress={() => toggleMyList({ ...item, year: info?.year || item.year, rating: info?.rating || item.rating, poster: item.poster || info?.poster })}
+            />
+            {isMovie && (info || item.ext) && <IconButton icon="check" on={false} title={watched ? 'Mark as not watched' : 'Mark as watched'} onPress={toggleWatched} />}
+        </FocusGuide>
+    );
+};
 
 export const Title = ({ item }) => {
     const isSeries = item.type === 'series';
@@ -289,9 +323,30 @@ export const Title = ({ item }) => {
         ]);
     });
 
-    // Another title, at the top while it's highlighted in More like this
+    // Another title, at the top while it's highlighted in More like this, with its buttons: going up to them, it stays.
+    // Once the focus is in neither, the page's own title is back.
     const [other, setOther] = useState(null);
     const highlight = useHighlighter(setOther);
+    const inRow = useRef(false);
+    const [onOther, setOnOther] = useState(false); // on its buttons
+    const inOther = useRef(false);
+    const letGo = useRef(null);
+    useEffect(() => () => clearTimeout(letGo.current), []);
+    // A page opened over this one (its movie playing) takes the focus too: it stays, for when that closes
+    const { active } = useLayer();
+    const onTop = useRef(active);
+    onTop.current = active;
+    // Leaving one for the other, which of the two is told first isn't known: it's looked at once both have been
+    const mayLetGo = () => {
+        clearTimeout(letGo.current);
+        letGo.current = setTimeout(() => { if (onTop.current && !inRow.current && !inOther.current) highlight(null); }, 120);
+    };
+    const show = useEvent((x) => { clearTimeout(letGo.current); highlight(x); });
+    const rowEnter = useEvent(() => { inRow.current = true; });
+    const rowLeave = useEvent(() => { inRow.current = false; mayLetGo(); });
+    const otherEnter = useEvent(() => { inOther.current = true; setOnOther(true); });
+    const otherLeave = useEvent(() => { inOther.current = false; setOnOther(false); mayLetGo(); });
+    const otherButtons = other && !episodes.length; // with episodes in between, the focus doesn't come up to them
 
     const name = displayName(info?.name || title.name);
     const shownEp = focusEp && full(focusEp);
@@ -311,6 +366,14 @@ export const Title = ({ item }) => {
         const t = setTimeout(() => focusNode(playButton.current), 100);
         return () => clearTimeout(t);
     }, []);
+    // Back from the other title's buttons: to this one's
+    useBack(() => {
+        clearTimeout(letGo.current);
+        inOther.current = false;
+        setOnOther(false);
+        highlight(null);
+        setTimeout(() => focusNode(playButton.current), 100);
+    }, onOther && !!otherButtons);
 
     const top = (
         <View style={{ minHeight: 548, paddingHorizontal: SAFE_X, paddingTop: TABS_H }}>
@@ -340,22 +403,25 @@ export const Title = ({ item }) => {
                     <Button title="Try again" icon="back" onPress={retry} />
                 </View>
             ) : null}
-            {/* They're this page's own, not the other title's. Hidden, the focus couldn't go up to them: it needn't when there are episodes */}
-            <FocusGuide autoFocus style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24, marginTop: 18, height: 100, opacity: !other ? 1 : episodes.length ? 0 : 0.35 }}>
-                {/* A long press asks which source to play */}
-                <Button
-                    ref={playButton} first icon="play" fillIcon title={playLabel} busy={(!ready && !error) || !!pending}
-                    onPress={() => ready && !pending && play(resumeAt)}
-                    onLongPress={() => !pending && (hasSources ? chooseSource() : ready && play(resumeAt))}
-                />
-                {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready || !!pending} onPress={() => play(0)} />}
-                {hasSources && <IconButton icon="layers" title="Sources" onPress={() => !pending && chooseSource()} />}
-                <IconButton
-                    icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
-                    onPress={() => toggleMyList({ ...title, year: info?.year || title.year, rating: info?.rating || title.rating, poster: title.poster || info?.poster })}
-                />
-                {ready && <IconButton icon="check" on={false} title={watched ? 'Mark as not watched' : 'Mark as watched'} onPress={toggleWatched} />}
-            </FocusGuide>
+            {/* This page's own, out of the way while another title is shown. With episodes, its buttons don't show either */}
+            <View style={{ marginTop: 18, height: 100 }}>
+                <FocusGuide autoFocus focusable={!other} style={[styles.buttons, { opacity: other ? 0 : 1 }]}>
+                    {/* A long press asks which source to play */}
+                    <Button
+                        ref={playButton} first icon="play" fillIcon title={playLabel} busy={(!ready && !error) || !!pending}
+                        onPress={() => ready && !pending && play(resumeAt)}
+                        onLongPress={() => !pending && (hasSources ? chooseSource() : ready && play(resumeAt))}
+                    />
+                    {resumeAt > 0 && <Button icon="back" title="Start over" disabled={!ready || !!pending} onPress={() => play(0)} />}
+                    {hasSources && <IconButton icon="layers" title="Sources" onPress={() => !pending && chooseSource()} />}
+                    <IconButton
+                        icon={saved ? 'check' : 'plus'} title={saved ? 'In My list' : 'Add to My list'}
+                        onPress={() => toggleMyList({ ...title, year: info?.year || title.year, rating: info?.rating || title.rating, poster: title.poster || info?.poster })}
+                    />
+                    {ready && <IconButton icon="check" on={false} title={watched ? 'Mark as not watched' : 'Mark as watched'} onPress={toggleWatched} />}
+                </FocusGuide>
+                {otherButtons && <OtherButtons shown={other} onEnter={otherEnter} onLeave={otherLeave} />}
+            </View>
         </View>
     );
     const rest = (
@@ -386,7 +452,7 @@ export const Title = ({ item }) => {
                     />
                 </PageRow>
             )}
-            <PageRow first={!episodes.length}><MoreLikeThis title={title} onHighlight={highlight} /></PageRow>
+            <PageRow first={!episodes.length}><MoreLikeThis title={title} onHighlight={show} onEnter={rowEnter} onLeave={rowLeave} /></PageRow>
             {info?.people?.length > 0 && <PageRow><Cast people={info.people} /></PageRow>}
         </>
     );
