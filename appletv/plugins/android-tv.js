@@ -4,8 +4,11 @@
  *  - a black window, so nothing white shows as it opens
  *  - room for big guides (largeHeap), and providers' http:// addresses
  *  - release signing from a keystore given by the build (see .github/workflows/androidtv.yml)
+ *  - the name under its icon: Expo's own is the Xcode project's, which the Apple TV build expects (see app.config.js)
  */
-const { withAndroidManifest, withAndroidStyles, withAppBuildGradle, withMainActivity, withMainApplication, AndroidConfig } = require('expo/config-plugins');
+const { withAndroidManifest, withAndroidStyles, withAppBuildGradle, withMainActivity, withMainApplication, withStringsXml, AndroidConfig } = require('expo/config-plugins');
+
+const NAME = 'TVWebplayer';
 
 const IMPORT = 'import com.tvwebplayer.plexifytv.TvScale';
 
@@ -114,4 +117,9 @@ const withSigning = (config) => withAppBuildGradle(config, (c) => {
     return c;
 });
 
-module.exports = (config) => withSigning(withDarkTheme(withManifest(withScaledApplication(withScaledActivity(config)))));
+const withName = (config) => withStringsXml(config, (c) => {
+    c.modResults = AndroidConfig.Strings.setStringItem([{ $: { name: 'app_name', translatable: 'false' }, _: NAME }], c.modResults);
+    return c;
+});
+
+module.exports = (config) => withName(withSigning(withDarkTheme(withManifest(withScaledApplication(withScaledActivity(config))))));
