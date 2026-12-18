@@ -59,9 +59,13 @@ export default defineConfig(({ mode }) => {
     // files are linked from the root. The desktop app loads index.html from a file: links relative to it.
     base: process.env.ELECTRON_BUILD ? './' : '/',
     plugins: [react(), devApi, contentSecurityPolicy],
-    // The app's version, for services that ask apps to name themselves (LRCLIB)
     define: {
+      // The app's version, for services that ask apps to name themselves (LRCLIB)
       __APP_VERSION__: JSON.stringify(version),
+      // The site's TMDB key, built into the page so browsers ask TMDB themselves (it allows web pages)
+      // and Vercel's /api/tmdb is only a fallback. It can be read out of the page's script, like the
+      // Apple TV app's: use a v4 read access token, which can only read. See src/utils/discovery.js.
+      'import.meta.env.VITE_APP_TMDB_KEY': JSON.stringify((env.VITE_APP_TMDB_KEY || env.TMDB_API_KEY || '').trim()),
     },
     // FFmpeg WebAssembly starts its own worker and loads its core by URL, which breaks if pre-bundled
     optimizeDeps: {

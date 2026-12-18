@@ -1,10 +1,11 @@
 /**
  * GET /api/tmdb?path=/trending/movie/week&page=2  ->  TMDB's JSON for that request
  *
- * Lets the Movies and Series home use the site's own TMDB key, so people don't need one (see
- * src/utils/discovery.js; someone who enters their own key asks TMDB directly instead). The key
- * stays here: set TMDB_API_KEY in Vercel (a v3 API key or a v4 read access token). Without it
- * this answers 503 and the app asks people for a key, as before.
+ * A fallback now: the web app has the site's TMDB key built in and asks TMDB directly (see
+ * vite.config.js and src/utils/discovery.js). This is used only by pages built without a key, by
+ * desktop builds that point here with VITE_API_BASE, and when TMDB refuses the built-in key.
+ * Set TMDB_API_KEY in Vercel (a v3 API key or a v4 read access token). Without it this answers
+ * 503 and the app asks people for a key.
  *
  * Only the list and title requests the home page makes are passed on, with a fixed set of
  * parameters, so this can't be used as an open proxy. Answers are the same for everyone, so

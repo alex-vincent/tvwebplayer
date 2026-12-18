@@ -5,8 +5,9 @@
  *
  *  - The home page's default rows come in one request per tab from the site's /api/discover,
  *    the same answer for everyone in a country, so Vercel's cache serves nearly all of them.
- *  - Other rows, and See all, ask one by one: TMDB through the site's /api/tmdb (which holds the
- *    site's key, TMDB_API_KEY in Vercel), or straight to TMDB with a key the user entered;
+ *  - Other rows, See all and title pages ask one by one: TMDB straight from the browser, with a key
+ *    the user entered or the one built into the app (the site's TMDB_API_KEY, see vite.config.js),
+ *    and through the site's /api/tmdb only when there is neither or TMDB refuses the built-in one;
  *    MDBList lists through /api/mdblist (mdblist.com doesn't allow requests from web pages).
  *  - The desktop app has no /api of its own: it uses the website's when built with VITE_API_BASE
  *    (the site's address); otherwise it asks MDBList directly and needs a TMDB key in Settings.
@@ -26,7 +27,7 @@ export { ROWS, defaultRowIds, mdblistTitle };
 const API_BASE = isElectron ? (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '') || null : '';
 
 const TMDB = 'https://api.themoviedb.org/3';
-/** A key built into the app (Apple TV only, see appletv/babel.config.js): TMDB counts requests per IP address, so it's asked directly. */
+/** A key built into the app (vite.config.js; appletv/babel.config.js on Apple TV): TMDB counts requests per IP address, so it's asked directly. */
 const APP_KEY = (import.meta.env.VITE_APP_TMDB_KEY || '').trim();
 let appKeyRefused = false; // TMDB no longer takes it: the site's is used until the next start
 const LIST_TTL = 6 * 60 * 60 * 1000;
