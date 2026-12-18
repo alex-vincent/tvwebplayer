@@ -4,12 +4,14 @@ name: Android TV
 #  - every push that changes it: the tests, and a build for 64-bit TVs
 #  - a tag like androidtv-1, or Run workflow: a signed release for every TV, attached to a GitHub release
 #  - a push whose commit message has [release androidtv-N]: the same, tagged androidtv-N, for when tags can't be pushed
+# Each release also replaces the APKs on the androidtv-latest release, whose links never change:
+#   https://github.com/alex-vincent/tvwebplayer/releases/download/androidtv-latest/TVWebplayer.apk
 # See appletv/README.md for the signing key the release needs.
 on:
   push:
     branches-ignore: [main]
     paths: ['appletv/**', 'src/**', '.github/workflows/androidtv.yml']
-    tags: ['androidtv-*']
+    tags: ['androidtv-*', '!androidtv-latest']
   workflow_dispatch:
     inputs:
       release:
@@ -144,3 +146,31 @@ jobs:
           NOTES
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TVWebplayer for Android TV ${{ steps.files.outputs.version }} (${ANDROIDTV_BUILD_NUMBER})" \
             --notes-file notes.md *.apk *.aab SHA256SUMS.txt
+      - name: Same APKs at links that never change
+        if: env.KEYSTORE != ''
+        working-directory: appletv/build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.files.outputs.name }}
+          VERSION: ${{ steps.files.outputs.version }}
+        run: |
+          mkdir -p latest
+          cp "release/$NAME.apk" latest/TVWebplayer.apk
+          cp "release/$NAME-64bit.apk" latest/TVWebplayer-64bit.apk
+          cp "release/$NAME-32bit.apk" latest/TVWebplayer-32bit.apk
+          cd latest
+          sha256sum *.apk > SHA256SUMS.txt
+          cat > notes.md <<NOTES
+          The newest TVWebplayer for Android TV, now version $VERSION ($ANDROIDTV_BUILD_NUMBER). Each new release replaces
+          these files, so their links never change:
+
+          - https://github.com/$GITHUB_REPOSITORY/releases/download/androidtv-latest/TVWebplayer.apk works on every TV
+          - https://github.com/$GITHUB_REPOSITORY/releases/download/androidtv-latest/TVWebplayer-64bit.apk
+          - https://github.com/$GITHUB_REPOSITORY/releases/download/androidtv-latest/TVWebplayer-32bit.apk
+          NOTES
+          if ! gh release view androidtv-latest --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create androidtv-latest --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "TVWebplayer for Android TV, newest" --notes-file notes.md
+          fi
+          gh release upload androidtv-latest --repo "$GITHUB_REPOSITORY" --clobber *.apk SHA256SUMS.txt
+          gh release edit androidtv-latest --repo "$GITHUB_REPOSITORY" --latest=false --notes-file notes.md

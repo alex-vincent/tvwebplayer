@@ -8,6 +8,9 @@
     "api/playlist.js": { "maxDuration": 30 },
     "api/discover.js": { "maxDuration": 30 }
   },
+  "redirects": [
+    { "source": "/apk", "destination": "https://github.com/alex-vincent/tvwebplayer/releases/download/androidtv-latest/TVWebplayer.apk", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
