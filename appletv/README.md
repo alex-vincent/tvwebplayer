@@ -84,12 +84,18 @@ Once this is on `main`, **Actions → Android TV → Run workflow** does the sam
 with the APKs: `TVWebplayer-….apk` works on every TV; the `-64bit` and `-32bit` ones are smaller. The `.aab` is for the
 Google Play Console, if you publish it there.
 
+Each release also replaces the files on the **androidtv-latest** release, so these links always give the newest APK:
+
+- `https://iptvpro.vercel.app/apk`, short enough to type on a TV remote
+- `https://github.com/alex-vincent/tvwebplayer/releases/download/androidtv-latest/TVWebplayer.apk` (every TV)
+- the same with `TVWebplayer-64bit.apk` or `TVWebplayer-32bit.apk`
+
 ### Installing it on a TV
 
 - **Downloader** (free, in the TV's app store): turn on **Settings → Device Preferences → Security & restrictions →
-  Unknown sources** for Downloader, then open the release's APK link in it.
+  Unknown sources** for Downloader, then open `iptvpro.vercel.app/apk` in it.
 - **From a computer**: turn on **Developer options** (Settings → Device Preferences → About → press **Build** 7 times) and
-  **Network debugging**, then `adb connect <TV's address>` and `adb install -r TVWebplayer-….apk`.
+  **Network debugging**, then `adb connect <TV's address>` and `adb install -r TVWebplayer.apk`.
 
 An update installs over the app as it is, keeping logins, favorites and history.
 
